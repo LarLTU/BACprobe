@@ -23,7 +23,9 @@ public partial class WatchWindow : Window, IToolWindow
         var rows = picked.Count >= 2 ? picked : vm.Filter.Shown.ToList(); // the whole list, or what the filter shows
         if (rows.Count == 0)
         {
-            vm.Status = "The watch list is empty. Add points with Watch in the main window first.";
+            vm.Status = vm.Rows.Count == 0
+                ? "The watch list is empty. Add points with Watch in the main window first."
+                : "The filter hides every row, so there is nothing to chart. Clear the filter, then Chart.";
             return;
         }
         if (rows.Count > MultiTrend.MaxSeries)

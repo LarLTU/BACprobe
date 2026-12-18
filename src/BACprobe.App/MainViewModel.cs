@@ -319,6 +319,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         PropertiesFilter = new(Properties, p => [p.Name]);
         WriteLogFilter = new(WriteLogLines, l => [l]);
         FindingsFilter = new(NetworkFindings, f => [f.Title, f.Detail]);
+        // The device list keeps a device the filter hides selected (MainWindow.OnDeviceSelectionChanged), so its own selection cannot
+        // tell when that device leaves the list (a rescan, Open job): drop it here.
+        Devices.CollectionChanged += (_, e) =>
+        {
+            if (e.Action is System.Collections.Specialized.NotifyCollectionChangedAction.Add or System.Collections.Specialized.NotifyCollectionChangedAction.Move) return;
+            if (SelectedDevice is { } d && !Devices.Contains(d)) SelectedDevice = null;
+        };
         _log.Added += e => UiThread.Invoke(() => WriteLogLines.Add(e.Text));
         // Posted, not invoked: the write that hit the broken file has already happened and must not wait for the tech to close this.
         _log.FileFailed += p => UiThread.Post(() =>
@@ -474,7 +481,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         await svc.EnrichAsync(found, progress: new Progress<DiscoveredDevice>(d =>
         {
             rows[d].Refresh();
-            if (DeviceFilter.HasText) DeviceFilter.Reapply(); // the name, vendor and model arrive only now: a row may match the filter now
+            if (DeviceFilter.HasText) DeviceFilter.ReapplySoon(); // the name, vendor and model arrive only now: a row may match the filter now
             if (++detailed < found.Count) Status = $"{found.Count} device(s) found. Read details of {detailed}...";
         }));
         ShowNetworkCheck(svc.CheckNetwork(), found, svc.BuildNetworkMap(found, scanWasFiltered));

@@ -51,6 +51,8 @@ public sealed class ListFilter<T> : ListFilter where T : class
         _fields = fields;
         _view = CollectionViewSource.GetDefaultView(items);
         ((INotifyCollectionChanged)_view).CollectionChanged += (_, _) => PostRecount();
+        // The view says nothing about a row added or removed that the filter hides, but the "of m" still changes.
+        items.CollectionChanged += (_, _) => PostRecount();
     }
 
     public override bool HasText => !_query.IsEmpty;
@@ -90,6 +92,20 @@ public sealed class ListFilter<T> : ListFilter where T : class
         Recount();
     }
 
+    private bool _reapplyPosted;
+
+    /// <summary>Filter again once the current burst of changes is over (a scan filling in a thousand devices' names re-filters once, not a thousand times).</summary>
+    public void ReapplySoon()
+    {
+        if (_reapplyPosted) return;
+        _reapplyPosted = true;
+        _dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            _reapplyPosted = false;
+            Reapply();
+        });
+    }
+
     // A list loading a thousand rows changes the view a thousand times: count once, after they are in.
     private void PostRecount()
     {
@@ -106,8 +122,10 @@ public sealed class ListFilter<T> : ListFilter where T : class
     {
         var total = _source.Count;
         var shown = _view is CollectionView cv ? cv.Count : _view.Cast<object>().Count();
-        CountText = TextFilter.NoMatches(shown, total, HasText) ? "" : TextFilter.CountText(shown, total, HasText || _also is not null);
-        NoMatches = TextFilter.NoMatches(shown, total, HasText);
+        // "No matches. Clear the filter" only when clearing the text would bring rows back: not when the list's own filter (Show) hides them all.
+        var noMatches = TextFilter.NoMatches(shown, total, HasText) && (_also is null || _source.Any(_also));
+        CountText = noMatches ? "" : TextFilter.CountText(shown, total, HasText || _also is not null);
+        NoMatches = noMatches;
         OnPropertyChanged(nameof(HasText));
     }
 }

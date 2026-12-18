@@ -66,6 +66,24 @@ public class TextFilterTests
         Assert.True(TextFilter.Parse("192.168.1.20").Matches("192.168.1.20:47808"));
         Assert.True(TextFilter.Parse("av 3").Matches("AV 3"));
         Assert.True(TextFilter.Parse("ai:1").Matches("ai:1"));
+        // The CLI's and Copy object ID's "av:3" finds the list's "AV 3", and the other way round.
+        Assert.True(TextFilter.Parse("av:3").Matches("AV 3", "Zone Setpoint"));
+        Assert.True(TextFilter.Parse("AV 3").Matches("av:3"));
+        Assert.True(TextFilter.Parse("192.168.1.20:47808").Matches("192.168.1.20:47808"));
+        Assert.False(TextFilter.Parse("av:3").Matches("AI 3"));
+    }
+
+    [Fact]
+    public void Line_breaks_are_spaces()
+    {
+        // A phrase pasted with a line break in it still filters (it used to be dropped, which matched everything).
+        var f = TextFilter.Parse("\"zone\ntemp\"");
+        Assert.False(f.IsEmpty);
+        Assert.True(f.Matches("Zone Temp"));
+        Assert.False(f.Matches("Zone Setpoint"));
+        // A field with a line break in it is still one field to a phrase, and never joins with the next field.
+        Assert.True(TextFilter.Parse("\"line one line two\"").Matches("Line one\nline two"));
+        Assert.False(TextFilter.Parse("\"temp zone\"").Matches("Zone Temp", "Zone 3"));
     }
 
     [Fact]

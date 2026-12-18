@@ -51,12 +51,17 @@ public partial class FilterBox : UserControl
             }
             FitPadding();
             UpdateParts();
+            Box.LayoutUpdated -= OnBoxLayoutUpdated; // Loaded can come twice without an Unloaded between
+            Box.LayoutUpdated += OnBoxLayoutUpdated;
         };
-        Box.LayoutUpdated += (_, _) => HideThemeClearButton();
+        // LayoutUpdated fires on every layout pass anywhere in the app: listen only while the box is on screen.
+        Unloaded += (_, _) => Box.LayoutUpdated -= OnBoxLayoutUpdated;
         UpdateParts();
     }
 
     private ControlTemplate? _templateSeen;
+
+    private void OnBoxLayoutUpdated(object? sender, EventArgs e) => HideThemeClearButton();
 
     /// <summary>
     /// The Fluent theme's TextBox has its own delete button, shown only while the box has the focus, at the same spot as ours: two
@@ -72,6 +77,7 @@ public partial class FilterBox : UserControl
         while (stack.Count > 0)
         {
             var d = stack.Pop();
+            if (d is ScrollViewer) continue; // the text host: its scroll bars are not the delete button
             if (d is ButtonBase b && !ReferenceEquals(d, Box)) { b.Visibility = Visibility.Collapsed; continue; }
             for (var i = VisualTreeHelper.GetChildrenCount(d) - 1; i >= 0; i--) stack.Push(VisualTreeHelper.GetChild(d, i));
         }

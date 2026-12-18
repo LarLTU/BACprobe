@@ -65,7 +65,6 @@ public sealed partial class MainViewModel
             return;
         }
 
-        if (!DeviceFilter.Passes(device)) DeviceFilter.Clear(); // a device the filter hides cannot be selected in the list
         if (!ReferenceEquals(SelectedDevice, device)) SelectedDevice = device; // starts loading its objects
         while (true)
         {
