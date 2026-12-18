@@ -26,7 +26,8 @@ public sealed record MstpSnapshot(
             if (Frames == 0 && Errors == 0) return TotalBytes == 0 ? "Listening... nothing heard yet." : $"{TotalBytes} bytes heard, no valid frames yet.";
             if (!TimingKnown) return $"{Frames} good frames, {Errors} damaged (a recording has no clock, so load and token time are not shown).";
             var loop = AverageTokenLoop is { } l ? $", token goes round in about {l.TotalMilliseconds:0} ms" : "";
-            return $"{Frames} good frames, {Errors} damaged, bus {Utilisation:P0} busy{loop}.";
+            var load = ElapsedSeconds >= MstpBusAnalyzer.MinLoadSeconds ? $"bus {Utilisation:P0} busy" : "measuring bus load";
+            return $"{Frames} good frames, {Errors} damaged, {load}{loop}.";
         }
     }
 }
@@ -50,10 +51,11 @@ public sealed class MstpMonitor
     /// <summary>The most frames kept for export (about 15 minutes of a busy 38400 baud trunk). Older ones are dropped from the export only.</summary>
     public const int MaxExportFrames = 300_000;
 
-    public MstpMonitor(int baud, bool timingKnown = true, int keepFrames = 2000, long ticksPerSecond = 0)
+    /// <param name="listenerLatencyMs">The listening adapter's USB latency timer if known (see <see cref="MstpBusAnalyzer.ListenerLatencyMs"/>).</param>
+    public MstpMonitor(int baud, bool timingKnown = true, int keepFrames = 2000, long ticksPerSecond = 0, int? listenerLatencyMs = null)
     {
         _ticksPerSecond = ticksPerSecond > 0 ? ticksPerSecond : Stopwatch.Frequency;
-        _analyzer = new MstpBusAnalyzer(baud, _ticksPerSecond) { TimingKnown = timingKnown };
+        _analyzer = new MstpBusAnalyzer(baud, _ticksPerSecond) { TimingKnown = timingKnown, ListenerLatencyMs = listenerLatencyMs };
         _keep = keepFrames;
     }
 

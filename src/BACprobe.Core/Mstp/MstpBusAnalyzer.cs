@@ -60,6 +60,8 @@ public sealed class MstpBusAnalyzer(int baud, long ticksPerSecond)
     private long _first = -1, _last = -1, _wireBytes;
     private long _loopTicksTotal;
     private int _loopSamples;
+    private readonly Dictionary<byte, int> _pollTopAboveSelf = []; // per master: highest address above itself polled since its last wrap
+    private readonly SortedDictionary<byte, int> _maxMasterSeen = []; // per master: its Max_Master, known once its polls wrapped
 
     public int Baud { get; } = baud;
 
@@ -71,21 +73,44 @@ public sealed class MstpBusAnalyzer(int baud, long ticksPerSecond)
     /// and are left out of the findings.
     /// </summary>
     public bool TimingKnown { get; init; } = true;
+
+    /// <summary>
+    /// The monitoring adapter's own USB latency timer, when known. Over <see cref="FtdiLatency.MaxGoodMs"/> the adapter delivers
+    /// bytes in bursts, so the time between two frames (pickup time) is not measurable and is left out of the findings.
+    /// </summary>
+    public int? ListenerLatencyMs { get; init; }
+
+    /// <summary>Bus load is only judged after this long: a capture of a fraction of a second says nothing about load.</summary>
+    public const double MinLoadSeconds = 5;
     public int Frames { get; private set; }
     public int HeaderCrcErrors { get; private set; }
     public int DataCrcErrors { get; private set; }
     public int BadLengths { get; private set; }
     public long DiscardedBytes { get; set; }
 
-    /// <summary>The highest destination any master has polled: masters above this are never found (Max_Master is set too low).</summary>
+    /// <summary>
+    /// The highest destination any master has polled. Only a lower bound of the masters' Max_Master: a master polls one address
+    /// every 50 tokens, and only in the gap up to the next master, so a short capture sees a few of them.
+    /// </summary>
     public int HighestPolled { get; private set; } = -1;
+
+    /// <summary>
+    /// Max_Master of each master whose polls were seen to wrap (it polled above itself, then went back to a low address): the
+    /// highest address it polled before wrapping. Only the highest master in the ring wraps, and only its setting decides which
+    /// addresses are ever found.
+    /// </summary>
+    public IReadOnlyDictionary<byte, int> MaxMasterSeen => _maxMasterSeen;
 
     public int Errors => HeaderCrcErrors + DataCrcErrors + BadLengths;
     /// <summary>The addresses in use (see <see cref="MstpNodeStats.IsInUse"/>), by MAC. Polled-only addresses are tracked but not listed.</summary>
     public IReadOnlyList<MstpNodeStats> Nodes => [.. _nodes.Values.Where(n => n.IsInUse)];
     public IReadOnlyList<MstpNodeStats> Masters => [.. Nodes.Where(n => n.IsMaster)];
 
+    /// <summary>From the start of the first frame (its first byte was on the wire before it was stamped) to the last thing heard.</summary>
     public double ElapsedSeconds => _first < 0 ? 0 : (double)(_last - _first) / ticksPerSecond;
+
+    /// <summary>How long <paramref name="wireBytes"/> take on the wire at this baud rate (ten bits per byte), in ticks.</summary>
+    private long WireTicks(int wireBytes) => (long)(wireBytes * 10.0 / Baud * ticksPerSecond);
 
     /// <summary>Share of the bus's capacity the frames used, 0 to 1 (ten bits per byte on the wire).</summary>
     public double Utilisation => ElapsedSeconds <= 0 ? 0 : Math.Min(1, _wireBytes * 10.0 / Baud / ElapsedSeconds);
@@ -102,6 +127,7 @@ public sealed class MstpBusAnalyzer(int baud, long ticksPerSecond)
     public void AddError(MstpError e)
     {
         Touch(e.Timestamp);
+        _pendingPass = null; // whoever sent the damaged frame, the next good frame's time no longer measures a pickup
         if (_turnOf is { } turn)
         {
             Node(turn).TurnErrors++; // damage right after this node's turn: probably its own transmission
@@ -117,6 +143,7 @@ public sealed class MstpBusAnalyzer(int baud, long ticksPerSecond)
 
     public void AddFrame(MstpFrame f)
     {
+        if (_first < 0) _first = f.Timestamp - WireTicks(f.WireBytes);
         Touch(f.Timestamp);
         Frames++;
         _wireBytes += f.WireBytes;
@@ -135,7 +162,9 @@ public sealed class MstpBusAnalyzer(int baud, long ticksPerSecond)
             {
                 var taker = Node(pass.To);
                 taker.TokenTaken++;
-                var pickup = f.Timestamp - pass.At;
+                // Stamps are when a frame's LAST byte arrived: take off this frame's own time on the wire, or a node that
+                // answers with a long data frame looks slow (200 bytes at 38400 baud is 52 ms).
+                var pickup = Math.Max(0, f.Timestamp - WireTicks(f.WireBytes) - pass.At);
                 taker.PickupSamples++;
                 taker.PickupTicksTotal += pickup;
                 taker.PickupTicksMax = Math.Max(taker.PickupTicksMax, pickup);
@@ -167,7 +196,15 @@ public sealed class MstpBusAnalyzer(int baud, long ticksPerSecond)
                 break;
             case (byte)MstpFrameType.PollForMaster:
                 src.PollsSent++;
-                if (f.Destination != MstpFrame.Broadcast) HighestPolled = Math.Max(HighestPolled, f.Destination);
+                if (f.Destination != MstpFrame.Broadcast)
+                {
+                    HighestPolled = Math.Max(HighestPolled, f.Destination);
+                    // Polls go up one address at a time, so the last one above the master before it wraps to a low address is its Max_Master.
+                    if (f.Destination > f.Source)
+                        _pollTopAboveSelf[f.Source] = Math.Max(_pollTopAboveSelf.GetValueOrDefault(f.Source, -1), f.Destination);
+                    else if (_pollTopAboveSelf.Remove(f.Source, out var top))
+                        _maxMasterSeen[f.Source] = top;
+                }
                 break;
             case (byte)MstpFrameType.ReplyToPollForMaster:
                 src.PollReplies++;
@@ -256,7 +293,7 @@ public sealed class MstpBusAnalyzer(int baud, long ticksPerSecond)
                 "If the damage stays, the problem is elsewhere on the trunk."));
         }
 
-        if (TimingKnown)
+        if (TimingKnown && !(ListenerLatencyMs > FtdiLatency.MaxGoodMs)) // a slow listening adapter delivers frames in bursts: pickup is not measurable
             foreach (var n in nodes.Where(n => n.PickupSamples >= 5))
             {
                 var avgMs = (double)n.PickupTicksTotal / n.PickupSamples / ticksPerSecond * 1000;
@@ -269,15 +306,13 @@ public sealed class MstpBusAnalyzer(int baud, long ticksPerSecond)
             }
 
         var masters = nodes.Where(n => n.IsMaster).ToList();
-        if (HighestPolled >= 0)
-        {
-            var tooHigh = masters.Where(m => m.Mac > HighestPolled).Select(m => m.Mac).ToList();
-            if (tooHigh.Count > 0)
-                list.Add(new(FindingSeverity.Warning, "Max Master is set too low",
-                    $"Masters poll up to MAC {HighestPolled}, but MAC {string.Join(", ", tooHigh)} is above that.",
-                    "A device's Max_Master property is lower than the highest master address, so it will not be found when the token ring changes.",
-                    "Raise Max_Master on the masters to the highest master MAC (or 127), or give the high node a lower MAC."));
-        }
+        // Only the highest master polls above every other master (it wraps from its Max_Master back to 0), so only its setting
+        // decides which addresses are ever found. A master polling up to just below the next master is normal, not "too low".
+        foreach (var (mac, maxMaster) in _maxMasterSeen.Where(kv => kv.Value < MstpJoinPlanner.HighestMasterMac))
+            list.Add(new(FindingSeverity.Info, $"Max Master on MAC {mac} is {maxMaster}: devices above MAC {maxMaster} are never found",
+                $"MAC {mac} polls for new masters up to MAC {maxMaster}, then starts again from 0.",
+                $"Max_Master on MAC {mac} is set to {maxMaster}. That is fine as long as every device on this trunk has a MAC of {maxMaster} or lower.",
+                $"If a device on this trunk never shows up, check whether its MAC is above {maxMaster}: give it a lower MAC, or raise Max_Master on the masters."));
 
         if (masters.Count == 1)
             list.Add(new(FindingSeverity.Info, "Only one master heard",
@@ -285,7 +320,7 @@ public sealed class MstpBusAnalyzer(int baud, long ticksPerSecond)
                 "Either it really is the only master, or the others are off, on another baud rate or not wired in.",
                 "If you expect more devices, check their power, baud rate and wiring."));
 
-        if (TimingKnown && Utilisation >= 0.5)
+        if (TimingKnown && ElapsedSeconds >= MinLoadSeconds && Utilisation >= 0.5)
             list.Add(new(Utilisation >= 0.75 ? FindingSeverity.Problem : FindingSeverity.Warning,
                 $"The trunk is {Utilisation:P0} busy",
                 "Frames are using most of the bus's capacity, so everything on it answers slowly.",

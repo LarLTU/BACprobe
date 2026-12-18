@@ -42,7 +42,46 @@ public class MstpHealthTests
     {
         var n = SlowRing(12).Nodes.Single(x => x.Mac == 2);
         Assert.Equal(8, n.PickupSamples);
-        Assert.Equal(12, n.PickupTicksMax);
+        Assert.Equal(10, n.PickupTicksMax); // 12 ms to the end of its token, less the token's own 2 ms on the wire
+    }
+
+    [Fact]
+    public void A_long_answer_is_not_mistaken_for_a_slow_pickup()
+    {
+        // MAC 2 starts 2 ms after the token, but answers with 200 bytes of data (52 ms at 38400 baud). Frames are stamped when
+        // their last byte arrives, so without taking the frame's own wire time off, it would look like a 54 ms pickup.
+        var a = new MstpBusAnalyzer(38400, Tps);
+        long t = 0;
+        for (var i = 0; i < 8; i++)
+        {
+            a.AddFrame(Token(t, 1, 2));
+            t += 2 + 54;
+            a.AddFrame(new MstpFrame(t, (byte)MstpFrameType.BacnetDataNotExpectingReply, 1, 2, new byte[200], 210));
+            t += 2;
+            a.AddFrame(Token(t, 2, 1));
+            t += 2;
+        }
+        Assert.DoesNotContain(a.Findings(), f => f.Title.Contains("slow to use"));
+        Assert.InRange(a.Nodes.Single(n => n.Mac == 2).PickupTicksMax, 0, 4);
+    }
+
+    [Fact]
+    public void A_damaged_frame_between_the_pass_and_the_next_frame_is_not_a_pickup_sample()
+    {
+        var a = new MstpBusAnalyzer(38400, Tps);
+        a.AddFrame(Token(0, 1, 2));
+        a.AddError(new MstpError(5, MstpErrorKind.HeaderCrc)); // MAC 2's first frame, damaged
+        a.AddFrame(Token(40, 2, 1));
+        Assert.Equal(0, a.Nodes.Single(n => n.Mac == 2).PickupSamples);
+    }
+
+    [Fact]
+    public void A_slow_listening_adapter_does_not_invent_pickup_findings()
+    {
+        var a = new MstpBusAnalyzer(38400, Tps) { ListenerLatencyMs = 16 };
+        long t = 0;
+        for (var i = 0; i < 8; i++) { a.AddFrame(Token(t, 1, 2)); t += 18; a.AddFrame(Token(t, 2, 1)); t += 2; }
+        Assert.DoesNotContain(a.Findings(), f => f.Title.Contains("slow to use"));
     }
 
     [Fact]

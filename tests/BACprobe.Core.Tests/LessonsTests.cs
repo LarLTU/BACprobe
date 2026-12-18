@@ -39,7 +39,7 @@ public class LessonsTests
     [InlineData("12 damaged frames (6.0% of all traffic)", "mstp-wiring")]
     [InlineData("MAC 7's transmissions arrive damaged", "mstp-wiring")]
     [InlineData("MAC 7 never takes the token", "mstp-token")]
-    [InlineData("Max Master is set too low", "mstp-token")]
+    [InlineData("Max Master on MAC 5 is 8: devices above MAC 8 are never found", "mstp-token")]
     [InlineData("The token takes 400 ms to go round", "mstp-token")]
     [InlineData("The USB adapter's latency timer is too high", "mstp-baud")]
     [InlineData("The USB adapter's latency timer could not be checked", "mstp-baud")]

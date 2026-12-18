@@ -159,13 +159,47 @@ public class MstpTests
     }
 
     [Fact]
-    public void A_master_above_the_highest_poll_means_max_master_is_too_low()
+    public void A_master_polling_the_gap_below_the_next_master_is_normal_not_a_low_max_master()
     {
+        // Master 1's next station is 9, so it polls 2..8 for newcomers. That says nothing about anybody's Max_Master.
         var frames = new List<byte[]> { Poll(1, 2), Poll(1, 3), Poll(1, 4) };
         frames.AddRange(Ring(3, 1, 9));
         var a = Run(38400, frames);
         Assert.Equal(4, a.HighestPolled);
-        Assert.Contains(a.Findings(), f => f.Title.Contains("Max Master"));
+        Assert.DoesNotContain(a.Findings(), f => f.Title.Contains("Max Master"));
+        Assert.Empty(a.MaxMasterSeen);
+    }
+
+    [Fact]
+    public void The_highest_masters_polls_wrapping_show_its_max_master()
+    {
+        // Master 9 is the highest: it polls 10, 11, 12, then wraps to 0. Its Max_Master is 12.
+        var frames = Ring(2, 1, 9).ToList();
+        frames.AddRange([Poll(9, 10), Poll(9, 11), Poll(9, 12), Poll(9, 0)]);
+        var a = Run(38400, frames);
+        Assert.Equal(12, a.MaxMasterSeen[9]);
+        var f = Assert.Single(a.Findings(), x => x.Title.Contains("Max Master"));
+        Assert.Equal(FindingSeverity.Info, f.Severity);
+        Assert.Contains("above MAC 12", f.Title);
+        Assert.NotEmpty(f.NextStep);
+    }
+
+    [Fact]
+    public void Polls_that_never_wrap_do_not_claim_a_max_master()
+    {
+        var frames = Ring(2, 1, 9).ToList();
+        frames.AddRange([Poll(9, 10), Poll(9, 11)]);
+        Assert.Empty(Run(38400, frames).MaxMasterSeen);
+    }
+
+    [Fact]
+    public void A_max_master_of_127_is_not_reported()
+    {
+        var frames = Ring(2, 1, 9).ToList();
+        frames.AddRange([Poll(9, 126), Poll(9, 127), Poll(9, 0)]);
+        var a = Run(38400, frames);
+        Assert.Equal(127, a.MaxMasterSeen[9]);
+        Assert.DoesNotContain(a.Findings(), f => f.Title.Contains("Max Master"));
     }
 
     [Fact]
@@ -207,14 +241,33 @@ public class MstpTests
     [Fact]
     public void Utilisation_counts_ten_bits_per_wire_byte()
     {
-        // 100 token frames of 8 bytes in 1 s at 9600 baud: 100*8*10/9600 = 83 percent.
-        var a = Run(9600, Ring(50, 1, 2), stepMs: 10);
+        // 1000 token frames of 8 bytes in 10 s at 9600 baud: 1000*8*10/9600/10 = 83 percent.
+        var a = Run(9600, Ring(500, 1, 2), stepMs: 10);
         Assert.InRange(a.Utilisation, 0.8, 0.9);
         Assert.Contains(a.Findings(), f => f.Title.Contains("busy"));
     }
 
     [Fact]
-    public void Sample_capture_shows_the_dead_node_and_the_low_max_master_but_not_a_made_up_load()
+    public void A_capture_of_a_moment_is_not_called_busy()
+    {
+        // Ten frames 1 ms apart: back to back, but a fraction of a second says nothing about load.
+        var a = Run(9600, Ring(5, 1, 2), stepMs: 1);
+        Assert.True(a.ElapsedSeconds < MstpBusAnalyzer.MinLoadSeconds);
+        Assert.DoesNotContain(a.Findings(), f => f.Title.Contains("busy"));
+    }
+
+    [Fact]
+    public void Elapsed_time_starts_when_the_first_frame_began_not_when_it_ended()
+    {
+        // One 8-byte token at 9600 baud takes 8.3 ms on the wire.
+        var a = new MstpBusAnalyzer(9600, Tps);
+        a.AddFrame(new MstpFrame(100, (byte)MstpFrameType.Token, 2, 1, [], 8));
+        Assert.InRange(a.ElapsedSeconds, 0.007, 0.009);
+        Assert.InRange(a.Utilisation, 0.9, 1.0);
+    }
+
+    [Fact]
+    public void Sample_capture_shows_the_dead_node_and_the_max_master_but_not_a_made_up_load()
     {
         var parser = new MstpFrameParser();
         var a = new MstpBusAnalyzer(38400, Tps) { TimingKnown = false };
@@ -224,7 +277,7 @@ public class MstpTests
 
         var titles = a.Findings().Select(f => f.Title).ToList();
         Assert.Contains(titles, x => x.Contains("MAC 7 never takes"));
-        Assert.Contains(titles, x => x.Contains("Max Master"));
+        Assert.Contains(titles, x => x.Contains("Max Master on MAC 5 is 8"));
         Assert.DoesNotContain(titles, x => x.Contains("busy"));
     }
 

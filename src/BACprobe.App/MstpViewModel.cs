@@ -134,7 +134,10 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
         }
         else baud = int.Parse(SelectedBaud);
 
-        BeginSession(new MstpMonitor(baud));
+        int? latencyMs = OperatingSystem.IsWindows()
+            ? _latencies?.FirstOrDefault(l => string.Equals(l.PortName, port, StringComparison.OrdinalIgnoreCase))?.LatencyMs
+            : null;
+        BeginSession(new MstpMonitor(baud, listenerLatencyMs: latencyMs)); // a slow adapter makes pickup times meaningless
         try
         {
             var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BACprobe", "mstp");
