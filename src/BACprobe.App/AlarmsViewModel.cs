@@ -51,7 +51,7 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
     private readonly IReadOnlyList<DiscoveredDevice> _devices;
     private readonly AlarmReader _reader;
     private readonly Func<AlarmAckRequest, Task<WriteOutcome>> _acknowledge;
-    private readonly Func<uint, BacnetObjectId, Task> _goTo;
+    private readonly Func<DeviceKey, BacnetObjectId, Task> _goTo;
     private readonly Func<bool> _readOnly;
     private List<DeviceAlarms> _results = [];
     private CancellationTokenSource? _cts;
@@ -59,7 +59,7 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
     private readonly IAlarmLiveLink? _live;
 
     public AlarmsViewModel(IReadOnlyList<DiscoveredDevice> devices, AlarmReader reader, Func<AlarmAckRequest, Task<WriteOutcome>> acknowledge,
-        Func<uint, BacnetObjectId, Task> goTo, Func<bool> readOnly, IAlarmLiveLink? live = null)
+        Func<DeviceKey, BacnetObjectId, Task> goTo, Func<bool> readOnly, IAlarmLiveLink? live = null)
     {
         _devices = devices;
         _reader = reader;
@@ -238,7 +238,7 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
 
     /// <summary>Select the point in the main window, to see its properties, priority array and trend.</summary>
     [RelayCommand(CanExecute = nameof(CanGoToPoint))]
-    private Task GoToPointAsync() => _goTo(SelectedRow!.Event.Device.InstanceId, SelectedRow.Event.Point);
+    private Task GoToPointAsync() => _goTo(DeviceKey.Of(SelectedRow!.Event.Device), SelectedRow.Event.Point);
 
     /// <summary>The window closed: stop asking devices.</summary>
     public void Dispose()

@@ -15,6 +15,7 @@ public sealed class FindRow
     public FindRow(PointHit hit)
     {
         DeviceInstance = hit.DeviceInstance;
+        Key = DeviceKey.Of(hit.Device.Device);
         Point = hit.Point.Id;
         Device = $"{hit.DeviceInstance}  {hit.DeviceName}";
         Name = hit.Point.Name ?? "-";
@@ -29,6 +30,7 @@ public sealed class FindRow
     public FindRow(IHaveReply reply)
     {
         DeviceInstance = reply.DeviceInstance;
+        Key = new DeviceKey(reply.DeviceInstance, reply.AddressText); // the same address text a scan gives the device
         Point = reply.Point;
         Device = $"{reply.DeviceInstance}  ({reply.AddressText})";
         Name = reply.ObjectName;
@@ -36,6 +38,8 @@ public sealed class FindRow
     }
 
     public uint DeviceInstance { get; }
+    /// <summary>The device this row came from, number and address: Go to point selects exactly that one.</summary>
+    public DeviceKey Key { get; }
     public BacnetObjectId Point { get; }
     public string Device { get; }
     public string PointId => $"{BacnetNames.ObjectTypeShort(Point.type)} {Point.instance}";
@@ -52,7 +56,7 @@ public sealed partial class FindViewModel(
     Func<IReadOnlyList<ExportDevice>> getIndex,
     Func<int> deviceCount,
     Func<IProgress<string>, Task<int>> readAllDevices,
-    Func<uint, BacnetObjectId, Task> goTo,
+    Func<DeviceKey, BacnetObjectId, Task> goTo,
     Func<string?, BacnetObjectId?, Task<IReadOnlyList<IHaveReply>>>? askNetwork = null) : ObservableObject
 {
     private const int MaxShown = 500;
@@ -143,6 +147,6 @@ public sealed partial class FindViewModel(
     private async Task GoToAsync()
     {
         if (Selected is null) return;
-        await goTo(Selected.DeviceInstance, Selected.Point);
+        await goTo(Selected.Key, Selected.Point);
     }
 }

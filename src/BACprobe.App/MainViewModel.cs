@@ -442,7 +442,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         WatchSelectedCommand.NotifyCanExecuteChanged();
         Note.Target(SelectedDevice, SelectedObject);
-        _ = LoadObjectsAsync(value);
+        _objectsLoad = LoadObjectsAsync(value);
     }
 
     // The Note box (see NoteViewModel). Notes is the same store, for Save job and Open job.

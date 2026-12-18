@@ -40,28 +40,50 @@ public sealed partial class MainViewModel
         goTo: GoToPointAsync,
         askNetwork: _svc is null ? null : (name, id) => _svc.WhoHasAsync(name, id, TimeSpan.FromSeconds(3))));
 
-    /// <summary>Select a device and one of its points in the main window (used by Find). Waits for the device's objects to load.</summary>
-    private async Task GoToPointAsync(uint instance, BacnetObjectId id)
+    // Each Go to point gets a number: a newer one (another double-click) takes over from one still waiting for a device to load.
+    private int _goToRequest;
+
+    /// <summary>
+    /// Select exactly the device a Find, Alarms or Who-Has row came from (number AND address: two devices may share a number),
+    /// wait for its objects to load, then select the point. Gives up quietly if the tech picks another device meanwhile, and never
+    /// looks for the point in another device's list.
+    /// </summary>
+    private async Task GoToPointAsync(DeviceKey key, BacnetObjectId id)
     {
-        var device = Devices.FirstOrDefault(d => d.Instance == instance);
+        var request = ++_goToRequest;
+        var label = BacnetNames.ObjectLabel(id);
+        var device = DeviceLookup.Find(Devices, r => r.Device, key);
         if (device is null)
         {
-            Status = $"Device {instance} is no longer in the list. Scan again to find it.";
+            var now = Devices.Where(d => d.Instance == key.Instance).Select(d => d.Address).ToList();
+            Status = now.Count > 0
+                ? $"Could not go to {label}: {key} is no longer in the list; device {key.Instance} now answers from {string.Join(", ", now)}. " +
+                  "Likely cause: the device moved, or two devices share the number. Next step: search again, so the result names the device as it is now."
+                : $"Could not go to {label}: {key} is no longer in the list. Likely cause: a new scan did not find it, or another job was opened. " +
+                  "Next step: Scan again to find it.";
             return;
         }
 
-        if (!ReferenceEquals(SelectedDevice, device)) SelectedDevice = device; // loads its objects
-        for (var i = 0; i < 150; i++) // up to about 15 s for a slow device
+        if (!ReferenceEquals(SelectedDevice, device)) SelectedDevice = device; // starts loading its objects
+        while (true)
         {
-            var row = Objects.FirstOrDefault(o => o.Summary.Id == id);
-            if (row is not null)
-            {
-                SelectedObject = row;
-                return;
-            }
+            if (request != _goToRequest) return;                    // a newer Go to point took over
+            if (!ReferenceEquals(SelectedDevice, device)) return;   // the tech picked another device meanwhile: leave that alone
+            if (ReferenceEquals(_objectsDevice, device)) break;     // this device's objects are in the list
+            if (_objectsLoad.IsCompleted) return;                   // the load failed or was cancelled; its own status says why
             await Task.Delay(100);
         }
-        Status = "That point did not appear in the device's object list. Likely cause: the device is slow or the object was removed. Next step: select the device again.";
+
+        var row = Objects.FirstOrDefault(o => o.Summary.Id.Equals(id));
+        if (row is null)
+        {
+            Status = $"{label} is not in {device.DisplayName}'s object list. Likely cause: the object was deleted or renumbered since it was found. " +
+                     "Next step: search again, or select the device to read its list again.";
+            return;
+        }
+        // A point the Show filter hides cannot be selected in the grid: show every point instead of selecting nothing.
+        if (SelectedPointFilter?.Test is { } test && !test(row.Summary)) SelectedPointFilter = PointFilters[0];
+        SelectedObject = row;
     }
 
 
