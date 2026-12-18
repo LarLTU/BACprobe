@@ -417,32 +417,33 @@
       <Border Grid.Column="2" Style="{StaticResource Pane}">
         <DockPanel>
           <Border DockPanel.Dock="Top" Style="{StaticResource PaneHeader}">
-            <DockPanel>
-              <!-- Live values: keep this list up to date by itself -->
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="{Binding LiveStatus}" Opacity="0.75" VerticalAlignment="Center" Margin="0,0,10,0" MaxWidth="220"
-                           TextTrimming="CharacterEllipsis" ToolTip="{Binding LiveStatus}" />
-                <CheckBox Content="COV" IsChecked="{Binding UseCov}" Margin="0,0,6,0" VerticalAlignment="Center" MinWidth="0"
-                          AutomationProperties.Name="Use COV"
-                          ToolTip="Ask the device to push changes to us (change-of-value). Points or devices that refuse are polled instead. Untick to poll everything." />
-                <ComboBox ItemsSource="{Binding LiveIntervals}" SelectedItem="{Binding LiveIntervalSeconds}" ItemStringFormat="{}{0} s"
-                          Width="76" Margin="0,0,6,0" AutomationProperties.Name="Live refresh interval"
-                          ToolTip="How often to re-read points that are polled (all of them if COV is off)." />
-                <ToggleButton Content="Live values" IsChecked="{Binding IsLive}" IsEnabled="{Binding CanUseLive}" Padding="10,4"
-                              AutomationProperties.Name="Live values"
-                              ToolTip="Keep this list up to date, so you can watch values change and see overrides appear. Needs a live connection." />
-              </StackPanel>
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <!-- Two groups on one line when the pane is wide; the live controls wrap onto a second line when it is narrow -->
+            <WrapPanel VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,16,2">
                 <TextBlock Text="Show" VerticalAlignment="Center" Margin="0,0,6,0" />
                 <ComboBox ItemsSource="{Binding PointFilters}" SelectedItem="{Binding SelectedPointFilter}" DisplayMemberPath="Label"
-                          MinWidth="190" AutomationProperties.Name="Show which points"
+                          MinWidth="170" AutomationProperties.Name="Show which points"
                           ToolTip="Narrow the list to the points that need attention. Live values keep it up to date." />
                 <TextBlock Text="{Binding PointFilterStatus}" VerticalAlignment="Center" Margin="10,0,0,0" Opacity="0.75" />
                 <ToggleButton Content="Folders" IsChecked="{Binding ShowTree}" Padding="10,4" Margin="10,0,0,0"
                               Visibility="{Binding HasStructure, Converter={StaticResource BoolToVis}}" AutomationProperties.Name="Show folders"
                               ToolTip="Show the points in this device's own folders (its Structured Views) instead of one flat list." />
               </StackPanel>
-            </DockPanel>
+              <!-- Live values: keep this list up to date by itself -->
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2">
+                <ToggleButton Content="Live values" IsChecked="{Binding IsLive}" IsEnabled="{Binding CanUseLive}" Padding="10,4"
+                              AutomationProperties.Name="Live values"
+                              ToolTip="Keep this list up to date, so you can watch values change and see overrides appear. Needs a live connection." />
+                <CheckBox Content="COV" IsChecked="{Binding UseCov}" Margin="10,0,6,0" VerticalAlignment="Center" MinWidth="0"
+                          AutomationProperties.Name="Use COV"
+                          ToolTip="Ask the device to push changes to us (change-of-value). Points or devices that refuse are polled instead. Untick to poll everything." />
+                <ComboBox ItemsSource="{Binding LiveIntervals}" SelectedItem="{Binding LiveIntervalSeconds}" ItemStringFormat="{}{0} s"
+                          Width="76" AutomationProperties.Name="Live refresh interval"
+                          ToolTip="How often to re-read points that are polled (all of them if COV is off)." />
+                <TextBlock Text="{Binding LiveStatus}" Opacity="0.75" VerticalAlignment="Center" Margin="10,0,0,0" MaxWidth="220"
+                           TextTrimming="CharacterEllipsis" ToolTip="{Binding LiveStatus}" />
+              </StackPanel>
+            </WrapPanel>
           </Border>
           <Grid>
             <!-- List or folders: hidden until there are devices, so the start page shows cleanly -->
