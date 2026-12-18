@@ -133,6 +133,19 @@ public static class Lessons
                 "The point stays that way until someone turns it off, which is why it is dangerous: the point looks alive but is frozen, and the building can run on a stale value for months.",
                 "BACprobe tracks it with your overrides and offers to put the point back in service when you leave.",
             ]),
+        new("device-not-answering", "When one device stops answering",
+            "Check this device tests each layer in turn (ping, Who-Is, reads), so the first one that fails points at the cause.",
+            [
+                "Ping tests the IP network only. A reply means the cable, switch and IP address are fine. No reply proves little: many controllers and firewalls ignore ping on purpose. For a device behind a BACnet router, BACprobe pings the router, because the device itself has no IP address.",
+                "Who-Is is how BACnet finds devices. A scan broadcasts it, and broadcasts stop at IP routers, so a device on another subnet only hears it through a BBMD (or when this PC registers as a foreign device). A device that answers a Who-Is sent straight to it, or answers reads, but never answers a broadcast is cut off from broadcasts: scans and front ends that discover by Who-Is will miss it.",
+                "Reads are what a front end does all day. A device that announces itself but does not answer reads is usually overloaded or half-started, sits behind a router that passes broadcasts but not requests and answers, or is behind a firewall or NAT that lets the broadcast through but not the answer.",
+                "A device that answers ping but nothing in BACnet is often on another UDP port than 47808, has BACnet/IP switched off, is not running its program, or was muted with DeviceCommunicationControl. A muted device answers nothing, not even Who-Is, until its time runs out or someone un-mutes it.",
+                "Speed: a BACnet/IP controller usually answers in tens of milliseconds. On MS/TP a read has to wait for the token to come round, so a few hundred milliseconds is normal there. A second or more is slow on either.",
+                "- Answers ping, not BACnet: check its port and BACnet settings, and un-mute it if someone muted it.",
+                "- Answers reads, not Who-Is: fix the BBMD tables or register as a foreign device; until then scans miss it.",
+                "- Answers Who-Is, reads time out: check the router path and how busy the device or its trunk is.",
+                "- Nothing at all: check power, cable, address, and whether it is on a network this PC can reach.",
+            ]),
     ];
 
     public static Lesson? Find(string id) => All.FirstOrDefault(l => l.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
@@ -142,6 +155,11 @@ public static class Lessons
     [
         (R(@"^Device number \d+ is used by"), "device-numbers"),
         (R(@"still has the unassigned device number"), "device-numbers"),
+        (R(@"^The device at .+ is not device \d+$"), "device-numbers"),
+        (R(@"answers reads but not Who-Is|answers a Who-Is sent to it, but not a broadcast"), "bbmd"),
+        (R(@"^The router rejects reads for device"), "routers"),
+        (R(@"more slowly than usual|is sometimes slow to answer"), "slow-device"),
+        (R(@"did not answer at all|answers ping but not BACnet|does not answer BACnet|does not answer ping|did not answer a Who-Is sent to|but its reads time out|missed \d+ of \d+ reads|refuses to be read|rejects reads as an unknown service|now answers from|reports its status as"), "device-not-answering"),
         (R(@"answered as several devices"), "duplicate-mac"),
         (R(@"share the same MAC address"), "duplicate-mac"),
         (R(@"is in the job but did not answer|has moved$|was renamed$|has different firmware or model|is new$"), "saved-job"),

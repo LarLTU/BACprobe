@@ -67,7 +67,7 @@ public class MstpLoopbackTests
 {
     [Fact]
     [Trait("Category", "Integration")]
-    public async Task Discovery_and_a_read_work_over_a_two_master_mstp_ring()
+    public async Task Discovery_a_read_and_a_device_check_work_over_a_two_master_mstp_ring()
     {
         var (wireA, wireB) = LoopbackSerial.Pair();
         // BACprobe joins with the planner's Max_Master (highest master heard plus a margin), as MstpActive.Join does.
@@ -107,6 +107,16 @@ public class MstpLoopbackTests
 
         var name = await svc.OpenDevice(found).ReadPropertyAsync(new BacnetObjectId(BacnetObjectTypes.OBJECT_DEVICE, 1001), BacnetPropertyIds.PROP_OBJECT_NAME);
         Assert.Contains("Loopback VAV", name.Display);
+
+        // "Check this device" over the trunk: no ping, a Who-Is to its MAC and one to the whole trunk, three reads one at a time.
+        var check = await svc.CreateDeviceChecker().RunAsync(new DeviceCheckTarget(1001, found.Address), DeviceCheckOptions.For(svc.IsSharedMedium));
+        Assert.True(check.Facts.SharedMedium);
+        Assert.Null(check.Facts.Ping);
+        Assert.Equal("1", Assert.Single(check.Facts.Directed!.Answers).Address);
+        Assert.Equal("1", Assert.Single(check.Facts.Broadcast.Answers).Address);
+        Assert.Equal((3, 3), (check.Facts.Timings.Tried, check.Facts.Timings.Answered));
+        Assert.Equal("Loopback VAV", check.Facts.Name);
+        Assert.True(check.Healthy, check.ToText());
     }
 
     [Fact]
