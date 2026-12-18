@@ -54,7 +54,8 @@ Gate: a new tech finds and safely overrides a point with no help.
 - Log every write; before disconnecting, list overrides this session left in place and offer to release them.
   A write log file that cannot be written never blocks or fails a write: `WriteLog.FileFailed` fires once per failure streak
   (`WriteLogErrors.Explain`: read-only/permissions, locked by another program, disk full, folder gone). The app adds a "!!" line to the
-  write-log drawer, sets the status bar and shows `Prompts.ForWriteLogProblem` (posted, so the write flow never waits on it); the CLI prints
+  write-log drawer, sets the status bar and shows `Prompts.ForWriteLogProblem` (posted, so the write flow never waits on it; `ShowWriteLogProblem`
+  puts it in front of the active tool window and skips it once the main window has closed, e.g. a release on the way out); the CLI prints
   a WARNING on stderr at once and "NOT logged to ..." instead of "Logged to ...", keeping the exit code (it describes the device).
 - Every error shown to the user gets a likely cause and a next step.
 - Fully local: no cloud calls, no telemetry.

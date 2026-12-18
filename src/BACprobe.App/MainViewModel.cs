@@ -39,6 +39,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Shows why a write was refused, or why it had no effect. Set by the window.</summary>
     public Action<PromptContent> ShowExplanation { get; set; } = _ => { };
 
+    /// <summary>The write log file problem notice. Posted, so it can run after the window closed: the view skips it then, and never throws.</summary>
+    public Action<PromptContent> ShowWriteLogProblem { get; set; } = _ => { };
+
     /// <summary>Set by the window: shows a Save dialog (suggested file name in); null if the user cancels.</summary>
     public Func<string, (string Path, ExportFormat Format)?> PickExportFile { get; set; } = _ => null;
 
@@ -292,7 +295,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             WriteLogLines.Add("!! Write log file NOT saved: " + p.Summary);
             Status = p.Summary;
-            ShowExplanation(Prompts.ForWriteLogProblem(p));
+            ShowWriteLogProblem(Prompts.ForWriteLogProblem(p));
         });
         StartKeepingLeftInPlace();
         RefreshAdapters();
