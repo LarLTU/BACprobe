@@ -40,32 +40,119 @@ public sealed record TrendLogInfo(
     public uint? Overwritten => TotalRecordCount is { } t && RecordCount is { } c && t > c ? t - c : null;
 }
 
+/// <summary>What one ReadRange answer held.</summary>
+/// <param name="Records">Every record that could be told apart, in order. One BACprobe cannot decode is kept as <see cref="TrendRecordKind.Other"/>
+/// with its raw bytes, so the list never silently skips one.</param>
+/// <param name="UnreadableBytes">Bytes at the end that could not even be split into records (damaged data): whatever records they held are lost.</param>
+public sealed record TrendPage(IReadOnlyList<TrendRecord> Records, int UnreadableBytes)
+{
+    /// <summary>
+    /// How far this page moves the read position (<paramref name="itemCount"/> is how many records the device said it sent), and how
+    /// many of those records are lost. Bytes that could not be split into records hold at least one, so the position always moves
+    /// past them: otherwise the next page would start on the same bad record again.
+    /// </summary>
+    public (uint Advance, int Lost) Account(uint itemCount)
+    {
+        var sent = Math.Max(itemCount, (uint)Records.Count);
+        if (UnreadableBytes > 0 && sent == Records.Count) sent++;
+        return (sent, (int)(sent - (uint)Records.Count));
+    }
+}
+
+/// <summary>A trend log's history as read, with a count of what could not be shown.</summary>
+/// <param name="Lost">Records the device sent that could not be decoded at all (missing from <see cref="Records"/>).</param>
+public sealed record TrendHistory(IReadOnlyList<TrendRecord> Records, int Lost)
+{
+    /// <summary>Records listed, but holding a kind of value BACprobe cannot show (raw bytes in their text).</summary>
+    public int NotShown => Records.Count(r => r.Kind == TrendRecordKind.Other);
+
+    /// <summary>What went wrong while decoding, with likely cause and next step; null when every record decoded.</summary>
+    public string? Problem
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (Lost > 0)
+                parts.Add($"{Lost} record(s) could not be decoded and are missing from the list. " +
+                          "Likely cause: the device sent damaged or vendor-specific log data. " +
+                          "Next step: read the log again; if they stay missing, look at them with the device's own tool.");
+            if (NotShown > 0)
+                parts.Add($"{NotShown} record(s) hold a kind of value BACprobe cannot show; they are listed with their raw bytes. " +
+                          "Likely cause: the log records something other than a number or on/off state. " +
+                          "Next step: if you need those values, look at them with the device's own tool.");
+            return parts.Count == 0 ? null : string.Join(" ", parts);
+        }
+    }
+}
+
 public static class TrendRecordDecoder
 {
     private const int MaxRecordsPerAnswer = 100_000;
+    private const int MaxRawBytesShown = 24;
 
-    /// <summary>Turn the bytes of a ReadRange answer into records. Never throws on odd device data: undecodable bytes give fewer records.</summary>
-    public static IReadOnlyList<TrendRecord> Decode(byte[] range)
+    /// <summary>Turn the bytes of a ReadRange answer into records. Never throws on odd device data.</summary>
+    public static IReadOnlyList<TrendRecord> Decode(byte[] range) => DecodePage(range).Records;
+
+    /// <summary>
+    /// Split a ReadRange answer into records by their tags (each record is [0] timestamp, [1] value, optional [2] status flags),
+    /// then decode each one on its own. A record the library cannot decode (an "any value" record, a null, a vendor type) is kept
+    /// as raw bytes and the rest of the page still decodes. Only bytes that cannot be split at all end the page, and are counted.
+    /// </summary>
+    public static TrendPage DecodePage(byte[] range)
     {
-        if (range is null || range.Length == 0) return [];
+        if (range is null || range.Length == 0) return new([], 0);
         var result = new List<TrendRecord>();
+        var offset = 0;
+        while (offset < range.Length && result.Count < MaxRecordsPerAnswer)
+        {
+            var length = LogRecordFraming.Length(range, offset, range.Length, out var datum);
+            if (length <= 0) return new(result, range.Length - offset);
+            result.Add(DecodeOne(range, offset, length, datum));
+            offset += length;
+        }
+        return new(result, 0);
+    }
+
+    private static TrendRecord DecodeOne(byte[] range, int offset, int length, LogRecordFraming.Datum datum)
+    {
+        // The library gets exactly this record's bytes, so a mistake in its decoding cannot spill into the next record.
+        var one = range.AsSpan(offset, length).ToArray();
         try
         {
-            // The library decodes one record per call and says how many bytes it used.
-            var offset = 0;
-            while (offset < range.Length && result.Count < MaxRecordsPerAnswer)
-            {
-                var used = Services.DecodeLogRecord(range, offset, range.Length - offset, 1, out var records);
-                if (used <= 0) break; // no progress: stop rather than loop forever on bad data
-                if (records is not null) result.AddRange(records.Select(From));
-                offset += used;
-            }
+            var used = Services.DecodeLogRecord(one, 0, one.Length, 1, out var records);
+            if (used == length && records is { Length: 1 }) return From(records[0]);
         }
-        catch (Exception ex) when (ex is IndexOutOfRangeException or ArgumentException or InvalidCastException or NullReferenceException or OverflowException)
+        catch (Exception ex) when (ex is NotImplementedException or IndexOutOfRangeException or ArgumentException or InvalidCastException
+                                       or NullReferenceException or OverflowException)
         {
-            // keep whatever decoded cleanly before the bad bytes
+            // TL_TYPE_ANY throws NotImplementedException in the library; anything else odd ends up here too
         }
-        return result;
+        return Undecoded(one, datum);
+    }
+
+    /// <summary>A record the library could not decode: its time and flags if they can be read, and its value as raw bytes.</summary>
+    private static TrendRecord Undecoded(byte[] one, LogRecordFraming.Datum datum)
+    {
+        var time = DateTime.MinValue;
+        try
+        {
+            // [0] holds an application date (5 bytes) then an application time (5 bytes)
+            if (ASN1.decode_application_date(one, 1, out var date) == 5 && ASN1.decode_application_time(one, 6, out var t) == 5)
+                time = ASN1.combine_date_and_time(date, t);
+        }
+        catch (Exception ex) when (ex is IndexOutOfRangeException or ArgumentException) { /* no usable time */ }
+
+        var flags = datum.StatusFlags is { } f ? FlagsText(f) : "";
+        var raw = one.AsSpan(datum.Offset, datum.Length);
+        var hex = raw.Length == 0 ? "none"
+            : Convert.ToHexString(raw[..Math.Min(raw.Length, MaxRawBytesShown)]) + (raw.Length > MaxRawBytesShown ? "..." : "");
+        var text = datum.Tag switch
+        {
+            (int)BacnetTrendLogValueType.TL_TYPE_NULL => "no value (the device logged a null)",
+            (int)BacnetTrendLogValueType.TL_TYPE_ANY => $"not shown: a value of a type BACprobe cannot show (raw {hex})",
+            _ => $"not shown: a record BACprobe could not decode (type {datum.Tag}, raw {hex})",
+        };
+        return new(time, TrendRecordKind.Other, text, null, flags);
     }
 
     /// <summary>Convert one library record into display form.</summary>
@@ -89,8 +176,10 @@ public static class TrendRecordDecoder
                 return new(r.timestamp, TrendRecordKind.Error, "the device could not read the point", null, flags);
             case BacnetTrendLogValueType.TL_TYPE_DELTA:
                 return new(r.timestamp, TrendRecordKind.TimeChange, $"device clock changed by {Convert.ToString(r.Value, CultureInfo.InvariantCulture)} s", null, flags);
+            case BacnetTrendLogValueType.TL_TYPE_NULL:
+                return new(r.timestamp, TrendRecordKind.Other, "no value (the device logged a null)", null, flags);
             default:
-                return new(r.timestamp, TrendRecordKind.Other, "(unsupported record type)", null, flags);
+                return new(r.timestamp, TrendRecordKind.Other, $"not shown: a {r.type} record (BACprobe cannot show this kind)", null, flags);
         }
     }
 

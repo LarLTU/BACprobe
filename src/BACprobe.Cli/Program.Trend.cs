@@ -54,8 +54,10 @@ internal static partial class Program
                 Console.WriteLine($"  Note:         {lost} older record(s) were overwritten as the buffer filled; they are gone.");
 
             var progress = new Progress<int>(n => Console.Write($"\rReading records: {n} of {last ?? (int)info.RecordCount.Value}   "));
-            records = await reader.ReadRecordsAsync(id, info.RecordCount.Value, last, progress);
+            var history = await reader.ReadRecordsAsync(id, info.RecordCount.Value, last, progress);
+            records = history.Records;
             Console.WriteLine();
+            if (history.Problem is { } problem) Console.WriteLine($"  Note:         {problem}");
         }
         catch (Exception ex)
         {
