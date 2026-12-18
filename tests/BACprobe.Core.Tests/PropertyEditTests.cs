@@ -159,5 +159,9 @@ public class PropertyEditTests
         var offset = new BacnetValue(BacnetApplicationTags.BACNET_APPLICATION_TAG_SIGNED_INT, -300);
         Assert.Contains("trend log times", PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_DEVICE, BacnetPropertyIds.PROP_UTC_OFFSET, offset, "AHU-1", "-300"));
         Assert.Contains("trend log times", PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_DEVICE, BacnetPropertyIds.PROP_DAYLIGHT_SAVINGS_STATUS, On, "AHU-1", "True"));
+        Assert.Contains("asks again", PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_DEVICE, BacnetPropertyIds.PROP_APDU_SEGMENT_TIMEOUT,
+            new BacnetValue(BacnetApplicationTags.BACNET_APPLICATION_TAG_UNSIGNED_INT, 2000u), "AHU-1", "2000"));
+        Assert.Contains("stops Zone Log recording", PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_TRENDLOG, BacnetPropertyIds.PROP_ENABLE, Off, "Zone Log", "False"));
+        Assert.Null(PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_TRENDLOG, BacnetPropertyIds.PROP_ENABLE, On, "Zone Log", "True"));
     }
 }

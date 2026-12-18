@@ -99,7 +99,7 @@ public static class PropertyEdit
             BacnetPropertyIds.PROP_MAX_INFO_FRAMES when isDevice =>
                 "On an MS/TP trunk, Max Info Frames is how many messages this device may send each time it holds the token. Raising it lets it " +
                 "hold the trunk longer, so other devices answer late or time out; lowering it slows this device's own answers.",
-            BacnetPropertyIds.PROP_APDU_TIMEOUT or BacnetPropertyIds.PROP_NUMBER_OF_APDU_RETRIES when isDevice =>
+            BacnetPropertyIds.PROP_APDU_TIMEOUT or BacnetPropertyIds.PROP_APDU_SEGMENT_TIMEOUT or BacnetPropertyIds.PROP_NUMBER_OF_APDU_RETRIES when isDevice =>
                 "This changes how long the device waits for other devices to answer it, and how often it asks again. Set too short, its own " +
                 "requests to other controllers (shared points, alarms, trend uploads) start failing on a slow network or a busy MS/TP trunk.",
             BacnetPropertyIds.PROP_NOTIFICATION_CLASS =>
@@ -107,6 +107,10 @@ public static class PropertyEdit
                 "its alarms reach no one, without any error.",
             BacnetPropertyIds.PROP_NOTIFY_TYPE =>
                 "This decides whether the point's events count as alarms or only as events at the front-end. Alarms may stop showing up as alarms.",
+            BacnetPropertyIds.PROP_ENABLE when TurnsOff() && type is BacnetObjectTypes.OBJECT_TRENDLOG
+                or BacnetObjectTypes.OBJECT_TREND_LOG_MULTIPLE or BacnetObjectTypes.OBJECT_EVENT_LOG =>
+                $"This stops {objectName} recording: nothing is logged from now until it is switched back on, and the gap shows up only when " +
+                "someone looks at the history. BACprobe does not track it, so remember to switch it back on.",
             BacnetPropertyIds.PROP_EVENT_DETECTION_ENABLE when TurnsOff() =>
                 "This switches off alarm detection for the point: it stops reporting alarms and faults at all, like taking its alarms out of " +
                 "service. BACprobe does not track it, so remember to switch it back on.",
