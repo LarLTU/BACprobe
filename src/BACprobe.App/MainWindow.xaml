@@ -647,12 +647,13 @@
           </ScrollViewer>
 
           <!-- A point: one scrolling page. The properties fill whatever height is left, but never less than 240: on a short screen
-               (1366x768 at 125%) the whole pane scrolls instead, so the override buttons and properties can always be reached. -->
-          <ScrollViewer x:Name="PointScroll" Grid.Row="0" Grid.RowSpan="2" VerticalScrollBarVisibility="Auto"
+               (1366x768 at 125%) the whole pane scrolls instead, so the override buttons and properties can always be reached.
+               The converter's 262 is those 240 plus the margins ActualHeight leaves out (PointTop 12 + 6, the properties 4). -->
+          <ScrollViewer x:Name="PointScroll" Grid.Row="0" Grid.RowSpan="2" VerticalScrollBarVisibility="Auto" PreviewMouseWheel="OnPointScrollWheel"
                         Visibility="{Binding ShowPointDetail, Converter={StaticResource BoolToVis}}">
           <Grid>
             <Grid.Height>
-              <MultiBinding Converter="{StaticResource FillHeight}" ConverterParameter="240">
+              <MultiBinding Converter="{StaticResource FillHeight}" ConverterParameter="262">
                 <Binding Path="ViewportHeight" ElementName="PointScroll" />
                 <Binding Path="ActualHeight" ElementName="PointTop" />
               </MultiBinding>
