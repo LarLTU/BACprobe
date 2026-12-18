@@ -51,10 +51,14 @@ public sealed partial class MainViewModel
     /// <summary>A writable point while read-only is on: say why the override controls are not there.</summary>
     public bool ShowReadOnlyHint => CanWriteSelected && ReadOnlyMode;
 
-    /// <summary>This session's overrides on the selected point (Present_Value priorities only, not Out_Of_Service or mutes).</summary>
+    /// <summary>
+    /// This session's overrides on the selected point (Present_Value priorities only, not Out_Of_Service or mutes). Matched on the
+    /// device's address as well as its number: when two devices answer with one number, a rescan may list the other one, and
+    /// "Release my override" must not write to a controller this session never overrode.
+    /// </summary>
     private IReadOnlyList<TrackedOverride> MyOverridesOnSelected =>
         SelectedDevice is { } d && SelectedObject is { } o
-            ? _overrides.Active.Where(t => t.Priority is >= 1 and <= 16 && t.Device.InstanceId == d.Device.InstanceId && t.Point.Equals(o.Summary.Id)).ToList()
+            ? _overrides.Active.Where(t => t.Priority is >= 1 and <= 16 && DeviceKey.Of(t.Device) == DeviceKey.Of(d.Device) && t.Point.Equals(o.Summary.Id)).ToList()
             : [];
 
     /// <summary>Read-only is on, but this session left an override on the selected point: still offer to release it.</summary>
@@ -116,7 +120,7 @@ public sealed partial class MainViewModel
 
     private bool MyOutOfServiceOnSelected =>
         SelectedDevice is { } d && SelectedObject is { } o &&
-        _overrides.Active.Any(t => t.IsOutOfService && t.Device.InstanceId == d.Device.InstanceId && t.Point.Equals(o.Summary.Id));
+        _overrides.Active.Any(t => t.IsOutOfService && DeviceKey.Of(t.Device) == DeviceKey.Of(d.Device) && t.Point.Equals(o.Summary.Id));
     public string OutOfServiceButtonText => IsPointOutOfService ? "Put back in service..." : "Take out of service...";
 
     partial void OnReadOnlyModeChanged(bool value)
