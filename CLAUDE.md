@@ -307,7 +307,10 @@ scaling on a real console session, not on real hardware):
   and when properties loaded without one), `PriorityLineRow`, "All 16" toggle. Per-slot release is `ReleaseSlotCommand` -> `DoWriteAsync(release: true,
   slot: n)`, the SAME path as the existing buttons: a slot this session wrote is "Release my override" (allowed in read-only mode), any other slot gets
   the "Release another priority" warning (`NotMine`, refused in read-only mode). No new write path. "Release..." on other slots shows only when the
-  override form does; life-safety slots are always listed (the picker hides them only for writing).
+  override form does; life-safety slots are always listed (the picker hides them only for writing). Rows are replaced only when they
+  change (records compared by value), so a live update never swaps a button out under the mouse. Known vs not read: `PriorityArrayRead`,
+  also set by a later answer (`ApplyLive`, `UpdateFrom`); job files save a read-but-empty array as `[]` and an unread one as NULL in
+  `objects.priority_slots` (no schema bump; older files kept NULL for both, so their empty points load as "not known").
 - Handover report: `Reporting/HandoverReport` (model, `HandoverInput.FromJob`) + `HandoverHtml.Render`: one self-contained HTML page (inline CSS,
   no script, CSP `default-src 'none'; style-src 'unsafe-inline'`, print CSS), every string HTML-encoded with control/bidi characters shown as \uXXXX,
   CSS classes only from a whitelist (`ClassFor`). Sections: header (saved-job banner), at a glance, Still in place (this visit's tracked overrides
@@ -315,7 +318,8 @@ scaling on a real console session, not on real hardware):
   changes made (this session's write log, blocked/failed shown as such, then the job's earlier entries), points to look at (`PointHealth` wording),
   active alarms (last read in the Alarms window, with its time), network check and device health (last check), devices, notes, connection,
   "Not included, and why" (every gap with a next step). App: File > Handover report... (`MainViewModel.Report.cs`; live: reads every device fresh
-  through `CollectAllAsync`; offline: the opened job's saved points). CLI: `bacprobe report --job f [--out] [--force]` (saved job only; no live CLI
+  through `CollectAllAsync`; offline: the opened job's saved points; "This session" is the write log since the last job was opened;
+  alarms follow acknowledgements and live re-reads; the BBMD is the job's offline and the one the scan used live). CLI: `bacprobe report --job f [--out] [--force]` (saved job only; no live CLI
   report). The app's offline report and the CLI's were identical apart from the time made. Table cells break between words; only the last
   (long text) column may break anywhere.
 - Esc: `App/EscapeToClose` (one class handler on every Window, registered in `App.OnStartup`). Esc first closes an open drop-down/popup of the
@@ -324,7 +328,8 @@ scaling on a real console session, not on real hardware):
   nothing while the event is handled, a modifier is held, the mouse is captured or a ComboBox list is open (an IME composing sends ImeProcessed, not
   Escape). `IToolWindow.OnEscape()` lets a window with work to lose ask (`EscapeToClose.AskFirst`: the keep button is IsCancel and focused, so a
   second Esc keeps it) or ignore: Live trend and Chart ask before discarding samples, MS/TP monitor asks while listening/detecting, Alarms ignores Esc
-  while busy, MS/TP connect ignores it during its listen (its Close button is no longer IsCancel). Prompts: Esc = the IsCancel button; a prompt with
+  while busy, MS/TP connect ignores it during its listen (its Close button is no longer IsCancel), and the Watch list asks when a chart
+  opened from it has samples (WPF closes owned windows with their owner). Prompts: Esc = the IsCancel button; a prompt with
   none closes with -1, and every caller maps -1 to the safe choice (Go back / Cancel / remind later), never a confirm.
 - Testing tip: this PC's console session renders WPF normally at 125% (DPI 120), but focus-steal prevention blocks SetForegroundWindow, so keys sent
   with keybd_event go to another window. Post WM_KEYDOWN/WM_KEYUP to the window's HWND after putting focus inside it with UIA `SetFocus()`.
