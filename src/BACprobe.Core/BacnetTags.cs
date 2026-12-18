@@ -38,6 +38,7 @@ public static class BacnetTags
         long length;
         if (!context && number == (int)BacnetApplicationTags.BACNET_APPLICATION_TAG_BOOLEAN) length = 0; // its value is in the tag itself
         else if (lvt < 5) length = lvt;
+        else if (lvt > 5) return false; // 6 and 7 are opening/closing for context tags only; on an application tag they are reserved
         else
         {
             if (pos + header >= end) return false;

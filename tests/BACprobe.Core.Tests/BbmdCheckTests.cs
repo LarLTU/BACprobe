@@ -45,7 +45,7 @@ public class BbmdCheckTests
         Assert.Equal(new byte[] { 0x81, 0x08, 0x00, 0x0A, 192, 168, 2, 117, 0xBA, 0xC5 }, delete);
         Assert.True(BvlcTables.TryParseDeleteFdtEntry(delete, out var entry));
         Assert.Equal(new IPEndPoint(IPAddress.Parse("192.168.2.117"), 0xBAC5), entry);
-        Assert.False(BvlcTables.TryParseDeleteFdtEntry(delete[..9], out _));
+        Assert.False(BvlcTables.TryParseDeleteFdtEntry(delete.AsSpan(..9).ToArray(), out _)); // one byte short
         Assert.False(BvlcTables.TryParseDeleteFdtEntry(BvlcTables.ReadFdtRequest(), out _));
         Assert.Equal((ushort)BacnetBvlcResults.BVLC_RESULT_DELETE_FOREIGN_DEVICE_TABLE_ENTRY_NAK, BvlcTables.DeleteFdtEntryNak);
     }

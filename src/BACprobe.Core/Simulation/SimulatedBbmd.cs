@@ -125,7 +125,12 @@ public sealed class SimulatedBbmd : IDisposable
                     return;
                 }
                 bool removed;
-                lock (_lock) removed = _foreignDevices.Remove(entry);
+                lock (_lock)
+                {
+                    // An entry whose time ran out is gone as far as the table goes (Read-FDT no longer lists it): NAK, as for none.
+                    removed = _foreignDevices.TryGetValue(entry, out var held) && held.Expiry > DateTime.UtcNow;
+                    _foreignDevices.Remove(entry);
+                }
                 Log?.Invoke($"[BBMD] Delete-Foreign-Device-Table-Entry {entry} from {from} -> {(removed ? $"removed ({RegisteredCount} registered)" : "NAK (no such entry)")}");
                 SendResult(_control!, from, removed ? ResultSuccess : BvlcTables.DeleteFdtEntryNak);
                 break;
