@@ -29,6 +29,35 @@ public sealed class WatchList
         return true;
     }
 
+    /// <summary>
+    /// What Watch does for several points of one device at once: when any of them is missing, add the missing ones (all of them or,
+    /// when they do not fit under <see cref="MaxEntries"/>, none: a half-added selection is harder to make sense of than a clear
+    /// "no room"); when every one is already on the list, take them all off. Repeats in <paramref name="points"/> count once.
+    /// </summary>
+    public WatchBulkPlan PlanBulk(uint device, IEnumerable<BacnetObjectId> points)
+    {
+        var distinct = points.Distinct().ToList();
+        var missing = distinct.Where(p => !Contains(device, p)).ToList();
+        if (missing.Count == 0) return new WatchBulkPlan(WatchBulkKind.Remove, device, distinct, distinct.Count, MaxEntries - Count);
+        var room = MaxEntries - Count;
+        return new WatchBulkPlan(missing.Count > room ? WatchBulkKind.NoRoom : WatchBulkKind.Add, device, missing, distinct.Count - missing.Count, room);
+    }
+
+    /// <summary>Carry out a plan from <see cref="PlanBulk"/>; returns what to tell the tech (the status bar line).</summary>
+    public string ApplyBulk(WatchBulkPlan plan, Func<BacnetObjectId, string> label)
+    {
+        switch (plan.Kind)
+        {
+            case WatchBulkKind.Add:
+                foreach (var p in plan.Points) Add(plan.Device, p, label(p));
+                break;
+            case WatchBulkKind.Remove:
+                foreach (var p in plan.Points) Remove(plan.Device, p);
+                break;
+        }
+        return plan.ResultText(Count);
+    }
+
     public bool Remove(uint device, BacnetObjectId point) =>
         _items.RemoveAll(e => e.Device == device && e.Point == point) > 0;
 
@@ -43,4 +72,41 @@ public sealed class WatchList
 
     /// <summary>Who is on the list, grouped by device, in the order the devices first appear.</summary>
     public IReadOnlyList<IGrouping<uint, WatchEntry>> ByDevice() => [.. _items.GroupBy(e => e.Device)];
+}
+
+public enum WatchBulkKind
+{
+    /// <summary>Some points are not on the list yet and they all fit: add them.</summary>
+    Add,
+
+    /// <summary>Every point is on the list already: take them off.</summary>
+    Remove,
+
+    /// <summary>Some points are missing but the list has no room for all of them: nothing changes.</summary>
+    NoRoom,
+}
+
+/// <param name="Points">What Add adds (only the missing ones), what Remove removes (all of them), or what did not fit (NoRoom).</param>
+/// <param name="AlreadyOn">How many of the chosen points were on the list before.</param>
+/// <param name="Room">How many more points the list could take before.</param>
+public sealed record WatchBulkPlan(WatchBulkKind Kind, uint Device, IReadOnlyList<BacnetObjectId> Points, int AlreadyOn, int Room)
+{
+    /// <summary>The button's words: "Add 3 to watch list", "Remove 5 from watch list".</summary>
+    public string ButtonText => Kind == WatchBulkKind.Remove ? $"Remove {Points.Count} from watch list" : $"Add {Points.Count} to watch list";
+
+    /// <summary>What happened, for the status bar, given the list's size afterwards.</summary>
+    public string ResultText(int countAfter) => Kind switch
+    {
+        WatchBulkKind.Add =>
+            $"Added {PointsText(Points.Count)} on device {Device} to the watch list" +
+            (AlreadyOn > 0 ? $" ({AlreadyOn} {(AlreadyOn == 1 ? "was" : "were")} already on it)" : "") +
+            $". It has {PointsText(countAfter)} now; open Watch list... to see them live.",
+        WatchBulkKind.Remove => $"Took {PointsText(Points.Count)} off the watch list ({PointsText(countAfter)} left).",
+        _ =>
+            $"Nothing was added: {PointsText(Points.Count)} of the selection {(Points.Count == 1 ? "is" : "are")} not on the watch list, but it holds at most " +
+            $"{WatchList.MaxEntries} points and has room for {Room} more. Next step: take points you no longer need off the watch list " +
+            "(Watch list..., Remove), or select fewer points.",
+    };
+
+    private static string PointsText(int n) => n == 1 ? "1 point" : $"{n} points";
 }
