@@ -21,8 +21,11 @@ It has not yet been run against real controllers. Expect rough edges, and please
 - **Several points at once** - Ctrl+click, Shift+click or Ctrl+A in the point list, then add them to the watch list (or take them off), chart up to 8 together,
   export just those points, or copy them: as a table that pastes into Excel as columns, or their names, values, object IDs or one Wireshark filter.
   Overrides, Out of service and settings still change one point at a time: with several selected there is no write form at all.
-- **Live values** - switch on "Live values" and the point list keeps itself up to date, so you can watch a damper move, see a write take effect, or catch someone else's override appear. It asks the device to push changes (COV) and polls only the points or devices that refuse; changed values flash blue. Subscriptions are renewed automatically, and a slow safety poll catches anything missed.
-- **Override indicator** - points held at manual-operator priority (8) or higher show in orange with the priority, whoever set the override.
+- **Live values** - switch on "Live values" and the point list keeps itself up to date, so you can watch a damper move, see a write take effect, or catch someone else's override appear. It asks the device to push changes (COV) and polls only the points or devices that refuse; changed values flash teal. Subscriptions are renewed automatically, and a slow safety poll catches anything missed.
+- **Override indicator** - points held at manual-operator priority (8) or higher show in violet with the priority, whoever set the override.
+- **One colour per meaning, in every window** - red = fault, amber = alarm or warning, magenta = out of service, violet = overridden,
+  green = OK, blue = information, teal = just changed (or different, in Compare). The words always say it too, so nothing depends on
+  telling colours apart, and every colour is checked for contrast in the light and dark themes, selected rows included.
 - **Trend logs** - select a trend log and open it to see its recorded history as a chart (with hover read-out) and a table, for the latest 100, 500, 2000 or all records. Shows what the log records, how often, and whether it is switched off or has overwritten old data. Save the records to Excel (real dates and numbers, so Excel can chart them) or CSV.
 - **Safe writes** - a confirmation in plain English that names the priority (8 = Manual Operator is the default),
   a write log, and a prompt before you disconnect that lists the overrides you left in place and offers to release them.

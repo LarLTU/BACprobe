@@ -176,9 +176,9 @@ a network-check label that opens a drop-down (never expands into the layout), th
 pre-flight list instead), and the detail pane (device card when no point is selected, or the point: big value, override/status, actions, override form, properties, note in an
 Expander). Status bar + write-log drawer at the bottom. No page ScrollViewer and no MinHeight sum any more. Drop-downs are Buttons that set a Popup's IsOpen (`OnOpenPopup`,
 popup named in the Tag): a checked ToggleButton turns accent-coloured and buries the coloured status text. Colours: `Themes/Light.xaml` / `Themes/Dark.xaml` hold the meaning
-colours (FaultBrush, AlarmBrush, OverrideBrush, OkBrush, InfoBrush, ChangedBrush, PanelBorderBrush, banners) plus overrides of Fluent's own keys
-(`DataGridRowSelected*ThemeBrush`, `ListBoxItemSelected*ThemeBrush`: the stock selection was pale lavender under white text); always use them with DynamicResource, never a
-named colour. `ThemeManager` sets `ThemeMode` and merges the matching dictionary LAST (after Fluent's) so our keys win; View > Theme (System/Light/Dark), System follows
+colours (see "Meaning colours" below; plus PanelBorderBrush, PaneHeaderBrush and the banner backgrounds) plus overrides of Fluent's own keys
+(`DataGridRowSelected*ThemeBrush`, `ListBoxItemSelected*ThemeBrush`: the stock selection was pale lavender under white text); always use them with DynamicResource (or
+`app:MeaningColour.Of`), never a named colour. `ThemeManager` sets `ThemeMode` and merges the matching dictionary LAST (after Fluent's) so our keys win; View > Theme (System/Light/Dark), System follows
 `AppsUseLightTheme` live. Settings: `Core/Settings/UserSettings` (`settings.json`: ReadOnly, Theme, RecentJobs; migrates the old `read-write.flag`; damaged file = defaults = read-only),
 `App/AppSettings` saves on every change. `WindowFit.Apply(this)` after InitializeComponent in every window clamps the size to 95% of the work area and keeps the title bar on
 screen (window sizes in XAML are DIPs for 100% scaling). The work area is ONE monitor's (`MonitorFromWindow` + `GetMonitorInfo`): the owner's,
@@ -187,6 +187,38 @@ The arithmetic is `Core/Display/ScreenFit` (pure, tested). Only tested on a sing
 SolidBackgroundFillColorTertiaryBrush, SurfaceStrokeColorFlyoutBrush, TextFillColorSecondaryBrush. Checked by driving the app with UI Automation at 1366×728 DIP in light and
 dark against the simulator. Phase B (not done): per-tool-window polish (MS/TP toolbar grouping, Lessons list wrapping, empty-state text in Watch/Compare grids, consistent
 window headers).
+
+Meaning colours (Dec 2026; checked in the app against `simulate --first 7651 --devices 3 --faults --stuck --differ --dup --skew 30` with a
+scratch startup hook at 1093x580 and 1366x728 DIP (tool windows 1038x547), light and dark; not on real hardware): one meaning per colour, in
+every window. `Core/Display/Meaning` (enum + `Meanings`: `BrushKey` = "<Meaning>Brush", `ForProblem(PointProblemKind?)`, `ForPoint` = override
+first, else the worst problem); `PointHealth.Worst` / `ObjectSummary.WorstProblem` = fault, then alarm, then out of service.
+
+| Meaning | Key | Light | Dark | Used for |
+|---|---|---|---|---|
+| Fault | FaultBrush | #B91C1C | #FF8A70 | point in fault, Problem findings, pre-flight Fail, damaged MS/TP frames, a watch read that failed, life-safety alarms, prompt danger box |
+| Alarm / warning | AlarmBrush | #8F5300 | #FFB43C | point in alarm, Warning findings and pre-flight, alarm state, life-safety priority numbers, offline banner border |
+| Out of service | OutOfServiceBrush | #A8107A | #FF85C8 | Status column and detail when out of service is the worst problem |
+| Override | OverrideBrush | #6A35C9 | #B4A0FF | overridden name/value/Override column, priority panel ▶ and "you", release box, Watch status |
+| OK | OkBrush | #0E700E | #7ED36A | pre-flight pass, result banner |
+| Info | InfoBrush | #005FB8 | #5CB2FF | Info findings, Compare "only on A/B", device check marks, MS/TP connection label |
+| Changed | ChangedBrush | #006B61 | #3DD6C6 | live value just changed, Compare "different" (was alarm orange) |
+
+Selected rows (grids and lists): light #DCEBF8, dark #1E3E60 (paler / darker than before so every meaning colour reads on them; the meaning
+colour stays the cell's text colour on a selected row). Status-like text takes its colour from the row: `app:MeaningColour.Of="{Binding StatusMeaning}"`
+(`App/MeaningColour`, an attached property that calls `SetResourceReference`, so a theme switch repaints it): `ObjectRow`/`FindRow.StatusMeaning`
+(worst problem), `WatchRow.StatusMeaning` (failed read = Fault, else override, else worst problem), `StructureNode.Meaning`,
+`MainViewModel.SelectionProblemMeaning` (worst among the selected points). `PointFlags` carries `WorstProblem` too, so alarm -> fault recounts
+the multi-point card (the Show filter still tests only HasProblem/IsOverridden). Colour is never the only signal: status columns say the state in
+words, findings and pre-flight start with ✖ ⚠ ℹ ✔, the folder tree now adds "overridden" and the problem ("Fault: open loop") to each point
+(also in `objects --tree`), damaged MS/TP frames say "Damaged frame"; the value's brief "just changed" colour is also bold.
+Contrast rule: `Core/Display/ColourContrast` (pure: `Rgba.Parse` for #RGB/#ARGB/#RRGGBB/#AARRGGBB, `Over` alpha blend, WCAG `Luminance`/`Ratio`,
+CIEDE2000 `DeltaE2000`, checked against Sharma's published pairs) and `ThemeColourTests` read both theme XAML files (no WPF): same keys in both,
+every `Meaning` has a brush, every brush is used somewhere (that is how BannerBrush/BannerTextBrush, never used, were found and removed),
+every meaning colour reaches 4.5:1 on every surface (Fluent's window/grid/list/tooltip/hover colours, pinned in the test as read from
+PresentationFramework.Fluent on .NET 10, plus our pane header, banners and selected row), selected-row and list text 4.5:1, plain text on our
+banners 4.5:1, and every pair of meaning colours at least 18 apart (CIEDE2000; closest now 20 light / 21 dark). A new colour or surface goes in
+the theme files AND the test; if Fluent's own colours change in a .NET update, re-read them and update the test's table. The chart line colours
+(`TrendChart`, `MultiTrendChart`) are series colours, not meanings, and are outside this rule.
 
 125% scaling (Dec 2026): field laptops are 1366×768 or 1920×1080 at 125%, i.e. about 1093×576 and 1536×824 DIP of work area. The main window is now checked at
 1093×580, 1366×728 and 1536×824 DIP, and every tool window and prompt at 1038×547 (what `WindowFit` gives them on the small screen), light and dark, read-only on/off,
