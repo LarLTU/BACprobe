@@ -65,6 +65,7 @@ public sealed partial class MainViewModel
             return;
         }
 
+        if (!DeviceFilter.Passes(device)) DeviceFilter.Clear(); // a device the filter hides cannot be selected in the list
         if (!ReferenceEquals(SelectedDevice, device)) SelectedDevice = device; // starts loading its objects
         while (true)
         {
@@ -82,8 +83,8 @@ public sealed partial class MainViewModel
                      "Next step: search again, or select the device to read its list again.";
             return;
         }
-        // A point the Show filter hides cannot be selected in the grid: show every point instead of selecting nothing.
-        if (SelectedPointFilter?.Test is { } test && !test(row.Summary)) SelectedPointFilter = PointFilters[0];
+        // A point the filter box or the Show filter hides cannot be selected in the grid: clear them instead of selecting nothing.
+        RevealPoint(row);
         SelectedObject = row;
     }
 

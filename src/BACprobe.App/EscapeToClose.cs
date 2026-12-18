@@ -29,6 +29,8 @@ internal interface IToolWindow
 /// Esc for every window, in one place (registered once at startup):
 /// - an open drop-down or popup in the window takes Esc first and is closed (the window stays), so Esc in the main window's toolbar
 ///   drop-downs (Scan options, Job, the network check, More) closes just the drop-down; the main window itself never closes on Esc;
+/// - in a tool window, a filter box with text is cleared first (from anywhere in the window; in the box itself the box does it), and
+///   the window only closes on an Esc with every filter empty;
 /// - a tool window (<see cref="IToolWindow"/>) closes, unless Esc is already in use: a control handled it (an open ComboBox, a DataGrid
 ///   cancelling an edit, a context menu), a modifier is held, the mouse is captured (a drag), or the window says no (<see cref="IToolWindow.OnEscape"/>).
 /// While an IME is composing, Esc arrives as <see cref="Key.ImeProcessed"/> (the IME uses it to cancel the composition), so it never gets here as Escape.
@@ -52,6 +54,7 @@ internal static class EscapeToClose
         if (window is not IToolWindow tool || Mouse.Captured is not null || IsDropDownOpen(Keyboard.FocusedElement)) return;
 
         e.Handled = true;
+        if (FilterBox.ClearAnyIn(window)) return; // a filter with text is cleared first; the next Esc closes
         if (tool.OnEscape() == EscapeChoice.Close) window.Close();
     }
 

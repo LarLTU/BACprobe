@@ -70,6 +70,7 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
         _readOnly = readOnly;
         _live = live;
         if (_live is not null) _live.Notified += OnNotified;
+        Filter = new(Rows, r => [r.Device, r.PointId, r.Name, r.State]);
     }
 
     /// <summary>Told about every complete read (the handover report lists the last one).</summary>
@@ -126,6 +127,9 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
     });
 
     public ObservableCollection<AlarmRow> Rows { get; } = [];
+
+    /// <summary>The filter box over the list: device, point, name and state. The list is rebuilt on every read, so it is never stale.</summary>
+    public ListFilter<AlarmRow> Filter { get; }
     public ObservableCollection<FindingRow> Findings { get; } = [];
 
     [ObservableProperty] private string _summary = "";
@@ -227,7 +231,7 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
         foreach (var e in EventText.Sort(_results.SelectMany(r => r.Events)).Where(e => !UnackedOnly || e.NeedsAck))
             Rows.Add(new AlarmRow(e));
         SelectedRow = keep is null ? null
-            : Rows.FirstOrDefault(r => r.Event.Device.InstanceId == keep.Device.InstanceId && r.Event.Point.Equals(keep.Point));
+            : Rows.FirstOrDefault(r => r.Event.Device.InstanceId == keep.Device.InstanceId && r.Event.Point.Equals(keep.Point) && Filter.Passes(r));
         Summary = AlarmCheck.Summarise(_results);
         Findings.Clear();
         foreach (var f in AlarmCheck.Findings(_results)) Findings.Add(new FindingRow(f));

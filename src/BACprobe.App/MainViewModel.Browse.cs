@@ -36,7 +36,9 @@ public sealed partial class MainViewModel
     public void SelectFromTree(StructureNode? node)
     {
         if (node?.Point is null) return;
-        if (Objects.FirstOrDefault(o => o.Summary.Id.Equals(node.Id)) is { } row) SelectedObject = row;
+        if (Objects.FirstOrDefault(o => o.Summary.Id.Equals(node.Id)) is not { } row) return;
+        RevealPoint(row); // the list behind the tree must not drop a point a filter hides
+        SelectedObject = row;
     }
 
     private async Task LoadStructureAsync(DeviceBrowser browser, IReadOnlyList<BacnetObjectId> ids, IReadOnlyList<ObjectSummary> summaries,
