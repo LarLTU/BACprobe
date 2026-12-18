@@ -81,6 +81,21 @@
                      Visibility="{Binding HasHelp, Converter={StaticResource BoolToVis}}" />
       </Grid>
     </DataTemplate>
+    <!-- A recent job in the Job drop-down and on the start page: the file name, then its folder (dimmed); the full path is the tooltip.
+         The command comes from the list's DataContext (the window's view model): a Popup is not under the Window in the visual tree. -->
+    <DataTemplate x:Key="RecentJobItem" DataType="{x:Type app:RecentJobRow}">
+      <Button Command="{Binding DataContext.OpenRecentJobCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+              CommandParameter="{Binding Path}" Click="OnClosePopup" Tag="JobPopup" ToolTip="{Binding Path}"
+              AutomationProperties.Name="{Binding Name, StringFormat=Open recent job {0}}"
+              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="8,3" Margin="0,0,0,2"
+              Background="Transparent" BorderThickness="0">
+        <DockPanel>
+          <TextBlock Text="{Binding Folder}" DockPanel.Dock="Right" Margin="12,0,0,0" Opacity="0.65" TextTrimming="CharacterEllipsis"
+                     MaxWidth="160" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+        </DockPanel>
+      </Button>
+    </DataTemplate>
   </Window.Resources>
   <Window.InputBindings>
     <KeyBinding Key="F" Modifiers="Control" Command="{Binding OpenFindCommand}" />
@@ -95,6 +110,7 @@
     <Menu DockPanel.Dock="Top" Padding="8,2,0,0">
       <MenuItem Header="_File">
         <MenuItem Header="_Open job..." Command="{Binding OpenJobCommand}" />
+        <MenuItem x:Name="RecentMenu" Header="Open _recent" />
         <MenuItem Header="_Save job..." Command="{Binding SaveJobCommand}" />
         <MenuItem Header="Job name and _notes..." Click="OnJobDetails" />
         <Separator />
@@ -299,6 +315,14 @@
                             ToolTip="Save the devices, points, notes, watch list and write history to a .bacprobe file you can reopen later, even with no network." />
                     <Button Content="Open job..." Padding="12,4" Margin="8,0,0,0" Command="{Binding OpenJobCommand}"
                             ToolTip="Open a saved .bacprobe file and browse it offline." />
+                  </StackPanel>
+                  <StackPanel Margin="0,14,0,0" Visibility="{Binding HasRecentJobs, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="Recent jobs" Opacity="0.8" />
+                    <ScrollViewer MaxHeight="128" VerticalScrollBarVisibility="Auto" Margin="-8,4,0,0">
+                      <!-- Right margin: the scroll bar is drawn over the list, and would cover the folders. -->
+                      <ItemsControl ItemsSource="{Binding RecentJobs}" ItemTemplate="{StaticResource RecentJobItem}" Margin="0,0,14,0"
+                                    AutomationProperties.Name="Recent jobs" Focusable="False" />
+                    </ScrollViewer>
                   </StackPanel>
                 </StackPanel>
               </Border>
@@ -570,6 +594,13 @@
                 <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Text="3.  Press Scan. Devices appear on the left; pick one to see its points." />
                 <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Opacity="0.75"
                            Text="Devices on another subnet? Add the site's BBMD under Scan options. Nothing is written to any device while Read-only is on." />
+                <StackPanel Visibility="{Binding HasRecentJobs, Converter={StaticResource BoolToVis}}" MaxWidth="520" HorizontalAlignment="Left">
+                  <TextBlock Text="Or open a recent job (offline, no network needed)" Style="{DynamicResource BodyStrongTextBlockStyle}" Margin="0,18,0,4" />
+                  <ItemsControl ItemsSource="{Binding StartPageRecentJobs}" ItemTemplate="{StaticResource RecentJobItem}" Margin="-8,0,0,0"
+                                AutomationProperties.Name="Recent jobs on the start page" Focusable="False" />
+                  <TextBlock Text="All recent jobs are under File &gt; Open recent and the Job button." Opacity="0.65" Margin="0,2,0,0"
+                             TextWrapping="Wrap" Visibility="{Binding HasMoreRecentJobs, Converter={StaticResource BoolToVis}}" />
+                </StackPanel>
                 <TextBlock Text="Pre-flight checks" Style="{DynamicResource BodyStrongTextBlockStyle}" Margin="0,18,0,4" />
                 <ItemsControl ItemsSource="{Binding Preflight}" ItemTemplate="{StaticResource PreflightItem}" />
               </StackPanel>

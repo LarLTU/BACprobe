@@ -307,7 +307,37 @@ public partial class MainWindow : Window
             };
             vm.PickJobSavePath = suggested => FileDialogs.Save(this, "Save job", suggested, "BACprobe job (*.bacprobe)|*.bacprobe", ".bacprobe");
             vm.PickJobOpenPath = () => FileDialogs.Open(this, "Open job", "BACprobe job (*.bacprobe)|*.bacprobe|All files (*.*)|*.*");
+            // Keep is the answer for Escape and has the focus, so a stray Enter never drops a file that may be fine
+            // (an offline drive, a file open in another program, one saved by a newer BACprobe).
+            vm.AskRemoveRecentJob = problem => !_closed && PromptWindow.Show(this, problem.Prompt,
+                [new PromptButton("Remove from the list"), new PromptButton("Keep it in the list", IsCancel: true)], focusIndex: 1) == 0;
+            BuildRecentMenu(vm);
+            vm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(MainViewModel.RecentJobs)) BuildRecentMenu(vm);
+            };
         }
+    }
+
+    /// <summary>
+    /// File > Open recent: one item per recent job (file name, short folder on the right, full path in the tooltip), then Clear.
+    /// Built here rather than in XAML because a menu bound to a list cannot also hold the fixed Clear item without a proxy.
+    /// </summary>
+    private void BuildRecentMenu(MainViewModel vm)
+    {
+        RecentMenu.Items.Clear();
+        foreach (var job in vm.RecentJobs)
+            RecentMenu.Items.Add(new System.Windows.Controls.MenuItem
+            {
+                Header = job.MenuHeader,
+                InputGestureText = job.MenuFolder,
+                ToolTip = job.Path,
+                Command = vm.OpenRecentJobCommand,
+                CommandParameter = job.Path,
+            });
+        if (vm.RecentJobs.Count == 0) RecentMenu.Items.Add(new System.Windows.Controls.MenuItem { Header = "No recent jobs yet", IsEnabled = false });
+        RecentMenu.Items.Add(new System.Windows.Controls.Separator());
+        RecentMenu.Items.Add(new System.Windows.Controls.MenuItem { Header = "_Clear recent list", Command = vm.ClearRecentJobsCommand });
     }
 
     /// <summary>Tool windows built on the current connection: they close when it is replaced.</summary>
