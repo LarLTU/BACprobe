@@ -72,7 +72,7 @@ internal static partial class Program
                 Console.Error.WriteLine();
                 Console.Error.WriteLine(message);
                 Environment.Exit(ExitMstpAdapterLost);
-            });
+            }, echoNoticed: () => Console.WriteLine("Note: " + MstpSerialGuard.EchoNote));
             Console.WriteLine($"Joined as master MAC {result.Plan.Mac} (Max_Master {result.Plan.MaxMaster}). Waiting for the token...");
             return (svc, null);
         }

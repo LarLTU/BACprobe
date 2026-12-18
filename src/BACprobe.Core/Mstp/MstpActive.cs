@@ -50,7 +50,8 @@ public static class MstpActive
     /// Called once, on the library's MS/TP thread, if the adapter goes away while joined (see <see cref="MstpSerialGuard"/>);
     /// the text has a likely cause and next step. After it, nothing more reaches the trunk: dispose the connection.
     /// </param>
-    public static DiscoveryService Join(string port, int baud, MstpJoinPlan plan, Action<string>? linkLost = null)
+    /// <param name="echoNoticed">Called once, on the library's thread, if the adapter turns out to echo what BACprobe sends (handled).</param>
+    public static DiscoveryService Join(string port, int baud, MstpJoinPlan plan, Action<string>? linkLost = null, Action? echoNoticed = null)
     {
         if (!plan.CanJoin)
             throw new MstpJoinRefusedException("Not joining: the listen said it is not safe to join this trunk. Likely cause: one of the reasons listed with the plan. " +
@@ -58,6 +59,7 @@ public static class MstpActive
         if (plan.IsExpired(DateTimeOffset.UtcNow)) throw new MstpJoinRefusedException(plan.ExpiredText(DateTimeOffset.UtcNow));
         var guard = new MstpSerialGuard(new BacnetSerialPortTransport(port, baud), port);
         if (linkLost is not null) guard.Lost += linkLost;
+        if (echoNoticed is not null) guard.EchoNoticed += echoNoticed;
         var transport = new BacnetMstpProtocolTransport(guard, plan.Mac, plan.MaxMaster, maxInfoFrames: 1);
         var svc = DiscoveryService.ForTransport(transport, timeoutMs: 4000, retries: 1); // 4 s: a reply can wait a token loop
         try

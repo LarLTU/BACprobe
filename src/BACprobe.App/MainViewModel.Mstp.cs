@@ -21,7 +21,9 @@ public sealed partial class MainViewModel
     public bool IsMstpConnected => _mstp is not null;
 
     /// <summary>Shown in the status bar while joined to a trunk.</summary>
-    public string MstpConnectionText => _mstp is { } m ? $"MS/TP {m.Port} · {m.Baud} baud · BACprobe is MAC {m.Plan.Mac}" : "";
+    public string MstpConnectionText => _mstp is { } m ? $"MS/TP {m.Port} · {m.Baud} baud · BACprobe is MAC {m.Plan.Mac}{(_mstpEcho ? " · adapter echo removed" : "")}" : "";
+
+    private bool _mstpEcho; // the adapter echoes what BACprobe sends (handled by MstpSerialGuard); shown so the bench test can see it
 
     /// <summary>Set by the window: shows the connect dialog; returns what the tech agreed to join, or null.</summary>
     public Func<MstpConnectViewModel, MstpConnectChoice?> ShowMstpConnect { get; set; } = _ => null;
@@ -70,7 +72,13 @@ public sealed partial class MainViewModel
             // Opening the port and starting the token state machine can take a moment: keep it off the UI thread.
             var link = _mstpLink = new object();
             var svc = await Task.Run(() => MstpActive.Join(choice.Port, choice.Baud, choice.Plan,
-                linkLost: message => UiThread.Post(() => OnMstpLinkLost(link, message))));
+                linkLost: message => UiThread.Post(() => OnMstpLinkLost(link, message)),
+                echoNoticed: () => UiThread.Post(() =>
+                {
+                    if (!ReferenceEquals(_mstpLink, link)) return;
+                    _mstpEcho = true;
+                    OnPropertyChanged(nameof(MstpConnectionText));
+                })));
             _svc = svc;
             _writer = AttachWriter(svc.CreateWriter(_log, _overrides, ReadOnlyMode));
             CanUseLive = true;
@@ -126,6 +134,7 @@ public sealed partial class MainViewModel
         _writer = null;
         _mstpLink = null;
         _mstpLostText = null;
+        _mstpEcho = false;
         SetMstp(null);
     }
 

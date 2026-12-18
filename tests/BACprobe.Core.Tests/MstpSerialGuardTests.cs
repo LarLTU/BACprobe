@@ -164,8 +164,11 @@ public class MstpSerialGuardTests
         var reply = Frame(MstpFrameType.Token, 5, 2);
         theirs.Write(reply, 0, reply.Length);
 
+        var noticed = 0;
+        guard.EchoNoticed += () => noticed++;
         Assert.Equal(reply, ReadAll(guard));
         Assert.Equal(1, guard.EchoesRemoved);
+        Assert.Equal(1, noticed);
         Assert.Equal(token, ReadAll(theirs)); // the other end still got it
     }
 

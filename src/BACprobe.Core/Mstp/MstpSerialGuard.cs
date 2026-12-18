@@ -39,6 +39,11 @@ public sealed class MstpSerialGuard(IBacnetSerialTransport inner, string portNam
     /// <summary>Frames of BACprobe's own that came back from the adapter and were removed.</summary>
     public int EchoesRemoved { get; private set; }
 
+    /// <summary>Raised once, on the library's MS/TP thread, the first time an echo is removed: this adapter echoes what it sends.</summary>
+    public event Action? EchoNoticed;
+
+    public const string EchoNote = "This adapter echoes what it sends; BACprobe removes the echo, so this is fine.";
+
     /// <summary>Raised once, on the library's MS/TP thread, when the adapter stops working. The text has a likely cause and next step.</summary>
     public event Action<string>? Lost;
 
@@ -89,7 +94,12 @@ public sealed class MstpSerialGuard(IBacnetSerialTransport inner, string portNam
         {
             if (b == echo[_echoMatched])
             {
-                if (++_echoMatched == echo.Length) { _echoes.Dequeue(); _echoMatched = 0; EchoesRemoved++; } // our own frame came back: drop it
+                if (++_echoMatched == echo.Length) // our own frame came back: drop it
+                {
+                    _echoes.Dequeue();
+                    _echoMatched = 0;
+                    if (++EchoesRemoved == 1) EchoNoticed?.Invoke();
+                }
                 return;
             }
             NotAnEcho();
