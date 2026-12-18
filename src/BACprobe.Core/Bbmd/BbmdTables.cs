@@ -48,14 +48,37 @@ public static class TableRead
 public static class BvlcTables
 {
     public const byte BvlcType = 0x81;
-    public const byte FnResult = 0x00, FnReadBdt = 0x02, FnReadBdtAck = 0x03, FnReadFdt = 0x06, FnReadFdtAck = 0x07;
-    public const ushort ReadBdtNak = 0x0020, ReadFdtNak = 0x0040;
+    public const byte FnResult = 0x00, FnReadBdt = 0x02, FnReadBdtAck = 0x03, FnReadFdt = 0x06, FnReadFdtAck = 0x07, FnDeleteFdtEntry = 0x08;
+    public const ushort ResultSuccess = 0x0000, ReadBdtNak = 0x0020, ReadFdtNak = 0x0040, DeleteFdtEntryNak = 0x0050;
     private const int EntrySize = 10;
 
     public enum ReplyKind { Other, Bdt, Fdt, BdtNak, FdtNak }
 
     public static byte[] ReadBdtRequest() => [BvlcType, FnReadBdt, 0x00, 0x04];
     public static byte[] ReadFdtRequest() => [BvlcType, FnReadFdt, 0x00, 0x04];
+
+    /// <summary>
+    /// Delete-Foreign-Device-Table-Entry (Annex J.2.7): type X'81', function X'08', length X'000A', then the B/IP address (4 octets of
+    /// IPv4 address, 2 of UDP port, both big-endian) of the entry to remove. Answered with a BVLC-Result: X'0000' done, X'0050' refused.
+    /// </summary>
+    public static byte[] DeleteFdtEntryRequest(IPEndPoint entry)
+    {
+        var frame = new byte[10];
+        frame[0] = BvlcType;
+        frame[1] = FnDeleteFdtEntry;
+        BinaryPrimitives.WriteUInt16BigEndian(frame.AsSpan(2), 10);
+        Write(entry, frame.AsSpan(4));
+        return frame;
+    }
+
+    /// <summary>The address a Delete-Foreign-Device-Table-Entry asks to remove; false if the message is not a well-formed one.</summary>
+    public static bool TryParseDeleteFdtEntry(ReadOnlySpan<byte> msg, out IPEndPoint entry)
+    {
+        entry = null!;
+        if (msg.Length < 10 || msg[0] != BvlcType || msg[1] != FnDeleteFdtEntry || BinaryPrimitives.ReadUInt16BigEndian(msg[2..]) != 10) return false;
+        entry = EndPoint(msg.Slice(4, 6));
+        return true;
+    }
 
     /// <summary>What a received datagram is. Anything malformed or unrelated is <see cref="ReplyKind.Other"/>.</summary>
     public static ReplyKind Classify(ReadOnlySpan<byte> msg)

@@ -13,6 +13,12 @@ public interface IBvlcLink
     bool SendRegister(IPEndPoint bbmd, short ttlSeconds);
 
     void SendRemoteWhoIs(IPEndPoint bbmd, int low, int high);
+
+    /// <summary>Send Delete-Foreign-Device-Table-Entry for <paramref name="entry"/>. False if the packet could not be sent.</summary>
+    bool SendDeleteEntry(IPEndPoint bbmd, IPEndPoint entry);
+
+    /// <summary>The address registrations are sent from, which is the address the BBMD lists; null if it cannot be told (socket closed).</summary>
+    IPEndPoint? LocalEndPoint { get; }
 }
 
 /// <summary>Adapts the BACnet library's transport and client to <see cref="IBvlcLink"/>.</summary>
@@ -40,10 +46,41 @@ public sealed class LibraryBvlcLink : IBvlcLink, IDisposable
     public void SendRemoteWhoIs(IPEndPoint bbmd, int low, int high) =>
         _client.RemoteWhoIs(bbmd.Address.ToString(), bbmd.Port, low, high);
 
+    // The same socket the registration went out on (the library's unicast socket), so the BBMD's answer comes back to our handler.
+    public bool SendDeleteEntry(IPEndPoint bbmd, IPEndPoint entry)
+    {
+        var frame = BvlcTables.DeleteFdtEntryRequest(entry);
+        return _transport.Send(frame, frame.Length, bbmd) == frame.Length;
+    }
+
+    public IPEndPoint? LocalEndPoint
+    {
+        get
+        {
+            try { return _transport.LocalEndPoint; }
+            catch (Exception) { return null; } // already closed
+        }
+    }
+
     public void Dispose() => _transport.Bvlc.MessageReceived -= OnMessage;
 }
 
 public enum BbmdState { NotRegistered, Registering, Registered, Refused, NoAnswer, SendFailed }
+
+/// <summary>What became of taking BACprobe out of the BBMD's foreign device table when the connection closed.</summary>
+public enum BbmdUnregisterResult
+{
+    /// <summary>Never registered: nothing to remove, nothing sent.</summary>
+    NotRegistered,
+    /// <summary>The BBMD removed the entry.</summary>
+    Deleted,
+    /// <summary>The BBMD said no (it does not allow deletes, or no longer had the entry). The entry times out by itself.</summary>
+    Refused,
+    /// <summary>No answer in time. The entry times out by itself.</summary>
+    NoAnswer,
+    /// <summary>The request could not be sent.</summary>
+    NotSent,
+}
 
 /// <summary>
 /// Registers this PC as a foreign device with a BBMD, reports the outcome in plain English, and renews
@@ -54,8 +91,10 @@ public sealed class ForeignDeviceRegistration : IDisposable
     private readonly IBvlcLink _link;
     private readonly Lock _lock = new();
     private TaskCompletionSource<BbmdState>? _pending;
+    private TaskCompletionSource<BbmdUnregisterResult>? _pendingDelete;
     private Timer? _renewTimer;
     private bool _disposed;
+    private bool _everRegistered;
 
     public ForeignDeviceRegistration(IBvlcLink link, BbmdTarget target)
     {
@@ -93,8 +132,51 @@ public sealed class ForeignDeviceRegistration : IDisposable
             state = await SendAndWaitAsync(wait, ct);
 
         Set(state, Describe(state, wait, attempts));
-        if (state == BbmdState.Registered) ScheduleRenewal(RenewEvery);
+        if (state == BbmdState.Registered)
+        {
+            _everRegistered = true;
+            ScheduleRenewal(RenewEvery);
+        }
         return state;
+    }
+
+    /// <summary>
+    /// Take this PC out of the BBMD's foreign device table (Delete-Foreign-Device-Table-Entry for the address the registration came
+    /// from), stop renewing, and wait up to <paramref name="wait"/> for the answer. Best effort and never throws: a BBMD that refuses
+    /// or does not answer drops the entry by itself when its time-to-live runs out. Sent only if a registration ever succeeded.
+    /// Without it, every closed connection left an entry behind (each connection's socket has a new port), which forwarded
+    /// broadcasts to a dead address until it expired.
+    /// </summary>
+    public BbmdUnregisterResult Unregister(TimeSpan wait)
+    {
+        lock (_lock)
+        {
+            if (_disposed) return BbmdUnregisterResult.NotRegistered;
+            _renewTimer?.Dispose();
+            _renewTimer = null;
+            _disposed = true; // no renewal starts after this
+            if (!_everRegistered) return BbmdUnregisterResult.NotRegistered;
+        }
+
+        var tcs = new TaskCompletionSource<BbmdUnregisterResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_lock) _pendingDelete = tcs;
+        try
+        {
+            if (_link.LocalEndPoint is not { } me) return BbmdUnregisterResult.NotSent;
+            bool sent;
+            try { sent = _link.SendDeleteEntry(Target.EndPoint, me); }
+            catch (Exception) { sent = false; }
+            if (!sent) return BbmdUnregisterResult.NotSent;
+            var result = tcs.Task.Wait(wait) ? tcs.Task.Result : BbmdUnregisterResult.NoAnswer;
+            Set(BbmdState.NotRegistered, result == BbmdUnregisterResult.Deleted
+                ? $"Removed from BBMD {Target}'s foreign device table."
+                : $"Stopped renewing with BBMD {Target}; it drops this PC after the {Target.TtlSeconds}s time-to-live.");
+            return result;
+        }
+        finally
+        {
+            lock (_lock) _pendingDelete = null;
+        }
     }
 
     public void RemoteWhoIs(int low, int high) => _link.SendRemoteWhoIs(Target.EndPoint, low, high);
@@ -132,14 +214,27 @@ public sealed class ForeignDeviceRegistration : IDisposable
     {
         if (!sender.Address.Equals(Target.Address)) return; // a different BBMD/peer, not our answer
         TaskCompletionSource<BbmdState>? pending;
-        lock (_lock) pending = _pending;
+        TaskCompletionSource<BbmdUnregisterResult>? pendingDelete;
+        lock (_lock)
+        {
+            pending = _pending;
+            pendingDelete = _pendingDelete;
+        }
         switch (result)
         {
+            // While a delete is waiting, no new registration is sent, so a success is the delete's (a renewal already on the wire
+            // could answer first; its success then counts as the delete's, which only matters for the status text).
+            case BacnetBvlcResults.BVLC_RESULT_SUCCESSFUL_COMPLETION when pendingDelete is not null:
+                pendingDelete.TrySetResult(BbmdUnregisterResult.Deleted);
+                break;
             case BacnetBvlcResults.BVLC_RESULT_SUCCESSFUL_COMPLETION:
                 pending?.TrySetResult(BbmdState.Registered);
                 break;
             case BacnetBvlcResults.BVLC_RESULT_REGISTER_FOREIGN_DEVICE_NAK:
                 pending?.TrySetResult(BbmdState.Refused);
+                break;
+            case BacnetBvlcResults.BVLC_RESULT_DELETE_FOREIGN_DEVICE_TABLE_ENTRY_NAK:
+                pendingDelete?.TrySetResult(BbmdUnregisterResult.Refused);
                 break;
         }
     }

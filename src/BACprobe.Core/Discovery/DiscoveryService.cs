@@ -307,8 +307,13 @@ public sealed class DiscoveryService : IDisposable
         }
     }
 
+    /// <summary>How long closing waits for the BBMD to confirm it removed this PC (best effort; it times the entry out anyway).</summary>
+    public static readonly TimeSpan BbmdUnregisterWait = TimeSpan.FromMilliseconds(500);
+
     public void Dispose()
     {
+        // Before the socket closes: the delete must go out from the address the BBMD has listed, and its answer comes back there.
+        BbmdRegistration?.Unregister(BbmdUnregisterWait);
         BbmdRegistration?.Dispose();
         _client.Dispose();
     }
