@@ -135,6 +135,20 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
 
     public bool HasFindings => Findings.Count > 0;
 
+    /// <summary>
+    /// The main window's Read-only switch was flipped while this window is open: Acknowledge (and Live) follow it straight away,
+    /// instead of keeping the state they had when the window opened.
+    /// </summary>
+    public void ReadOnlyChanged()
+    {
+        AcknowledgeCommand.NotifyCanExecuteChanged();
+        ToggleLiveCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(AckHint));
+    }
+
+    /// <summary>Raised once when the window closes (from <see cref="Dispose"/>), so the main window stops telling it about Read-only.</summary>
+    public event Action? Closed;
+
     /// <summary>Shown beside the Acknowledge button so a disabled button explains itself.</summary>
     public string AckHint => _readOnly() ? "Read-only mode is on: untick Read-only in the main window to acknowledge." : "";
 
@@ -243,6 +257,8 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
     /// <summary>The window closed: stop asking devices.</summary>
     public void Dispose()
     {
+        Closed?.Invoke();
+        Closed = null;
         if (_live is not null)
         {
             _live.Notified -= OnNotified;

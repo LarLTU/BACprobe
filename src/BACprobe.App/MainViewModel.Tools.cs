@@ -237,8 +237,13 @@ public sealed partial class MainViewModel
             Status = "Alarms are read live from the devices. Scan first (a saved job does not store alarms).";
             return;
         }
-        ShowAlarms(new AlarmsViewModel([.. Devices.Select(d => d.Device)], _svc.CreateAlarmReader(), AcknowledgeAlarmAsync, GoToPointAsync,
-            readOnly: () => ReadOnlyMode, live: _writer is null ? null : new AlarmLiveSession(_svc, _writer, r => ConfirmAlarmListen(r))));
+        var alarms = new AlarmsViewModel([.. Devices.Select(d => d.Device)], _svc.CreateAlarmReader(), AcknowledgeAlarmAsync, GoToPointAsync,
+            readOnly: () => ReadOnlyMode, live: _writer is null ? null : new AlarmLiveSession(_svc, _writer, r => ConfirmAlarmListen(r)));
+        // Acknowledge follows the toolbar's Read-only switch while the window is open, not just the setting it opened with.
+        Action follow = alarms.ReadOnlyChanged;
+        ReadOnlyModeChanged += follow;
+        alarms.Closed += () => ReadOnlyModeChanged -= follow;
+        ShowAlarms(alarms);
     }
 
     /// <summary>Set by the window: confirm adding BACprobe to these devices' alarm recipient lists.</summary>

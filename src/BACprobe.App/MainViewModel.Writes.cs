@@ -123,11 +123,15 @@ public sealed partial class MainViewModel
         _overrides.Active.Any(t => t.IsOutOfService && DeviceKey.Of(t.Device) == DeviceKey.Of(d.Device) && t.Point.Equals(o.Summary.Id));
     public string OutOfServiceButtonText => IsPointOutOfService ? "Put back in service..." : "Take out of service...";
 
+    /// <summary>The Read-only switch was flipped: tool windows that offer writes (Alarms' Acknowledge) update with it.</summary>
+    public event Action? ReadOnlyModeChanged;
+
     partial void OnReadOnlyModeChanged(bool value)
     {
         AppSettings.Update(s => s with { ReadOnly = value });
         if (_writer is not null) _writer.ReadOnly = value;
         OnPropertyChanged(nameof(ShowOutOfServicePanel));
+        ReadOnlyModeChanged?.Invoke();
     }
 
     /// <summary>Set by the window: confirm taking a point out of, or putting it back in, service.</summary>
