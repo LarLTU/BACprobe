@@ -8,14 +8,25 @@ public static class DeviceHealth
     public static readonly TimeSpan SlowResponse = TimeSpan.FromSeconds(1);
     public static readonly TimeSpan ClockSkewLimit = TimeSpan.FromMinutes(5);
 
-    /// <summary>A device's own clock, from its Local_Date and Local_Time. Null when either is missing or unspecified.</summary>
+    /// <summary>
+    /// A device's own clock, from its Local_Date and Local_Time. Null ("clock unknown", never a skew) when either is missing or unspecified.
+    /// </summary>
+    /// <remarks>
+    /// BACnet marks an unspecified field with 255. How the library (4.0.0) decodes those: an unspecified month or day, or a whole
+    /// unspecified date, becomes 1 Jan year 1; an unspecified year alone becomes 2155 (1900 + 255); a whole unspecified time becomes
+    /// <see cref="DateTime.MaxValue"/>. A time with only some fields unspecified comes back with them as 0, which cannot be told
+    /// apart from a real time, so such a clock can still show a skew of up to a day.
+    /// </remarks>
     public static DateTime? CombineClock(DateTime? date, DateTime? time)
     {
         if (date is not { } d || time is not { } t) return null;
-        // BACnet marks an unspecified date or time field with 255 (decoded as year 1 or an all-zero part); a real date has a year.
-        if (d.Year < 1990) return null;
+        if (d.Year is < 1990 or >= UnspecifiedYear) return null;
+        if (t == System.IO.BACnet.Serialize.ASN1.BACNET_TIME_WILDCARD) return null;
         return d.Date + t.TimeOfDay;
     }
+
+    /// <summary>The year the library decodes from an unspecified year octet (255).</summary>
+    private const int UnspecifiedYear = 1900 + 255;
 
     /// <summary>"2 min 5 s ahead" / "3 h 10 min behind", for the PC's clock as the reference.</summary>
     public static string DescribeSkew(TimeSpan skew)

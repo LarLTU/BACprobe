@@ -91,4 +91,31 @@ public class DeviceHealthTests
         Assert.Equal(new DateTime(2026, 10, 2, 13, 5, 0),
             DeviceHealth.CombineClock(new DateTime(2026, 10, 2, 9, 9, 9), new DateTime(1, 1, 1, 13, 5, 0)));
     }
+
+    /// <summary>Decode Local_Date / Local_Time wire bytes with the library, exactly as a device's answer would be.</summary>
+    private static DateTime? Clock(byte[] date, byte[] time)
+    {
+        System.IO.BACnet.Serialize.ASN1.decode_date(date, 0, out var d);
+        System.IO.BACnet.Serialize.ASN1.decode_bacnet_time(time, 0, out var t);
+        return DeviceHealth.CombineClock(d, t);
+    }
+
+    private static readonly byte[] Date2026 = [126, 10, 2, 5];
+    private static readonly byte[] Noon = [12, 0, 0, 0];
+
+    [Fact]
+    public void A_real_date_and_time_off_the_wire_make_a_clock()
+    {
+        Assert.Equal(new DateTime(2026, 10, 2, 12, 0, 0), Clock(Date2026, Noon));
+        Assert.Equal(new DateTime(2026, 10, 2, 12, 0, 0), Clock([126, 10, 2, 0xFF], Noon)); // day of week left unspecified is normal
+        Assert.Equal(new DateTime(2026, 10, 2, 12, 0, 0), Clock(Date2026, [12, 0, 0, 0xFF])); // so are unspecified hundredths
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0xFF, 0xFF, 0xFF, 0xFF }, new byte[] { 12, 0, 0, 0 })]       // unspecified date
+    [InlineData(new byte[] { 0xFF, 10, 2, 5 }, new byte[] { 12, 0, 0, 0 })]               // year unspecified (decodes as 2155)
+    [InlineData(new byte[] { 126, 0xFF, 2, 5 }, new byte[] { 12, 0, 0, 0 })]              // month unspecified
+    [InlineData(new byte[] { 126, 10, 0xFF, 5 }, new byte[] { 12, 0, 0, 0 })]             // day unspecified
+    [InlineData(new byte[] { 126, 10, 2, 5 }, new byte[] { 0xFF, 0xFF, 0xFF, 0xFF })]     // unspecified time (used to read as 23:59:59)
+    public void An_unspecified_date_or_time_means_clock_unknown_not_skew(byte[] date, byte[] time) => Assert.Null(Clock(date, time));
 }
