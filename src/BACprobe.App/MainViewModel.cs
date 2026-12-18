@@ -167,12 +167,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(ConnectMstpCommand), nameof(LeaveMstpCommand), nameof(OpenJobCommand),
-        nameof(OpenRecentJobCommand), nameof(SaveJobCommand))]
+        nameof(OpenRecentJobCommand), nameof(SaveJobCommand), nameof(MakeReportCommand))]
     private bool _isScanning;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(ConnectMstpCommand), nameof(ExportSelectedCommand), nameof(ExportAllCommand),
-        nameof(LeaveMstpCommand), nameof(OpenJobCommand), nameof(OpenRecentJobCommand), nameof(SaveJobCommand))]
+        nameof(LeaveMstpCommand), nameof(OpenJobCommand), nameof(OpenRecentJobCommand), nameof(SaveJobCommand), nameof(MakeReportCommand))]
     private bool _isExporting;
 
     [ObservableProperty] private PriorityChoice _selectedPriority = PriorityChoice.Default;
@@ -256,6 +256,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         NetworkFindings.Clear();
         foreach (var f in findings.OrderByDescending(f => f.Severity)) NetworkFindings.Add(new FindingRow(f));
+        _lastFindings = [.. findings.OrderByDescending(f => f.Severity)];
         var worst = findings.Count == 0 ? (FindingSeverity?)null : findings.Max(f => f.Severity);
         var icon = worst switch { FindingSeverity.Problem => "✖", FindingSeverity.Warning => "⚠", FindingSeverity.Info => "ℹ", _ => "✔" };
         var routed = map.Networks.Count(n => !n.IsLocal);
@@ -267,6 +268,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void ClearNetworkCheck()
     {
+        // What the handover report takes from this connection goes with it: the findings, and the last alarm read.
+        _lastFindings = null;
+        _lastAlarms = null;
         NetworkFindings.Clear();
         NetworkMapLines.Clear();
         NetworkCheckSummary = "";
@@ -395,7 +399,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _svc?.Dispose();
             _svc = null;
             _writer = null;
-            var svc = new DiscoveryService(SelectedAdapter!.Info);
+            var adapter = SelectedAdapter!.Info;
+            _connectionText = $"BACnet/IP on {adapter.Name}, {adapter.Address} ({adapter.Cidr})";
+            _openedJob = null;
+            var svc = new DiscoveryService(adapter);
             svc.Start();
             _svc = svc;
             _writer = AttachWriter(svc.CreateWriter(_log, _overrides, ReadOnlyMode)); // the app's switch is enforced where the write happens, not only by hiding buttons

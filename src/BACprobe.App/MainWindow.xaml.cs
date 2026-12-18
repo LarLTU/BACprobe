@@ -306,6 +306,7 @@ public partial class MainWindow : Window
                 return (picked.Path, format);
             };
             vm.PickJobSavePath = suggested => FileDialogs.Save(this, "Save job", suggested, "BACprobe job (*.bacprobe)|*.bacprobe", ".bacprobe");
+            vm.PickReportPath = suggested => FileDialogs.Save(this, "Save handover report", suggested, "Web page (*.html)|*.html", ".html");
             vm.PickJobOpenPath = () => FileDialogs.Open(this, "Open job", "BACprobe job (*.bacprobe)|*.bacprobe|All files (*.*)|*.*");
             // Keep is the answer for Escape and has the focus, so a stray Enter never drops a file that may be fine
             // (an offline drive, a file open in another program, one saved by a newer BACprobe).

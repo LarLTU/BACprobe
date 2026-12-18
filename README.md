@@ -83,6 +83,7 @@ dotnet run --project src/BACprobe.Cli -- discover
 | `alarms --listen [--minutes 10]` | Add BACprobe to the alarm recipient lists, print alarms as they happen, then take it off again |
 | `export (--device <n> \| --all \| --job <file>) [--format csv\|xlsx\|ede]` | Save a point list |
 | `job save --out site.bacprobe --all` / `job show site.bacprobe` / `job note` | Save and browse a site visit; add notes to it |
+| `report --job site.bacprobe [--out report.html]` | A handover report from a saved job: one HTML page for the next tech or the customer (the app makes a live one: File > Handover report) |
 | `clock --device <n> [--utc]` | Set a device's clock to this PC's time, then read it back |
 | `restart --device <n> (--warm \| --cold) [--confirm-device <n>]` | Restart a device. You type its number to confirm; scripts pass `--confirm-device <n>`, which must match (`--yes` does not skip it) |
 | `mute --device <n> [--minutes 10] [--initiation] [--confirm-device <n>]` | Stop a device talking for 1-60 minutes. Needs the device number, like `restart` |

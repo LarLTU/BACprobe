@@ -130,6 +130,7 @@ public sealed partial class MainViewModel
     private void BeginNewConnection(bool keepConnection = false)
     {
         ClearNetworkCheck();
+        _openedJob = null;
         StopLive();
         CanUseLive = keepConnection;
         ConnectionReset?.Invoke();

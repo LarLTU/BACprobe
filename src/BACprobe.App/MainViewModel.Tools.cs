@@ -11,6 +11,7 @@ using BACprobe.Core.Jobs;
 using BACprobe.Core.Learning;
 using BACprobe.Core.Live;
 using BACprobe.Core.Networking;
+using BACprobe.Core.Reporting;
 using BACprobe.Core.Writing;
 using System.IO.BACnet;
 using System.Windows;
@@ -238,7 +239,8 @@ public sealed partial class MainViewModel
             return;
         }
         var alarms = new AlarmsViewModel([.. Devices.Select(d => d.Device)], _svc.CreateAlarmReader(), AcknowledgeAlarmAsync, GoToPointAsync,
-            readOnly: () => ReadOnlyMode, live: _writer is null ? null : new AlarmLiveSession(_svc, _writer, r => ConfirmAlarmListen(r)));
+            readOnly: () => ReadOnlyMode, live: _writer is null ? null : new AlarmLiveSession(_svc, _writer, r => ConfirmAlarmListen(r)),
+            onRead: all => _lastAlarms = new AlarmSnapshot(DateTimeOffset.Now, all)); // for the handover report
         // Acknowledge follows the toolbar's Read-only switch while the window is open, not just the setting it opened with.
         Action follow = alarms.ReadOnlyChanged;
         ReadOnlyModeChanged += follow;

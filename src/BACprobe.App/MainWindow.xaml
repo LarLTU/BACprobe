@@ -117,6 +117,9 @@
         <MenuItem Header="_Export this device..." Command="{Binding ExportSelectedCommand}" />
         <MenuItem Header="Export _all devices..." Command="{Binding ExportAllCommand}" />
         <Separator />
+        <MenuItem Header="_Handover report..." Command="{Binding MakeReportCommand}"
+                  ToolTip="Save a report for the next person or the customer: what was found, what was changed, and what is still overridden. Opens in any browser and prints cleanly." />
+        <Separator />
         <MenuItem Header="E_xit" Click="OnExit" />
       </MenuItem>
       <MenuItem Header="_Tools">
