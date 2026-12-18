@@ -17,6 +17,8 @@ public enum ShortcutAction
     WatchList,
     WatchPoint,
     LiveValues,
+    CheckDevice,
+    FilterList,
     DevicesPane,
     PointsPane,
     DetailPane,
@@ -70,7 +72,7 @@ public enum ShortcutKey
 {
     F1, F2, F5, F6,
     D1, D2, D3,
-    A, C, D, E, F, L, O, R, S, W,
+    A, C, D, E, F, K, L, O, R, S, W,
     Enter, Escape,
     // Not used by any shortcut: listed so the text-box keys below can be written down and tested against.
     V, X, Y, Z, Back, Delete, Home, End, Left, Right, Up, Down, Space, Tab,
@@ -149,6 +151,8 @@ public static class ShortcutTable
             "Watch or unwatch this point", "Put the selected point on the watch list, or take it off, like a bookmark."),
         new(ShortcutAction.LiveValues, KeyChord.Ctrl(ShortcutKey.L), ShortcutScope.MainWindow, ToolsGroup,
             "Live values on or off", "Keep the point list up to date by itself. Needs a live connection."),
+        new(ShortcutAction.CheckDevice, KeyChord.Ctrl(ShortcutKey.K), ShortcutScope.MainWindow, ToolsGroup,
+            "Check device...", "Is the selected device reachable, and how fast does it answer: ping, Who-Is and a few timed reads. Reads only."),
 
         new(ShortcutAction.DevicesPane, KeyChord.Ctrl(ShortcutKey.D1), ShortcutScope.MainWindow, MoveGroup,
             "Go to the devices", "Put the cursor in the device list, on the selected device."),
@@ -160,6 +164,8 @@ public static class ShortcutTable
             "Next pane", "Devices, then points, then the selected point, then back to the devices."),
         new(ShortcutAction.PreviousPane, KeyChord.Shift(ShortcutKey.F6), ShortcutScope.MainWindow, MoveGroup,
             "Previous pane", "The same, the other way round."),
+        new(ShortcutAction.FilterList, KeyChord.CtrlShift(ShortcutKey.F), ShortcutScope.AnyWindow, MoveGroup,
+            "Filter this list", "Put the cursor in the filter box of the list you are in (devices, points, properties, write log), or a tool window's filter."),
 
         new(ShortcutAction.OverrideValueBox, new(ShortcutKey.F2), ShortcutScope.MainWindow, PointGroup,
             "Go to the override value", "Put the cursor in the override form's value box. Not while Read-only is on."),

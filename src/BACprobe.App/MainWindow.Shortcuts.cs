@@ -28,6 +28,10 @@ public partial class MainWindow
                 case ShortcutScope.MainWindow:
                     InputBindings.Add(new KeyBinding(MainCommand(vm, s.Action), gesture));
                     break;
+                case ShortcutScope.AnyWindow when s.Action == ShortcutAction.FilterList:
+                    // Tool windows: FilterBox.RegisterShortcut. Here: the box of the pane in use.
+                    InputBindings.Add(new KeyBinding(new RelayCommand(() => FocusFilter(vm)), gesture));
+                    break;
                 case ShortcutScope.DeviceList:
                     DeviceList.InputBindings.Add(new KeyBinding(new RelayCommand(() =>
                     {
@@ -93,6 +97,8 @@ public partial class MainWindow
             ShortcutAction.Alarms => Run(vm.OpenAlarmsCommand, $"Alarms need a live connection: scan first ({Keys(ShortcutAction.Scan)})."),
             ShortcutAction.WatchList => Run(vm.OpenWatchCommand, "The watch list is not available right now."),
             ShortcutAction.WatchPoint => Run(vm.WatchSelectedCommand, $"Pick a point first, then press {Keys(action)} to put it on the watch list."),
+            // The command itself says why it cannot run (a saved job is open, the MS/TP adapter is gone).
+            ShortcutAction.CheckDevice => new RelayCommand(() => vm.CheckDeviceCommand.Execute(null)),
             ShortcutAction.LiveValues => new RelayCommand(() =>
             {
                 if (vm.CanUseLive) vm.IsLive = !vm.IsLive;
@@ -190,6 +196,29 @@ public partial class MainWindow
                 && grid.Columns[0].GetCellContent(row)?.Parent is DataGridCell cell && cell.Focus()) return;
         }
         grid.Focus();
+    }
+
+    /// <summary>
+    /// Ctrl+Shift+F: the filter box of the list being used: the network check drop-down's, the write log's, or the devices, points or
+    /// properties pane's. From anywhere else (the toolbar, the menu), the point list's, or failing that the first one showing.
+    /// </summary>
+    private void FocusFilter(MainViewModel vm)
+    {
+        DependencyObject? area =
+            NetworkCheckPopup is { IsOpen: true, Child.IsKeyboardFocusWithin: true } ? NetworkCheckPopup.Child
+            : WriteLogDrawer.IsKeyboardFocusWithin ? WriteLogDrawer
+            : DevicesPane.IsKeyboardFocusWithin ? DevicesPane
+            : DetailPane.IsKeyboardFocusWithin ? DetailPane
+            : PointsPane;
+        var box = FilterBox.FirstVisibleIn(area) ?? FilterBox.FirstVisibleIn(PointsPane) ?? FilterBox.FirstVisibleIn(this);
+        if (box is not null)
+        {
+            box.FocusText();
+            return;
+        }
+        vm.Status = vm.Devices.Count == 0
+            ? $"Nothing to filter yet: press {Keys(ShortcutAction.Scan)} to scan, or {Keys(ShortcutAction.OpenJob)} to open a job."
+            : "Nothing to filter here. The folders view has no filter: switch Folders off to filter the point list.";
     }
 
     /// <summary>F2: the override form's value box (or state list), when the form is shown; otherwise say why it is not.</summary>

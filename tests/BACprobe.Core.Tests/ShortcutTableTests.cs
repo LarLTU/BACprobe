@@ -127,4 +127,22 @@ public class ShortcutTableTests
         Assert.Equal("F1", ShortcutTable.KeysFor(ShortcutAction.Lessons));
         Assert.Equal("Ctrl+S", ShortcutTable.KeysFor(ShortcutAction.SaveJob));
     }
+
+    [Fact]
+    public void The_filter_key_is_not_Find_and_works_in_every_window()
+    {
+        // Ctrl+F stays Find (as shipped); the filter boxes get Ctrl+Shift+F, in the main window and in tool windows alike.
+        var filter = ShortcutTable.For(ShortcutAction.FilterList);
+        Assert.Equal("Ctrl+Shift+F", filter.Keys.Text);
+        Assert.Equal(ShortcutScope.AnyWindow, filter.Scope);
+        Assert.NotEqual(ShortcutTable.For(ShortcutAction.Find).Keys, filter.Keys);
+    }
+
+    [Fact]
+    public void Check_device_has_a_key_and_says_it_only_reads()
+    {
+        var check = ShortcutTable.For(ShortcutAction.CheckDevice);
+        Assert.Equal("Ctrl+K", check.Keys.Text);
+        Assert.Contains("Reads only", check.Detail, StringComparison.Ordinal);
+    }
 }

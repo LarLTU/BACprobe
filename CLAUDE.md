@@ -377,8 +377,10 @@ Keyboard shortcuts (Dec 2026; checked in the app against `simulate --first 6001 
   point, Ctrl+L live values, Ctrl+1/2/3 and F6/Shift+F6 panes (`FocusPane`: the selected list item or grid cell, else the first; the detail pane's
   first control, or the pane itself when it has none), F2 override value box (says why when the form is hidden), Ctrl+Enter in the value/priority
   boxes or the Change box = the Write... / Change... command, Ctrl+C device address (device list) / point name (point list), Ctrl+Shift+C point
-  value, Ctrl+Shift+R Read-only ON (never off), F1 Lessons, Esc, Ctrl+W (tool windows only, same `OnEscape` rules, skipping the drop-down step).
-  Ctrl+Shift+F is kept free for the filter boxes (Ctrl+F stays Find, as shipped). A new shortcut: add it to the table (tests forbid duplicate
+  value, Ctrl+Shift+R Read-only ON (never off), F1 Lessons, Esc, Ctrl+W (tool windows only, same `OnEscape` rules, skipping the drop-down step),
+  Ctrl+K Check device (reads only), Ctrl+Shift+F the filter box (Ctrl+F stays Find, as shipped): in the main window the box of the area holding
+  the focus (network check drop-down, write log, devices, the detail pane's properties, else the points; `MainWindow.FocusFilter`), in a tool
+  window its one visible box (`FilterBox.RegisterShortcut`, a class handler next to `EscapeToClose`; a window without one ignores the key). A new shortcut: add it to the table (tests forbid duplicate
   gestures per scope, main-window keys on text-box keys (Ctrl+A/C, Enter...), Alt or bare letters, and action names for anything risky).
 - No shortcut writes or confirms. `ShortcutAction` has no member for restart, mute, out of service, release of others' slots, acknowledge,
   Read-only off or MS/TP join (tested by name). Every confirmation that sends something to a device (write/release, property change, out of

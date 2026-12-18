@@ -21,6 +21,7 @@ internal static class ShortcutKeys
         ShortcutKey.D => Key.D,
         ShortcutKey.E => Key.E,
         ShortcutKey.F => Key.F,
+        ShortcutKey.K => Key.K,
         ShortcutKey.L => Key.L,
         ShortcutKey.O => Key.O,
         ShortcutKey.R => Key.R,
