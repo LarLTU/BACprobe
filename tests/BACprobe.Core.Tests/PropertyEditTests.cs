@@ -88,4 +88,56 @@ public class PropertyEditTests
         var rename = limit with { Property = BacnetPropertyIds.PROP_OBJECT_NAME, Value = new BacnetValue(Text, "ZN-T"), ValueText = "ZN-T" };
         Assert.NotNull(rename.Warning);
     }
+
+    private static readonly BacnetValue Number = new(BacnetApplicationTags.BACNET_APPLICATION_TAG_UNSIGNED_INT, 64u);
+    private static readonly BacnetValue On = new(BacnetApplicationTags.BACNET_APPLICATION_TAG_BOOLEAN, true);
+    private static readonly BacnetValue Off = new(BacnetApplicationTags.BACNET_APPLICATION_TAG_BOOLEAN, false);
+
+    [Fact]
+    public void Relinquish_default_warns_what_the_point_does_when_every_priority_is_released()
+    {
+        var w = PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_BINARY_OUTPUT, BacnetPropertyIds.PROP_RELINQUISH_DEFAULT,
+            new BacnetValue(BacnetApplicationTags.BACNET_APPLICATION_TAG_ENUMERATED, 1u), "Supply Fan", "On (Active)");
+        Assert.NotNull(w);
+        Assert.Contains("every priority is released", w);
+        Assert.Contains("goes to On (Active)", w);
+        Assert.Contains("Supply Fan", w);
+    }
+
+    [Theory]
+    [InlineData(BacnetPropertyIds.PROP_MAX_MASTER, "drop off the trunk")]
+    [InlineData(BacnetPropertyIds.PROP_MAX_INFO_FRAMES, "holds the token")]
+    [InlineData(BacnetPropertyIds.PROP_APDU_TIMEOUT, "start failing")]
+    [InlineData(BacnetPropertyIds.PROP_NUMBER_OF_APDU_RETRIES, "start failing")]
+    public void Device_communication_settings_warn_that_devices_can_drop_off(BacnetPropertyIds property, string words)
+    {
+        Assert.Contains(words, PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_DEVICE, property, Number, "VAV-1", "64"));
+        // The same property id on another kind of object is not that setting.
+        Assert.Null(PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_ANALOG_VALUE, property, Number, "Setpoint", "64"));
+    }
+
+    [Fact]
+    public void Switching_alarm_or_fault_checking_off_warns_but_switching_it_back_does_not()
+    {
+        static string? W(BacnetPropertyIds p, BacnetValue v) => PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_ANALOG_INPUT, p, v, "Zone Temp", "");
+        Assert.Contains("out of service", W(BacnetPropertyIds.PROP_EVENT_DETECTION_ENABLE, Off));
+        Assert.Null(W(BacnetPropertyIds.PROP_EVENT_DETECTION_ENABLE, On));
+        Assert.Contains("out of service", W(BacnetPropertyIds.PROP_EVENT_ALGORITHM_INHIBIT, On));
+        Assert.Null(W(BacnetPropertyIds.PROP_EVENT_ALGORITHM_INHIBIT, Off));
+        Assert.Contains("broken sensor", W(BacnetPropertyIds.PROP_RELIABILITY_EVALUATION_INHIBIT, On));
+        Assert.Null(W(BacnetPropertyIds.PROP_RELIABILITY_EVALUATION_INHIBIT, Off));
+        Assert.Contains("reach no one", W(BacnetPropertyIds.PROP_NOTIFICATION_CLASS, Number));
+    }
+
+    [Fact]
+    public void Polarity_units_and_network_port_settings_warn_and_ordinary_settings_do_not()
+    {
+        var enumerated = new BacnetValue(BacnetApplicationTags.BACNET_APPLICATION_TAG_ENUMERATED, 1u);
+        Assert.Contains("switches on", PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_BINARY_OUTPUT, BacnetPropertyIds.PROP_POLARITY, enumerated, "Fan", "1"));
+        Assert.Contains("does not convert", PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_ANALOG_INPUT, BacnetPropertyIds.PROP_UNITS, enumerated, "Temp", "64"));
+        Assert.Contains("off the network", PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_NETWORK_PORT, BacnetPropertyIds.PROP_DESCRIPTION,
+            new BacnetValue(Text, "x"), "Port 1", "x"));
+        foreach (var p in new[] { BacnetPropertyIds.PROP_HIGH_LIMIT, BacnetPropertyIds.PROP_DEADBAND, BacnetPropertyIds.PROP_COV_INCREMENT, BacnetPropertyIds.PROP_DESCRIPTION })
+            Assert.Null(PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_ANALOG_INPUT, p, new BacnetValue(Real, 1f), "Temp", "1"));
+    }
 }

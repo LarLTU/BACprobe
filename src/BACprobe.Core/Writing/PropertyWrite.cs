@@ -68,6 +68,60 @@ public static class PropertyEdit
         return true;
     }
 
+    /// <summary>
+    /// The warning for a settings write whose effect goes past the setting itself: what the point or device will do differently, in a
+    /// tech's words. Null for ordinary settings (limits, deadband, description, COV increment...). Booleans that switch something off
+    /// only warn in that direction; switching it back on is cleanup. Pure.
+    /// </summary>
+    public static string? WarningFor(BacnetObjectTypes type, BacnetPropertyIds property, BacnetValue value, string objectName, string valueText)
+    {
+        bool TurnsOn() => value.Value is true;
+        bool TurnsOff() => value.Value is false;
+        var isDevice = type == BacnetObjectTypes.OBJECT_DEVICE;
+        return property switch
+        {
+            _ when type == BacnetObjectTypes.OBJECT_NETWORK_PORT =>
+                "Network Port settings decide how this device talks on the network. A wrong MAC address, baud rate or IP setting takes it off " +
+                "the network, and you may have to go to the controller itself to get it back. Many devices only apply them after a restart.",
+            BacnetPropertyIds.PROP_OBJECT_NAME =>
+                "Front-ends and other controllers may find this point by its name. Renaming it can break their links.",
+            BacnetPropertyIds.PROP_RELINQUISH_DEFAULT =>
+                $"Relinquish Default is what {objectName} does when every priority is released: when an override, a schedule or a program " +
+                $"lets go, the equipment goes to {(valueText.Length == 0 ? "the new value" : valueText)}, with nobody commanding it. It stays after a restart, " +
+                "and releasing your own override later goes back to this value.",
+            BacnetPropertyIds.PROP_POLARITY =>
+                "Polarity swaps what on and off mean at the terminals. An output that is off now switches on (a fan, pump or valve can start), " +
+                "and an input reads the opposite of what it sees. Front-ends and programs are not told.",
+            BacnetPropertyIds.PROP_MAX_MASTER when isDevice =>
+                "On an MS/TP trunk, Max Master is the highest MAC address this device looks for when it passes the token. Devices with a MAC " +
+                "above it are never found if this is the highest master, so they drop off the trunk. Most sites use 127, or the highest MAC in use.",
+            BacnetPropertyIds.PROP_MAX_INFO_FRAMES when isDevice =>
+                "On an MS/TP trunk, Max Info Frames is how many messages this device may send each time it holds the token. Raising it lets it " +
+                "hold the trunk longer, so other devices answer late or time out; lowering it slows this device's own answers.",
+            BacnetPropertyIds.PROP_APDU_TIMEOUT or BacnetPropertyIds.PROP_NUMBER_OF_APDU_RETRIES when isDevice =>
+                "This changes how long the device waits for other devices to answer it, and how often it asks again. Set too short, its own " +
+                "requests to other controllers (shared points, alarms, trend uploads) start failing on a slow network or a busy MS/TP trunk.",
+            BacnetPropertyIds.PROP_NOTIFICATION_CLASS =>
+                "Alarms from this point go to the recipients of the notification class with this number. A number nobody is listening to means " +
+                "its alarms reach no one, without any error.",
+            BacnetPropertyIds.PROP_NOTIFY_TYPE =>
+                "This decides whether the point's events count as alarms or only as events at the front-end. Alarms may stop showing up as alarms.",
+            BacnetPropertyIds.PROP_EVENT_DETECTION_ENABLE when TurnsOff() =>
+                "This switches off alarm detection for the point: it stops reporting alarms and faults at all, like taking its alarms out of " +
+                "service. BACprobe does not track it, so remember to switch it back on.",
+            BacnetPropertyIds.PROP_EVENT_ALGORITHM_INHIBIT when TurnsOn() =>
+                "This stops the point's alarm checking, like taking its alarms out of service: limits are no longer watched. BACprobe does not " +
+                "track it, so remember to set it back to false.",
+            BacnetPropertyIds.PROP_RELIABILITY_EVALUATION_INHIBIT when TurnsOn() =>
+                "This stops the controller checking the point for faults (open or shorted sensor, out of range), so a broken sensor is no " +
+                "longer flagged, like taking fault detection out of service. BACprobe does not track it, so remember to set it back to false.",
+            BacnetPropertyIds.PROP_UNITS =>
+                "Units only change the label. The controller does not convert the number, and front-ends and programs that read this point keep " +
+                "using it as before.",
+            _ => null,
+        };
+    }
+
     /// <summary>What to type, for the hint under the box: "a number such as 72.5", "text", "true or false"…</summary>
     public static string KindHint(BacnetApplicationTags tag) => tag switch
     {
@@ -152,10 +206,8 @@ public sealed record PropertyWriteRequest(
         $"This changes how {ObjectName} is set up in the controller. It is not an override: there is nothing to release later, and it stays " +
         "after a restart. The old value is kept in the write log in case you need to put it back.";
 
-    /// <summary>Limits, names and alarm settings are often used by other programs or the front-end.</summary>
-    public string? Warning => Property == BacnetPropertyIds.PROP_OBJECT_NAME
-        ? "Front-ends and other controllers may find this point by its name. Renaming it can break their links."
-        : null;
+    /// <summary>What else this change does, for settings whose effect reaches past the value itself; null for an ordinary setting.</summary>
+    public string? Warning => PropertyEdit.WarningFor(Point.type, Property, Value, ObjectName, ValueText);
 
     /// <summary>The write log's action: "set High Limit: 75 -> 80".</summary>
     public string LogAction => $"set {PropertyName}: {(CurrentText.Length == 0 ? "(empty)" : CurrentText)} -> {(ValueText.Length == 0 ? "(empty)" : ValueText)}";
