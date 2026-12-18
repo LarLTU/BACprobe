@@ -172,5 +172,18 @@ public sealed partial class MstpConnectViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(IsBusy))]
     private void CancelListen() => _cts?.Cancel();
 
+    /// <summary>
+    /// False (and the choice cleared, so Join greys out until the next listen) when the listen is too old to trust.
+    /// The window asks before the JOIN prompt and again after it, since typing JOIN can take a while.
+    /// </summary>
+    public bool EnsureFresh()
+    {
+        if (Choice is not { } c) return false;
+        if (!c.Plan.IsExpired(DateTimeOffset.UtcNow)) return true;
+        Status = c.Plan.ExpiredText(DateTimeOffset.UtcNow) + " Press Listen.";
+        Choice = null;
+        return false;
+    }
+
     public void Dispose() => _cts?.Cancel();
 }

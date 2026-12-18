@@ -3,6 +3,9 @@ using BACprobe.Core.Discovery;
 
 namespace BACprobe.Core.Mstp;
 
+/// <summary>Joining was refused before anything was transmitted. The message carries the likely cause and next step.</summary>
+public sealed class MstpJoinRefusedException(string message) : InvalidOperationException(message);
+
 /// <summary>What the passive survey heard, and whether it is safe to join.</summary>
 public sealed record MstpSurveyResult(MstpSnapshot Survey, MstpJoinPlan Plan);
 
@@ -33,11 +36,14 @@ public static class MstpActive
 
     /// <summary>
     /// Join the trunk as a master and return a connection that works like the IP one. The caller must already have shown the user the
-    /// plan and got a yes. Throws if the plan says not to join.
+    /// plan and got a yes. Throws <see cref="MstpJoinRefusedException"/> if the plan says not to join or is too old to trust.
     /// </summary>
     public static DiscoveryService Join(string port, int baud, MstpJoinPlan plan)
     {
-        if (!plan.CanJoin) throw new InvalidOperationException("The survey says it is not safe to join this trunk.");
+        if (!plan.CanJoin)
+            throw new MstpJoinRefusedException("Not joining: the listen said it is not safe to join this trunk. Likely cause: one of the reasons listed with the plan. " +
+                                               "Next step: fix that, listen again, and join only when the plan allows it. Nothing was transmitted.");
+        if (plan.IsExpired(DateTimeOffset.UtcNow)) throw new MstpJoinRefusedException(plan.ExpiredText(DateTimeOffset.UtcNow));
         var transport = SerialTransport.Mstp(port, baud, plan.Mac, plan.MaxMaster, maxInfoFrames: 1);
         var svc = DiscoveryService.ForTransport(transport, timeoutMs: 4000, retries: 1); // 4 s: a reply can wait a token loop
         try

@@ -8,10 +8,28 @@ namespace BACprobe.Core.Mstp;
 /// (it answers Poll For Master, takes the token and passes it on), so a wrong MAC, a noisy bus or a slow adapter can disturb real
 /// equipment. <see cref="CanJoin"/> is false whenever there is a reason not to.
 /// </summary>
-public sealed record MstpJoinPlan(bool CanJoin, byte Mac, byte MaxMaster, IReadOnlyList<NetworkFinding> Notes)
+public sealed record MstpJoinPlan(bool CanJoin, byte Mac, byte MaxMaster, IReadOnlyList<NetworkFinding> Notes, DateTimeOffset SurveyedAt = default)
 {
+    /// <summary>
+    /// How long a listen stays good for joining. The survey is what makes the MAC and the trunk safe; minutes later a device
+    /// may have been powered up on that MAC, or the trunk may have become noisy. Two minutes is enough to read the plan and type JOIN.
+    /// </summary>
+    public static readonly TimeSpan ValidFor = TimeSpan.FromMinutes(2);
+
     /// <summary>The reasons not to join (Problem), then cautions (Warning), then what will happen (Info).</summary>
     public IReadOnlyList<NetworkFinding> Refusals => [.. Notes.Where(n => n.Severity == FindingSeverity.Problem)];
+
+    public bool IsExpired(DateTimeOffset now) => now - SurveyedAt > ValidFor;
+
+    /// <summary>Why an old listen is not used to join, with a likely cause and a next step.</summary>
+    public string ExpiredText(DateTimeOffset now)
+    {
+        var age = now - SurveyedAt;
+        var ageText = age.TotalMinutes >= 2 ? $"{age.TotalMinutes:0} minutes" : $"{age.TotalSeconds:0} seconds";
+        return $"Not joining: the trunk was last listened to {ageText} ago, and a listen is only trusted for {ValidFor.TotalMinutes:0} minutes. " +
+               "Likely cause: time passed between listening and joining, and a device could have been powered up on the chosen MAC since. " +
+               "Next step: listen again, then join straight after. Nothing was transmitted.";
+    }
 }
 
 public static class MstpJoinPlanner
@@ -63,7 +81,7 @@ public static class MstpJoinPlanner
     /// <paramref name="latencyMs"/> is the adapter's USB latency timer (see <see cref="FtdiLatency"/>), or null when it could not be
     /// read (not an FTDI adapter, or the registry entry was not found).
     /// </summary>
-    public static MstpJoinPlan Plan(MstpSnapshot survey, int baud, byte? requestedMac, int? latencyMs)
+    public static MstpJoinPlan Plan(MstpSnapshot survey, int baud, byte? requestedMac, int? latencyMs, DateTimeOffset? surveyedAt = null)
     {
         var notes = new List<NetworkFinding>();
         void No(string title, string detail, string cause, string next) => notes.Add(new(FindingSeverity.Problem, title, detail, cause, next));
@@ -168,6 +186,6 @@ public static class MstpJoinPlanner
                 "When you disconnect, the ring pauses briefly while the other masters notice MAC " + mac + " has gone. Do not leave BACprobe running unattended."));
         }
 
-        return new MstpJoinPlan(canJoin, mac, maxMaster, [.. notes.OrderByDescending(n => n.Severity)]);
+        return new MstpJoinPlan(canJoin, mac, maxMaster, [.. notes.OrderByDescending(n => n.Severity)], surveyedAt ?? DateTimeOffset.UtcNow);
     }
 }

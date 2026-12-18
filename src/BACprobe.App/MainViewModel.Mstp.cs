@@ -53,6 +53,11 @@ public sealed partial class MainViewModel
                 return;
             }
         }
+        if (choice.Plan.IsExpired(DateTimeOffset.UtcNow))
+        {
+            Status = choice.Plan.ExpiredText(DateTimeOffset.UtcNow) + " (Tools > Connect to MS/TP trunk.)";
+            return;
+        }
         if (!await ResolveOverridesAsync()) return; // joining replaces the current connection
 
         IsScanning = true;
@@ -68,6 +73,10 @@ public sealed partial class MainViewModel
             BbmdStatus = "";
             SetMstp(choice);
             await DiscoverMstpAsync(svc, low, high);
+        }
+        catch (MstpJoinRefusedException ex)
+        {
+            Status = ex.Message + " (Tools > Connect to MS/TP trunk.)"; // e.g. the override questions took longer than the listen's life
         }
         catch (Exception ex)
         {

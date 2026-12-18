@@ -220,4 +220,35 @@ public class MstpJoinPlannerTests
         Assert.Contains("answer Poll For Master", info.Detail);
         Assert.Contains("unattended", info.NextStep);
     }
+
+    [Fact]
+    public void A_listen_is_trusted_for_two_minutes_only()
+    {
+        var at = new DateTimeOffset(2026, 12, 17, 9, 0, 0, TimeSpan.Zero);
+        var plan = MstpJoinPlanner.Plan(Survey(), 38400, null, 1, surveyedAt: at);
+        Assert.Equal(at, plan.SurveyedAt);
+        Assert.False(plan.IsExpired(at.AddSeconds(90)));
+        Assert.True(plan.IsExpired(at.AddMinutes(60)));
+        var text = plan.ExpiredText(at.AddMinutes(60));
+        Assert.Contains("60 minutes", text);
+        Assert.Contains("Likely cause", text);
+        Assert.Contains("listen again", text);
+    }
+
+    [Fact]
+    public void Join_refuses_an_old_listen_before_touching_the_port()
+    {
+        // The port name does not exist: if Join got as far as opening it, the error would be a different one.
+        var old = MstpJoinPlanner.Plan(Survey(), 38400, null, 1, surveyedAt: DateTimeOffset.UtcNow.AddHours(-1));
+        var ex = Assert.Throws<MstpJoinRefusedException>(() => MstpActive.Join("COM_DOES_NOT_EXIST", 38400, old));
+        Assert.Contains("listen again", ex.Message);
+    }
+
+    [Fact]
+    public void Join_refuses_a_plan_that_says_no()
+    {
+        var no = MstpJoinPlanner.Plan(Survey(frames: 3), 38400, null, 1);
+        var ex = Assert.Throws<MstpJoinRefusedException>(() => MstpActive.Join("COM_DOES_NOT_EXIST", 38400, no));
+        Assert.Contains("Next step", ex.Message);
+    }
 }

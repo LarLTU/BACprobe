@@ -67,6 +67,7 @@ internal static partial class Program
             Console.WriteLine($"Joined as master MAC {result.Plan.Mac} (Max_Master {result.Plan.MaxMaster}). Waiting for the token...");
             return (svc, null);
         }
+        catch (MstpJoinRefusedException ex) { return (null, ex.Message); } // e.g. the JOIN prompt was left waiting past the listen's life
         catch (Exception ex)
         {
             return (null, $"Could not join the trunk: {ex.Message}\n  Likely cause: another program has {port} open, or the adapter was unplugged.\n" +
