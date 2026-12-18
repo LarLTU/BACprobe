@@ -74,6 +74,9 @@ public sealed class RecentJobsTests
         Assert.EndsWith(@"\Visit 3", shortened);
         Assert.True(shortened.Length <= 40, shortened);
         Assert.Equal(@"\\server\share\…\Visit 3", RecentJobs.ShortFolder(@"\\server\share\a very long folder name indeed\Visit 3\x.bacprobe"));
+        // Nothing to leave out: no "…" that would suggest folders were hidden (the list trims the end instead).
+        Assert.Equal(@"C:\A very long single folder name, over 26", RecentJobs.ShortFolder(@"C:\A very long single folder name, over 26\x.bacprobe", 26));
+        Assert.Equal(@"\\a-long-server-name\a-long-share-name", RecentJobs.ShortFolder(@"\\a-long-server-name\a-long-share-name\x.bacprobe", 26));
     }
 
     [Fact]
@@ -93,11 +96,13 @@ public sealed class RecentJobsTests
         Assert.False(folder.DriveMissing);
         Assert.Contains("folder", folder.Headline);
         Assert.Contains("moved, renamed or deleted", folder.Cause);
+        Assert.Contains("not allowed", folder.Cause); // Directory.Exists is false on access denied too
 
         var file = RecentJobs.ExplainMissing(A, _ => true);
         Assert.False(file.DriveMissing);
         Assert.Contains("file", file.Headline);
         Assert.Contains("Open job", file.NextStep);
+        Assert.Contains("not allowed to read", file.Cause); // File.Exists is false on access denied too
 
         var prompt = file.Prompt;
         Assert.Contains(prompt.Facts, f => f.Label == "Likely cause");

@@ -121,6 +121,15 @@ public static class JobFile
                                        "  Likely cause: it is damaged, not a database, or open exclusively in another program.\n" +
                                        "  Next step:    try a backup copy of the job file.", ex);
         }
+        // A value of the wrong kind in a column (a file edited by hand or damaged), or the drive going away mid-read: still a job file
+        // that would not open, with a cause and a next step, never a crash.
+        catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException or JsonException
+                                       or IOException or UnauthorizedAccessException)
+        {
+            throw new JobFileException($"Could not read that file as a BACprobe job: {ex.Message}\n" +
+                                       "  Likely cause: part of it is damaged, or its drive or network share went away while it was being read.\n" +
+                                       "  Next step:    check the drive or share and open it again; if it still fails, try a backup copy.", ex);
+        }
     }
 
     private static DateTimeOffset ParseTime(string? s) =>

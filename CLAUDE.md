@@ -214,8 +214,11 @@ checks whether the files exist until one is opened, so an offline network drive 
 Job drop-down, and the first 4 on the start page (`StartPageRecentJobs`). `OpenRecentJobCommand` goes through the same `OpenJobFileAsync` as
 Open job (writes finish first, overrides are offered for release, connection-bound tool windows close); `_openingJob` stops two opens at once.
 A file that is gone or will not open gets `RecentJobs.ExplainMissing` (drive or share not connected / folder gone / file gone) or
-`ExplainUnreadable` (the job file's own message), shown as a prompt that offers to remove it (Keep is Escape, and focused when the drive is
-offline). Checked by UI Automation at 1093x580 and 1366x728 DIP, light and dark, against job files saved from the simulator.
+`ExplainUnreadable` (the job file's own message), shown as a prompt that offers to remove it (Keep is Escape and has the focus: the file may be
+fine). `File.Exists`/`Directory.Exists` are also false on access denied, so "missing" wording names that too. `JobFile.Load` now also turns
+bad column data and IO/permission errors into a `JobFileException` (it wrapped only SqliteException). `AppSettings.Update` applies each change on
+top of what settings.json says now (`UserSettingsStore.LoadExisting`; null = keep this window's copy, never the defaults), so two BACprobe
+windows do not overwrite each other's recent list, theme or read-only choice. Checked by UI Automation at 1093x580 and 1366x728 DIP, light and dark, against job files saved from the simulator.
 
 YABE-style batch (all checked against the simulator over UDP, and in the app by UI Automation; none against a real controller):
 - Settings writes: `Writing/PropertyEdit` (pure: which properties can be edited — never Present Value/Out Of Service, which have their own controls, nor

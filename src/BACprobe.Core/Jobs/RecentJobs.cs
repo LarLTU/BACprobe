@@ -70,12 +70,15 @@ public static class RecentJobs
         var root = Path.GetPathRoot(folder) ?? "";
         var parts = folder[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
         var tail = "";
+        var kept = 0;
         for (var i = parts.Length - 1; i >= 0; i--)
         {
             var next = parts[i] + (tail.Length > 0 ? Path.DirectorySeparatorChar + tail : "");
             if (tail.Length > 0 && root.Length + 2 + next.Length > maxChars) break;
             tail = next;
+            kept++;
         }
+        if (kept == parts.Length) return folder; // nothing would be left out: the list trims the end instead
         return root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar + "…" + Path.DirectorySeparatorChar + tail;
     }
 
@@ -97,11 +100,12 @@ public static class RecentJobs
         }
         if (folder.Length > 0 && !folderExists(folder))
             return new RecentJobProblem(path, "The job's folder is not there",
-                "Its folder was moved, renamed or deleted (the drive itself is there).",
+                "Its folder was moved, renamed or deleted (the drive itself is there), or your Windows account is not allowed to open it.",
                 "Use Open job... to find the file where it is now; that adds it to the list again. Then remove the old entry.");
         return new RecentJobProblem(path, "The job file is not there",
-            "The file was moved, renamed or deleted (its folder is still there).",
-            "Use Open job... to find the file where it is now; that adds it to the list again. Then remove the old entry.");
+            "The file was moved, renamed or deleted (its folder is still there), or your Windows account is not allowed to read it.",
+            "Use Open job... to find the file where it is now; that adds it to the list again. Then remove the old entry. " +
+            "If it is still there, ask whoever looks after that folder for read access.");
     }
 
     /// <summary>A recent job file that is there but would not open; <paramref name="error"/> is the job file's own message (it names the cause).</summary>
@@ -112,7 +116,7 @@ public static class RecentJobs
 }
 
 /// <summary>Why a recent job could not be opened, with a likely cause and a next step. The app offers to remove it from the list.</summary>
-/// <param name="DriveMissing">The drive or share is not connected: keeping the entry is the default answer, since the file is probably fine.</param>
+/// <param name="DriveMissing">The drive or share is not connected: the file is probably fine.</param>
 /// <param name="Unreadable">The file is there but is not a job this version can read; <see cref="Cause"/> holds the job file's own explanation.</param>
 public sealed record RecentJobProblem(string Path, string Headline, string Cause, string NextStep, bool DriveMissing = false, bool Unreadable = false)
 {

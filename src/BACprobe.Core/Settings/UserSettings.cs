@@ -89,6 +89,23 @@ public static class UserSettingsStore
         }
     }
 
+    /// <summary>
+    /// What settings.json says now, or null when there is none or it cannot be read at this moment. For changing one setting on top of
+    /// what another BACprobe window may have saved since this one started; null means "use what you have", never "use the defaults".
+    /// </summary>
+    public static UserSettings? LoadExisting(string folder)
+    {
+        try
+        {
+            var path = Path.Combine(folder, FileName);
+            return File.Exists(path) ? JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(path), Json) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Returns false if it could not be saved; the app carries on, and the setting resets to the default next run.</summary>
     public static bool Save(string folder, UserSettings settings)
     {
