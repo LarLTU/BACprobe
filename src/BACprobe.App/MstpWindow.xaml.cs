@@ -4,7 +4,7 @@ using System.Windows.Input;
 namespace BACprobe.App;
 
 /// <summary>Listens to an MS/TP trunk (receive-only) and shows who is on it, how healthy it is, and the frames going by.</summary>
-public partial class MstpWindow : Window
+public partial class MstpWindow : Window, IToolWindow
 {
     private readonly MstpViewModel _vm;
 
@@ -29,6 +29,15 @@ public partial class MstpWindow : Window
         };
         Closed += (_, _) => viewModel.Dispose();
     }
+
+    /// <summary>A live listen (or baud detection) stops when the window closes, so Esc asks first.</summary>
+    EscapeChoice IToolWindow.OnEscape() =>
+        _vm.IsListening || _vm.IsDetecting
+            ? EscapeToClose.AskFirst(this, "Stop listening and close?",
+                "Closing stops listening to the trunk. What was heard so far is in the capture file under %LOCALAPPDATA%\\BACprobe\\mstp, " +
+                "but the live view and its findings close with the window.",
+                "Stop and close", "Keep listening")
+            : EscapeChoice.Close;
 
     private void NodeGrid_DoubleClick(object sender, MouseButtonEventArgs e)
     {

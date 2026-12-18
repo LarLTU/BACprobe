@@ -4,7 +4,7 @@ using System.Windows.Input;
 namespace BACprobe.App;
 
 /// <summary>Search every point on every device read so far. Stays open next to the main window.</summary>
-public partial class FindWindow : Window
+public partial class FindWindow : Window, IToolWindow
 {
     public FindWindow(FindViewModel viewModel)
     {

@@ -53,6 +53,9 @@ public sealed partial class MultiTrendViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isPaused;
     [ObservableProperty] private string _status = "";
 
+    /// <summary>Samples taken so far (closing the window discards them).</summary>
+    public int SampleCount => Trend.Series.Count == 0 ? 0 : Trend.Series[0].Trend.Count;
+
     public string Title => $"Chart - {_rows.Count} watched point(s)";
     public string Explanation => Trend.SharedAxis
         ? "All these points have the same units, so they share one scale."

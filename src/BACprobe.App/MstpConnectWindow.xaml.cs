@@ -5,7 +5,7 @@ using BACprobe.Core.Writing;
 namespace BACprobe.App;
 
 /// <summary>Listen to an MS/TP trunk, then (only if it looks safe and the tech types JOIN) choose to join it.</summary>
-public partial class MstpConnectWindow : Window
+public partial class MstpConnectWindow : Window, IToolWindow
 {
     private readonly MstpConnectViewModel _vm;
 
@@ -22,6 +22,14 @@ public partial class MstpConnectWindow : Window
     public MstpConnectChoice? Result => DialogResult == true ? _vm.Choice : null;
 
     private void OnClose(object sender, RoutedEventArgs e) => DialogResult = false;
+
+    /// <summary>During the listen (or baud detection) Esc is ignored: the tech pressed Listen and is waiting for the verdict. Close still works.</summary>
+    EscapeChoice IToolWindow.OnEscape()
+    {
+        if (!_vm.IsBusy) return EscapeChoice.Close;
+        _vm.Status = "Still listening. Esc does nothing until the listen has finished: press Stop to end it, or Close to give up.";
+        return EscapeChoice.Ignore;
+    }
 
     private void OnJoin(object sender, RoutedEventArgs e)
     {

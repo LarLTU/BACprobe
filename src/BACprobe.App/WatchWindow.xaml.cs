@@ -4,7 +4,7 @@ using BACprobe.Core.Trends;
 namespace BACprobe.App;
 
 /// <summary>The points being watched across devices, kept current. Reads only.</summary>
-public partial class WatchWindow : Window
+public partial class WatchWindow : Window, IToolWindow
 {
     public WatchWindow(WatchViewModel viewModel)
     {

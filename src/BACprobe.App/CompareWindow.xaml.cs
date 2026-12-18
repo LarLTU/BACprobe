@@ -3,7 +3,7 @@ using System.Windows;
 namespace BACprobe.App;
 
 /// <summary>Two devices side by side: what is set differently, and one point's properties on both. Read-only.</summary>
-public partial class CompareWindow : Window
+public partial class CompareWindow : Window, IToolWindow
 {
     public CompareWindow(CompareViewModel viewModel)
     {

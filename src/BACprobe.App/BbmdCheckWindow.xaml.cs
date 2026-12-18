@@ -3,7 +3,7 @@ using System.Windows;
 namespace BACprobe.App;
 
 /// <summary>Shows a BBMD's tables and what looks wrong with them. Read-only.</summary>
-public partial class BbmdCheckWindow : Window
+public partial class BbmdCheckWindow : Window, IToolWindow
 {
     public BbmdCheckWindow(BbmdCheckViewModel viewModel)
     {
