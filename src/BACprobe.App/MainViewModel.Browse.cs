@@ -141,10 +141,13 @@ public sealed partial class MainViewModel
         watcher.PointChanged += summary => UiThread.Post(() =>
         {
             if (cts.IsCancellationRequested || !rows.TryGetValue(summary, out var row)) return;
-            row.Refresh(summary);
+            var flagsChanged = row.Refresh(summary);
             row.MarkChanged();
-            if (ReferenceEquals(SelectedObject, row)) UpdateOpenProperties(summary);
-            UpdateOverrideSummary();
+            var selected = ReferenceEquals(SelectedObject, row);
+            if (selected) UpdateOpenProperties(summary);
+            // A new value alone changes neither the filtered list nor the counts; the selected point's release choices follow its
+            // priority array, so that one is always brought up to date.
+            if (flagsChanged || selected) UpdateOverrideSummary();
         });
         _ = RunLiveAsync(watcher, cts.Token);
     }

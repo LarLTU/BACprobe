@@ -374,10 +374,9 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(ShowOutOfServicePanel));
         RefreshReleaseChoices();
 
-        // A point that just went into fault (or got overridden) must join the filtered list, and one that recovered must leave it.
+        // Which rows the filtered list shows is kept up to date by live filtering (OnSelectedPointFilterChanged); only the count here.
         if (SelectedPointFilter?.Test is { } test)
         {
-            System.Windows.Data.CollectionViewSource.GetDefaultView(Objects).Refresh();
             var shown = Objects.Count(o => test(o.Summary));
             PointFilterStatus = shown == 0 && Objects.Count > 0 ? $"None of the {Objects.Count} points" : $"{shown} of {Objects.Count}";
         }

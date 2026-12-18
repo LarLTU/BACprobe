@@ -93,16 +93,18 @@ public sealed record PrioritySlotChoice(int Priority, string Label);
 public sealed class ObjectRow(ObjectSummary s) : ObservableObject
 {
     private ObjectSummary _s = s;
+    // A snapshot, not read through _s: live updates change the summary in place, so this is how a refresh knows what changed.
+    private PointFlags _flags = PointFlags.Of(s);
     public ObjectSummary Summary => _s;
     public string Id => $"{BacnetNames.ObjectTypeShort(_s.Id.type)} {_s.Id.instance}";
     public string Type => _s.TypeName;
     public string Name => _s.Name ?? "-";
     public string Value => _s.ValueText;
     public string Description => _s.Description ?? "";
-    public bool IsOverridden => _s.IsOverridden;
+    public bool IsOverridden => _flags.IsOverridden;
     public string Override => _s.OverrideText;
     public string OverrideTooltip => _s.OverrideTooltip;
-    public bool HasProblem => _s.HasProblem;
+    public bool HasProblem => _flags.HasProblem;
     /// <summary>"Fault: open loop", "In alarm", "Out of service"; empty for a healthy point.</summary>
     public string Status => _s.ProblemText;
     /// <summary>Each problem with its likely cause and next step.</summary>
@@ -126,11 +128,21 @@ public sealed class ObjectRow(ObjectSummary s) : ObservableObject
         RecentlyChanged = false;
     }
 
-    /// <summary>Swap in freshly read values (e.g. after a write) without losing the grid selection.</summary>
-    public void Refresh(ObjectSummary fresh)
+    /// <summary>
+    /// Swap in freshly read values (after a write, or a live update) without losing the grid selection. Returns true when the
+    /// point's problem or override state changed: only then can the Show filter or the footer counts change.
+    /// </summary>
+    public bool Refresh(ObjectSummary fresh)
     {
         _s = fresh;
+        var before = _flags;
+        _flags = PointFlags.Of(fresh);
         OnPropertyChanged(string.Empty);
+        if (before == _flags) return false;
+        // Named too, for the object list's live filtering (see MainViewModel.OnSelectedPointFilterChanged).
+        OnPropertyChanged(nameof(HasProblem));
+        OnPropertyChanged(nameof(IsOverridden));
+        return true;
     }
 }
 
