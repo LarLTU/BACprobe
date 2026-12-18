@@ -10,6 +10,7 @@
     <app:CountToVisibilityConverter x:Key="CountToVis" />
     <app:TextToVisibilityConverter x:Key="TextToVis" />
     <app:FillHeightConverter x:Key="FillHeight" />
+    <app:OverflowedToVisibilityConverter x:Key="InMore" />
 
     <!-- A drop-down panel under a toolbar button: solid background and a thin border, in either theme -->
     <Style x:Key="FlyoutBorder" TargetType="Border">
@@ -260,21 +261,21 @@
           </Popup>
         </Grid>
 
-        <Button Content="MS/TP..." Padding="10,5" Margin="6,0,0,0" Command="{Binding ConnectMstpCommand}" AutomationProperties.Name="Connect to MS/TP"
+        <Button x:Name="MstpToolbarButton" Content="MS/TP..." Padding="10,5" Margin="6,0,0,0" Command="{Binding ConnectMstpCommand}" AutomationProperties.Name="Connect to MS/TP"
                 app:OverflowPanel.HidePriority="4"
                 ToolTip="Work on an MS/TP trunk through a USB-RS485 adapter instead of BACnet/IP. It listens first, and only joins after you confirm." />
 
         <Border Width="1" Margin="12,4" Background="{DynamicResource PanelBorderBrush}" />
-        <Button Content="Find..." Padding="12,5" Command="{Binding OpenFindCommand}" AutomationProperties.Name="Find point"
+        <Button x:Name="FindToolbarButton" Content="Find..." Padding="12,5" Command="{Binding OpenFindCommand}" AutomationProperties.Name="Find point"
                 app:OverflowPanel.HidePriority="1"
                 ToolTip="Search every point on every device by name, description, type or value (Ctrl+F)." />
-        <Button Content="Alarms..." Padding="12,5" Margin="6,0,0,0" Command="{Binding OpenAlarmsCommand}" AutomationProperties.Name="Alarms"
+        <Button x:Name="AlarmsToolbarButton" Content="Alarms..." Padding="12,5" Margin="6,0,0,0" Command="{Binding OpenAlarmsCommand}" AutomationProperties.Name="Alarms"
                 app:OverflowPanel.HidePriority="2"
                 ToolTip="Every device's active and unacknowledged alarms, worst first, each with a likely cause and next step." />
-        <Button Content="{Binding WatchButtonText}" Padding="12,5" Margin="6,0,0,0" Command="{Binding OpenWatchCommand}"
+        <Button x:Name="WatchToolbarButton" Content="{Binding WatchButtonText}" Padding="12,5" Margin="6,0,0,0" Command="{Binding OpenWatchCommand}"
                 AutomationProperties.Name="Watch list" app:OverflowPanel.HidePriority="3"
                 ToolTip="The points you are keeping an eye on across devices, kept up to date live. Saved with the job." />
-        <!-- Shown only when the window is too narrow for the buttons above (a small laptop at 125%): the same commands in a drop-down -->
+        <!-- Shown only when the window is too narrow for the buttons above (a small laptop at 125%): the ones that did not fit, in a drop-down -->
         <Grid app:OverflowPanel.IsMoreButton="True" Margin="6,0,0,0">
           <Button x:Name="MoreButton" Click="OnOpenPopup" Tag="MorePopup" Content="More ▾" Padding="12,5" AutomationProperties.Name="More tools"
                   IsHitTestVisible="{Binding IsOpen, ElementName=MorePopup, Converter={StaticResource Not}}"
@@ -283,12 +284,16 @@
             <Border Style="{StaticResource FlyoutBorder}" Margin="0,4,0,0" Padding="6">
               <StackPanel MinWidth="200" ButtonBase.Click="OnClosePopup" Tag="MorePopup">
                 <Button Content="Find... (Ctrl+F)" Command="{Binding OpenFindCommand}" AutomationProperties.Name="Find point (more)"
+                        Visibility="{Binding Visibility, ElementName=FindToolbarButton, Converter={StaticResource InMore}}"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,5" Margin="0,2" />
                 <Button Content="Alarms..." Command="{Binding OpenAlarmsCommand}" AutomationProperties.Name="Alarms (more)"
+                        Visibility="{Binding Visibility, ElementName=AlarmsToolbarButton, Converter={StaticResource InMore}}"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,5" Margin="0,2" />
                 <Button Content="{Binding WatchButtonText}" Command="{Binding OpenWatchCommand}" AutomationProperties.Name="Watch list (more)"
+                        Visibility="{Binding Visibility, ElementName=WatchToolbarButton, Converter={StaticResource InMore}}"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,5" Margin="0,2" />
                 <Button Content="Connect to MS/TP trunk..." Command="{Binding ConnectMstpCommand}" AutomationProperties.Name="Connect to MS/TP (more)"
+                        Visibility="{Binding Visibility, ElementName=MstpToolbarButton, Converter={StaticResource InMore}}"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,5" Margin="0,2" />
               </StackPanel>
             </Border>

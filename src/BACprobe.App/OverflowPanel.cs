@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 
 namespace BACprobe.App;
 
@@ -30,7 +31,7 @@ public sealed class OverflowPanel : Panel
     private double[] _widths = [];
     private bool[] _shown = [];
 
-    protected override Size MeasureOverride(Size available)
+    protected override Size MeasureOverride(Size availableSize)
     {
         var n = InternalChildren.Count;
         _widths = new double[n];
@@ -39,7 +40,7 @@ public sealed class OverflowPanel : Panel
         for (var i = 0; i < n; i++)
         {
             var c = InternalChildren[i];
-            c.Measure(new Size(double.PositiveInfinity, available.Height));
+            c.Measure(new Size(double.PositiveInfinity, availableSize.Height));
             _widths[i] = c.DesiredSize.Width;
             height = Math.Max(height, c.DesiredSize.Height);
             if (GetIsMoreButton(c)) moreWidth += _widths[i];
@@ -50,7 +51,8 @@ public sealed class OverflowPanel : Panel
             }
         }
 
-        var room = available.Width;
+        var room = availableSize.Width;
+        var natural = (double[])_widths.Clone();
         if (used > room)
         {
             // 1. The stretchy child (the adapter box) gives up width, down to its MinWidth.
@@ -61,7 +63,7 @@ public sealed class OverflowPanel : Panel
                 var take = Math.Min(Math.Max(0, _widths[i] - floor), used - room);
                 _widths[i] -= take;
                 used -= take;
-                f.Measure(new Size(_widths[i], available.Height));
+                f.Measure(new Size(_widths[i], availableSize.Height));
             }
         }
         if (used > room)
@@ -77,11 +79,21 @@ public sealed class OverflowPanel : Panel
                 used -= _widths[i];
             }
             for (var i = 0; i < n; i++) if (GetIsMoreButton(InternalChildren[i])) _shown[i] = true;
+
+            // 3. Hiding a whole button can free more than was missing: give that back to the stretchy child, up to its natural width.
+            for (var i = 0; i < n && used < room; i++)
+            {
+                if (!_shown[i] || !GetShrink(InternalChildren[i]) || _widths[i] >= natural[i]) continue;
+                var give = Math.Min(natural[i] - _widths[i], room - used);
+                _widths[i] += give;
+                used += give;
+                InternalChildren[i].Measure(new Size(_widths[i], availableSize.Height));
+            }
         }
         return new Size(double.IsInfinity(room) ? used : Math.Min(used, room), height);
     }
 
-    protected override Size ArrangeOverride(Size final)
+    protected override Size ArrangeOverride(Size finalSize)
     {
         double x = 0;
         for (var i = 0; i < InternalChildren.Count; i++)
@@ -93,13 +105,28 @@ public sealed class OverflowPanel : Panel
             {
                 // Hidden keeps its measured size, so hiding never changes the next measure; nothing is drawn, clicked or tabbed to.
                 c.Visibility = Visibility.Hidden;
-                c.Arrange(new Rect(x, 0, 0, final.Height));
+                // The More button going away (the window grew) must not leave its drop-down floating with nothing under it.
+                if (GetIsMoreButton(c)) foreach (var p in LogicalTreeHelper.GetChildren(c).OfType<Popup>()) p.IsOpen = false;
+                c.Arrange(new Rect(x, 0, 0, finalSize.Height));
                 continue;
             }
             if (c.Visibility == Visibility.Hidden) c.Visibility = Visibility.Visible;
-            c.Arrange(new Rect(x, 0, _widths[i], final.Height));
+            c.Arrange(new Rect(x, 0, _widths[i], finalSize.Height));
             x += _widths[i];
         }
-        return final;
+        return finalSize;
     }
+}
+
+/// <summary>
+/// For an entry in the More drop-down, bound to the Visibility of its toolbar twin: shown only while the OverflowPanel has
+/// hidden that twin, so the drop-down lists just the commands that did not fit.
+/// </summary>
+public sealed class OverflowedToVisibilityConverter : System.Windows.Data.IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+        value is Visibility.Hidden ? Visibility.Visible : Visibility.Collapsed;
+
+    public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+        throw new NotSupportedException();
 }
