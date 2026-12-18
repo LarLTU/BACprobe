@@ -284,4 +284,39 @@ public class AlarmStampBytesTests
         var end = BacnetTags.SkipConstructed(request, pos, request.Length);
         Assert.Equal(Never, request[(pos + 1)..(end - 1)]);
     }
+
+    [Fact]
+    public void A_null_with_contents_is_not_a_stamp()
+    {
+        Assert.True(EventWire.TryReadStamp([0x00], 0, 1, out var ok, out _));
+        Assert.True(ok.IsNull);
+        Assert.False(EventWire.TryReadStamp([0x01, 0x00], 0, 2, out _, out _)); // application Null with a length: malformed
+    }
+
+    [Fact]
+    public void The_fallback_keeps_each_stamp_in_its_transitions_slot()
+    {
+        var alarm = new BacnetGenericTime(new DateTime(2026, 12, 18, 9, 0, 0), BacnetTimestampTags.TIME_STAMP_DATETIME);
+        var normal = new BacnetGenericTime(new DateTime(2026, 12, 18, 9, 30, 0), BacnetTimestampTags.TIME_STAMP_DATETIME);
+        // Raw read failed; the library decoded [to-alarm, Null, to-normal]: to-normal must stay third, not slide into to-fault.
+        IList<BacnetValue> decoded =
+        [
+            new(BacnetApplicationTags.BACNET_APPLICATION_TAG_TIMESTAMP, alarm),
+            new(BacnetApplicationTags.BACNET_APPLICATION_TAG_NULL, null),
+            new(BacnetApplicationTags.BACNET_APPLICATION_TAG_TIMESTAMP, normal),
+        ];
+        var (times, bytes) = AlarmReader.ChooseStamps(null, decoded);
+        Assert.Equal(alarm.Time, times[0].Time);
+        Assert.True(EventText.IsNever(times[1]));
+        Assert.Equal(normal.Time, times[2].Time);
+        Assert.Null(bytes); // no bytes: the ack encodes the decoded stamps
+
+        // Raw read worked: its bytes win, a Null among them is acked as never.
+        Assert.True(EventWire.TryReadPropertyStamps([0x3E, .. WrongWeekday, .. Null, .. Sequence300, 0x3F], out var raw));
+        (times, bytes) = AlarmReader.ChooseStamps(raw, decoded);
+        Assert.NotNull(bytes);
+        Assert.Equal(WrongWeekday, bytes[0]);
+        Assert.Null(bytes[1]);
+        Assert.Equal(Sequence300, bytes[2]);
+    }
 }

@@ -44,7 +44,8 @@ public static class EventWire
         if (!BacnetTags.TryRead(b, pos, end, out var t) || t.Closing) return false;
         if (!t.Context)
         {
-            if (t.Number != (int)BacnetApplicationTags.BACNET_APPLICATION_TAG_NULL || t.Opening) return false;
+            // A Null has no contents: X'00' exactly. Anything longer is malformed, and the whole answer counts as undecodable.
+            if (t.Number != (int)BacnetApplicationTags.BACNET_APPLICATION_TAG_NULL || t.Opening || t.ValueLength != 0) return false;
             next = pos + t.Size;
             stamp = new WireTimeStamp(new BacnetGenericTime { Tag = BacnetTimestampTags.TIME_STAMP_NONE }, b[pos..next]);
             return true;

@@ -153,22 +153,32 @@ public sealed class AlarmReader(BacnetClient client, bool sharedMedium = false)
                 : [true, true, true]; // no event properties: nothing BACprobe can acknowledge
             // The stamps again as the device's own bytes, so an acknowledgement can echo them exactly; the decoded ones are the fallback.
             var stamps = props.ContainsKey(BacnetPropertyIds.PROP_EVENT_TIME_STAMPS) ? await ReadStampBytesAsync(device, p.Id, ct) : null;
-            var decoded = stamps is null && props.TryGetValue(BacnetPropertyIds.PROP_EVENT_TIME_STAMPS, out var t)
-                ? t.Where(v => v.Value is BacnetGenericTime).Select(v => (BacnetGenericTime)v.Value).ToList()
-                : null;
+            props.TryGetValue(BacnetPropertyIds.PROP_EVENT_TIME_STAMPS, out var decoded);
+            var (times, bytes) = ChooseStamps(stamps, decoded);
             events.Add(new ActiveEvent
             {
                 Device = device,
                 Point = p.Id,
                 State = state,
                 Acked = acked,
-                TimeStamps = stamps is not null ? ThreeStamps(stamps)
-                    : [.. Enumerable.Range(0, 3).Select(i => decoded is not null && i < decoded.Count ? decoded[i] : EventText.Never)],
-                StampBytes = ThreeStampBytes(stamps),
+                TimeStamps = times,
+                StampBytes = bytes,
                 Source = AlarmSource.StatusFlags,
             });
         }
         return events;
+    }
+
+    /// <summary>
+    /// The three stamps of a point read in the fallback: the device's own bytes when the raw read worked (<paramref name="raw"/>), else
+    /// what the library decoded, position for position (an element that is not a time stamp, such as a Null, counts as "never" and
+    /// keeps its place, so the next transition's stamp does not slide into its slot). Without bytes the ack re-encodes the decoded stamp.
+    /// </summary>
+    public static (BacnetGenericTime[] Times, byte[]?[]? Bytes) ChooseStamps(IReadOnlyList<WireTimeStamp>? raw, IList<BacnetValue>? decoded)
+    {
+        if (raw is not null) return (ThreeStamps(raw), ThreeStampBytes(raw));
+        return ([.. Enumerable.Range(0, 3).Select(i =>
+            decoded is not null && i < decoded.Count && decoded[i].Value is BacnetGenericTime g ? g : EventText.Never)], null);
     }
 
     /// <summary>Event_Time_Stamps read without the library decoding it, so the bytes are the device's; null if that read fails (the decoded ones are used then).</summary>
