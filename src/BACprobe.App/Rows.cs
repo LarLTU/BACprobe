@@ -1,3 +1,4 @@
+using BACprobe.Core.Accessibility;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -36,6 +37,9 @@ public sealed class PreflightRow(PreflightResult r)
     public string? Help { get; } = r.LikelyCause is null ? null : $"Likely cause: {r.LikelyCause}\nNext step: {r.NextStep}";
     public bool HasHelp => Help is not null;
     public PreflightSeverity Severity { get; } = r.Severity;
+
+    /// <summary>What screen readers say for the line: "Warning: Firewall. ..." (the list shows the result as an icon and a colour).</summary>
+    public override string ToString() => AccessibleText.Preflight(r);
 }
 
 /// <summary>One line of the network check: what is wrong, why it is probably wrong, and what to do.</summary>
@@ -50,6 +54,9 @@ public sealed class FindingRow(NetworkFinding f)
     public string? LessonId => _lesson?.Id;
     public string LessonText => _lesson is null ? "" : $"Learn more: {_lesson.Title}";
     public Visibility LessonVisibility => _lesson is null ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>What screen readers say for the finding: "Warning: Duplicate device number 1001. (first sentence of the detail)".</summary>
+    public override string ToString() => AccessibleText.Finding(f);
 }
 
 public sealed class DeviceRow(DiscoveredDevice d) : ObservableObject
@@ -83,15 +90,26 @@ public sealed class DeviceRow(DiscoveredDevice d) : ObservableObject
     /// <summary>Hover text in the device list, which only has room for the number and name.</summary>
     public string Tooltip => $"{Address}{Environment.NewLine}{Vendor}  {Model}  {Firmware}";
 
+    /// <summary>What screen readers say for the row: "Device 1001, AHU-1, 192.168.1.20, Acme". <see cref="Refresh"/> raises its change too.</summary>
+    public string AccessibleName => AccessibleText.Device(d);
+
+    public override string ToString() => AccessibleName;
+
     /// <summary>The device's details were read: show them.</summary>
     public void Refresh() => OnPropertyChanged(string.Empty);
 }
 
 /// <summary>One entry in the state dropdown ("On (Active)", "Standby (3)"): what the tech sees, and the text the write parser understands.</summary>
-public sealed record StateChoice(string Label, string Text);
+public sealed record StateChoice(string Label, string Text)
+{
+    public override string ToString() => Label; // what screen readers say for the choice
+}
 
 /// <summary>An occupied priority slot this session did not write, offered under "Release another priority": "16 (Default (lowest)) = 72.0".</summary>
-public sealed record PrioritySlotChoice(int Priority, string Label);
+public sealed record PrioritySlotChoice(int Priority, string Label)
+{
+    public override string ToString() => Label; // what screen readers say for the choice
+}
 
 /// <summary>
 /// One line of the priority panel, with which release it offers: "Release mine" for a slot this session wrote (also in read-only mode:
@@ -135,6 +153,14 @@ public sealed class ObjectRow(ObjectSummary s) : ObservableObject
     /// <summary>Each problem with its likely cause and next step.</summary>
     public string StatusTooltip => _s.ProblemTooltip;
 
+    /// <summary>
+    /// What screen readers say for the row: "AV 3, Zone Setpoint, 72.5 °F, overridden at priority 8 (Manual Operator), in alarm".
+    /// Built when asked, so it always has the live value; <see cref="Refresh"/> raises its change with every other property.
+    /// </summary>
+    public string AccessibleName => AccessibleText.Point(_s);
+
+    public override string ToString() => AccessibleName;
+
     private bool _recentlyChanged;
 
     /// <summary>True for a moment after a live refresh changed this point, so the eye can find it.</summary>
@@ -172,7 +198,10 @@ public sealed class ObjectRow(ObjectSummary s) : ObservableObject
 }
 
 /// <summary>One choice in the object list's Show filter; a null test means every point.</summary>
-public sealed record PointFilterChoice(string Label, Func<ObjectSummary, bool>? Test);
+public sealed record PointFilterChoice(string Label, Func<ObjectSummary, bool>? Test)
+{
+    public override string ToString() => Label; // what screen readers say for the choice
+}
 
 /// <summary>What the user chose when asked about overrides they are about to walk away from.</summary>
 public enum OverrideChoice { Release, Leave, GoBack }

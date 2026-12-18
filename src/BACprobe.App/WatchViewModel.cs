@@ -1,3 +1,4 @@
+using BACprobe.Core.Accessibility;
 using System.Collections.ObjectModel;
 using System.IO.BACnet;
 using System.Windows;
@@ -31,6 +32,16 @@ public sealed partial class WatchRow : ObservableObject
     public string Value => Summary is null ? "-" : Summary.ValueText;
     public string Status => Problem.Length > 0 ? Problem : Summary is null ? "" : Summary.IsOverridden ? Summary.OverrideText : Summary.HasProblem ? Summary.ProblemText : "";
 
+    /// <summary>
+    /// What screen readers say for the row: "AV 3, Zone Setpoint, 72.5 °F, overridden at priority 8 (Manual Operator), device 1001 - AHU-1",
+    /// with a read problem ("no answer") before the device. Raised with every live update.
+    /// </summary>
+    public string AccessibleName => Summary is { } s
+        ? AccessibleText.Join(AccessibleText.Point(s, Name), Problem, $"device {Device}")
+        : AccessibleText.Join(ObjectId, Name, Problem, $"device {Device}");
+
+    public override string ToString() => AccessibleName;
+
     public void Set(ObjectSummary? summary, string? problem, bool stamp)
     {
         Summary = summary;
@@ -39,6 +50,7 @@ public sealed partial class WatchRow : ObservableObject
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(Value));
         OnPropertyChanged(nameof(Status));
+        OnPropertyChanged(nameof(AccessibleName));
     }
 }
 

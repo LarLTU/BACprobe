@@ -461,3 +461,33 @@ by UI Automation at 1093x580 and 1366x728 DIP (tool windows 1038x547), light and
   point in the folder tree does the same (before, a point the Show box hid could not be picked there at all). "No matches. Clear the filter" shows
   only when clearing the text would bring rows back; when the Show box hides everything it is "0 of n".
 
+Accessible names (Dec 2026; checked in the app against `simulate --first 7551 --devices 3 --faults --stuck --differ --objects 120 --bbmd --bbmd-peer`
+by UI Automation, light theme, read-only on; not with a real screen reader and not on real hardware): every row of every list, grid, tree and items
+control has a name in the words a tech would say, most important first. Before, WPF named a row after its item's `ToString()`, so Narrator and UIA
+saw "BACprobe.App.ObjectRow" or a record dump ("PropertyRow { PropertyId = 75, ... }").
+- How: each row type's `ToString()` returns its name (an `AccessibleName` property where the row changes in place). With no
+  `AutomationProperties.Name` on the container, WPF's item peers (ListBoxItem, DataGridRow, TreeViewItem, a plain ItemsControl's items, ComboBox
+  items) read `item.ToString()`, so no item container style is needed (none could be added without dropping the Fluent look) and it works in every
+  list kind. The name is built when a UIA client asks, so it always has the live value and costs nothing otherwise. Rows that change in place raise
+  PropertyChanged for `AccessibleName` too (`ObjectRow.Refresh`/`DeviceRow.Refresh` raise `string.Empty`; WatchRow, CheckStepRow, LegendItem name
+  it), for any binding to it. No UIA name-changed event is raised: a screen reader re-reading the focused row on every live update would be noise.
+- Words: `Core/Accessibility/AccessibleText` (pure, `AccessibleTextTests`): `Clean` (one line: breaks/tabs to spaces, control characters,
+  bidi overrides and zero-width marks dropped, spaces collapsed, capped at 300 with "…"; unlike `LogText.OneLine` nothing is escaped, since a
+  name has no fields), `Join` (", " between non-empty parts, "-" skipped), `Point` ("AV 3, Zone Setpoint, 72.5 °F, overridden at priority 8
+  (Manual Operator), in alarm, fault: open loop": rounded value with units or state name, `OverrideWords`, `ProblemWords` from `PointHealth`),
+  `Device` ("Device 1001, AHU-1, 192.168.1.20:47808, Acme"), `Finding` ("Warning: title. first sentence of the detail"), `Preflight` ("Pass: check.
+  message"), `Alarm` (state, point, name, value, device, since, "not acknowledged: to alarm" / "acknowledged"). Core records name themselves in
+  Core: PropertyRow ("Present Value, 72 °F"), StructureNode ("Folder VAV Box, 3 items" / point / "on device n"), Point/PropertyCompareRow ("A 72 °F,
+  B 68 °F, different", "named X on B"), BdtRow/FdtRow, MstpNodeRow (column order), MstpLogLine (adds "damaged" where only a colour showed it),
+  ConfirmFact ("Priority: 8 - Manual Operator"), PriorityChoice, Lesson; `PriorityPanelLine.Description` adds "life-safety slot" for an occupied
+  1/2/5/6. App rows: FindRow (point + "device n name"; I-Have + "answered Who-Has"), WatchRow (point + read problem + device), AlarmRow,
+  TrendRecordRow, CheckStepRow ("Ping ...: done, 3 of 3 replied"), LegendItem ("Zone Temp, now 72 °F"), ShortcutGroupRow/ShortcutRow, and the
+  combo choices (StateChoice, PrioritySlotChoice, PointFilterChoice, RangeChoice) say their label. String lists (write log, live alarm log,
+  network map, watch device statuses, ports) already read as their text. The results banner's ✕ is named "Dismiss this message".
+- Cost, measured: 3.5 µs a point name (1000 in 3.5 ms). With 1017 points and live values on, the app used 688 ms of CPU in 30 s with no UIA client
+  and 1188 ms while a UIA client read every visible row's name once a second (522 names, about 2 ms of it building names; the rest is WPF's UIA).
+  The DataGrid's peers cover only realized rows, so a UIA script must scroll or use the filter box to reach a row far down the list.
+- Rule for a new row type: give it `ToString()` returning a name built with `AccessibleText` (device text only through `Clean`/`Join`), put the
+  wording in Core with a test when it carries logic, say in words anything the row shows only by colour or icon, and never leave a record's default
+  `ToString()` (it dumps every field). An icon-only button needs `AutomationProperties.Name`. An empty DataGrid cell is named by WPF as "Item: <row
+  name>, Column Display Index: n"; that is WPF's, left alone.

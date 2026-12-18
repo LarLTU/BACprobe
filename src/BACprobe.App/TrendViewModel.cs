@@ -1,3 +1,4 @@
+using BACprobe.Core.Accessibility;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.IO.BACnet;
@@ -9,13 +10,19 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace BACprobe.App;
 
-public sealed record RangeChoice(string Label, int? Count);
+public sealed record RangeChoice(string Label, int? Count)
+{
+    public override string ToString() => Label; // what screen readers say for the choice
+}
 
 public sealed class TrendRecordRow(TrendRecord r, string? units)
 {
     public string Time => r.Time.ToString("yyyy-MM-dd HH:mm:ss");
     public string Value => r.IsValue ? (string.IsNullOrEmpty(units) ? r.Text : $"{r.Text} {units}") : "-";
     public string Notes => r.IsValue ? r.Flags : (r.Flags.Length > 0 ? $"{r.Text} [{r.Flags}]" : r.Text);
+
+    /// <summary>What screen readers say for the record: "2026-12-18 10:00:00, 72.5 °F", then any notes.</summary>
+    public override string ToString() => AccessibleText.Join(Time, Value, Notes);
 }
 
 /// <summary>Everything the Trend window shows: the log's settings, the chart data, and the table of records.</summary>

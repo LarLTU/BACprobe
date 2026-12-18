@@ -1,3 +1,4 @@
+using BACprobe.Core.Accessibility;
 using System.Collections.ObjectModel;
 using System.IO.BACnet;
 using BACprobe.Core.Alarms;
@@ -29,6 +30,9 @@ public sealed class AlarmRow(ActiveEvent e)
         BacnetEventStates.EVENT_STATE_NORMAL => "Normal",
         _ => "Alarm",
     };
+
+    /// <summary>What screen readers say for the row (the list shows the kind as a colour): "In alarm, AI 1, Zone Temp, 85 °F, device 1001 AHU-1, ...".</summary>
+    public override string ToString() => AccessibleText.Alarm(e);
 }
 
 /// <summary>Getting alarms pushed live: add BACprobe to the devices' recipient lists, hear notifications, take it off again.</summary>
