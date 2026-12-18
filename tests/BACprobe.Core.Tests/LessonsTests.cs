@@ -43,6 +43,7 @@ public class LessonsTests
     [InlineData("The token takes 400 ms to go round", "mstp-token")]
     [InlineData("The USB adapter's latency timer is too high", "mstp-baud")]
     [InlineData("The USB adapter's latency timer could not be checked", "mstp-baud")]
+    [InlineData("No token passing heard, only slaves", "mstp-token")]
     [InlineData("BACprobe will join as master MAC 4 with Max_Master 8", "mstp-token")]
     public void A_finding_title_points_at_its_lesson(string title, string lessonId)
         => Assert.Equal(lessonId, Lessons.ForFinding(F(title))?.Id);

@@ -381,6 +381,20 @@ public class MstpTests
     }
 
     [Fact]
+    public void Only_slaves_heard_says_there_is_no_master()
+    {
+        var frames = Enumerable.Range(0, 25).Select(i => Data((byte)(130 + i % 2), 1, 1, 2, 3));
+        var f = Assert.Single(Run(38400, frames).Findings(), x => x.Title.Contains("No token passing"));
+        Assert.Equal(FindingSeverity.Warning, f.Severity);
+        Assert.Contains("130, 131", f.Detail);
+        Assert.Contains("Listen longer", f.NextStep);
+    }
+
+    [Fact]
+    public void A_few_data_frames_are_not_enough_to_say_there_is_no_master()
+        => Assert.DoesNotContain(Run(38400, Enumerable.Range(0, 5).Select(_ => Data(130, 1, 1))).Findings(), x => x.Title.Contains("No token passing"));
+
+    [Fact]
     public void Silence_says_what_to_check()
     {
         var f = Assert.Single(new MstpBusAnalyzer(38400, Tps).Findings());

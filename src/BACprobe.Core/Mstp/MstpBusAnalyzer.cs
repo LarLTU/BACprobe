@@ -316,6 +316,14 @@ public sealed class MstpBusAnalyzer(int baud, long ticksPerSecond)
                 $"Max_Master on MAC {mac} is set to {maxMaster}. That is fine as long as every device on this trunk has a MAC of {maxMaster} or lower.",
                 $"If a device on this trunk never shows up, check whether its MAC is above {maxMaster}: give it a lower MAC, or raise Max_Master on the masters."));
 
+        if (masters.Count == 0 && Frames >= MstpJoinPlanner.MinFramesHeard)
+            list.Add(new(FindingSeverity.Warning, "No token passing heard, only slaves",
+                $"{Frames} good frames were heard, but none was a token or a Poll For Master: only data from MAC {string.Join(", ", nodes.Where(n => n.FramesSent > 0).Select(n => n.Mac))}.",
+                "The listen was too short to catch a token pass, only slave devices were heard (a slave answers but never passes the token), " +
+                "or the trunk's master is off or works outside the MS/TP standard.",
+                "Listen longer. If it stays like this, check that the trunk's master (the controller or router) is powered and on this baud rate. " +
+                "BACprobe cannot join a trunk with no master, because nobody would pass it the token."));
+
         if (masters.Count == 1)
             list.Add(new(FindingSeverity.Info, "Only one master heard",
                 $"Only MAC {masters[0].Mac} is passing or polling for the token.",
