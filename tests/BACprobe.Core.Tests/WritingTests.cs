@@ -177,7 +177,7 @@ public class WritingTests
             var problem = Assert.Single(reported); // said once, not for every entry
             Assert.Equal(problem, log.FileProblem); // the latest failure, worded the same
             Assert.Contains(path, problem.Summary);
-            Assert.Contains("still went ahead", problem.Summary);
+            Assert.Contains("did not stop or change anything sent to the device", problem.Summary);
             Assert.False(string.IsNullOrWhiteSpace(problem.Cause));
             Assert.False(string.IsNullOrWhiteSpace(problem.NextStep));
 
@@ -223,6 +223,7 @@ public class WritingTests
     [InlineData("a\tb", "a\\tb")]
     [InlineData("a\u0000b\u001Bc\u007F\u0085", "a\\u0000b\\u001Bc\\u007F\\u0085")] // NUL, ESC (terminal escapes), DEL, NEL
     [InlineData("left\u202Eright", "left\\u202Eright")] // a right-to-left override would make the rest read backwards
+    [InlineData("a\u061Cb", "a\\u061Cb")]            // the Arabic letter mark is a bidi control too
     [InlineData("72 °F – café", "72 °F – café")]   // ordinary non-ASCII text is kept
     [InlineData("AHU | OK", "AHU \\| OK")]         // a field separator cannot start a fake field
     [InlineData("say \"hi\"", "say \\\"hi\\\"")]    // nor a quote end a quoted one

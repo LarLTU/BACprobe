@@ -282,7 +282,7 @@ public static class LogText
         c is '|' or '"' or '\\' // the line's field separators, and the escape character itself
         || char.IsControl(c) // C0, DEL and C1 (including NEL, U+0085)
         || c is '\u2028' or '\u2029' // line and paragraph separators
-        || c is '\u200E' or '\u200F' || c is >= '\u202A' and <= '\u202E' || c is >= '\u2066' and <= '\u2069'; // bidi marks and overrides
+        || c is '\u061C' or '\u200E' or '\u200F' || c is >= '\u202A' and <= '\u202E' || c is >= '\u2066' and <= '\u2069'; // bidi marks and overrides
 }
 
 /// <summary>
@@ -352,7 +352,7 @@ public static class WriteLogErrors
 
     public static WriteErrorText Explain(Exception ex, string path)
     {
-        var summary = $"The write log could not be saved to {path} ({ex.Message.TrimEnd('.')}). The change itself still went ahead.";
+        var summary = $"The write log could not be saved to {path} ({ex.Message.TrimEnd('.')}). This did not stop or change anything sent to the device.";
         return ex switch
         {
             UnauthorizedAccessException => new(summary,
