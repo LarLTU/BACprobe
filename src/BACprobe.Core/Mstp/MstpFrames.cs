@@ -199,6 +199,14 @@ public sealed class MstpFrameParser
     /// <summary>Bytes thrown away while hunting for a preamble: line noise or a sender that is not MS/TP at this baud rate.</summary>
     public long DiscardedBytes { get; private set; }
 
+    /// <summary>
+    /// 0xFF pad octets straight after a frame. The standard lets a sender add one (clause 9.3), so it is not noise and is not
+    /// counted in <see cref="DiscardedBytes"/>.
+    /// </summary>
+    public long PadBytes { get; private set; }
+
+    private bool _afterFrame; // the last bytes consumed ended a frame: one 0xFF next is a pad
+
     /// <summary>Add bytes and return the frames and errors they completed, in order.</summary>
     /// <remarks>
     /// A frame cut off part-way (the sender reset or lost the line) would otherwise swallow the frames after it as its data, and
@@ -214,6 +222,7 @@ public sealed class MstpFrameParser
             if (_count >= 2 && _buf[0] == 0x55 && _buf[1] == 0xFF) found.Add(new MstpError(_lastTimestamp, MstpErrorKind.Truncated));
             else DiscardedBytes += _count;
             _count = 0;
+            _afterFrame = false;
         }
         _lastTimestamp = timestamp;
 
@@ -225,6 +234,12 @@ public sealed class MstpFrameParser
 
         while (true)
         {
+            if (_afterFrame && pos < _count)
+            {
+                if (_buf[pos] == 0xFF) { pos++; PadBytes++; }
+                _afterFrame = false;
+            }
+
             // Find the preamble.
             var window = _buf.AsSpan(pos, _count - pos);
             var at = -1;
@@ -269,6 +284,7 @@ public sealed class MstpFrameParser
                 // COBS-encoded with a 32-bit CRC: kept as sent, not checked (the header CRC vouches for the length).
                 found.Add(new MstpFrame(timestamp, _header[0], _header[1], _header[2], _buf.AsSpan(pos + HeaderLength, length + 2).ToArray(), total));
                 pos += total;
+                _afterFrame = true;
                 continue;
             }
 
@@ -280,12 +296,14 @@ public sealed class MstpFrameParser
                 {
                     found.Add(new MstpError(timestamp, MstpErrorKind.DataCrc));
                     pos += total; // the header CRC vouches for the length, so skip the whole damaged frame
+                    _afterFrame = true;
                     continue;
                 }
             }
 
             found.Add(new MstpFrame(timestamp, _header[0], _header[1], _header[2], data, total));
             pos += total;
+            _afterFrame = true;
         }
 
         if (pos > 0)

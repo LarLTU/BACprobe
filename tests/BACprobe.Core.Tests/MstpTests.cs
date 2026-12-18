@@ -180,6 +180,30 @@ public class MstpTests
     }
 
     [Fact]
+    public void One_ff_pad_after_each_frame_is_not_noise()
+    {
+        // Senders may add one 0xFF after a frame. With 8-byte tokens that is 1 byte in 9: it must not count as stray bytes.
+        var padded = Ring(30, 1, 2, 3).SelectMany(f => f.Append((byte)0xFF)).ToArray();
+        var p = new MstpFrameParser();
+        var a = new MstpBusAnalyzer(38400, Tps);
+        foreach (var chunk in padded.Chunk(7)) foreach (var item in p.Feed(chunk, 0)) a.Add(item); // pads land on chunk edges too
+        a.DiscardedBytes = p.DiscardedBytes;
+        Assert.Equal(90, a.Frames);
+        Assert.Equal(0, p.DiscardedBytes);
+        Assert.Equal(90, p.PadBytes);
+        Assert.DoesNotContain(a.Findings(), f => f.Title.Contains("stray"));
+    }
+
+    [Fact]
+    public void Only_one_pad_byte_is_allowed()
+    {
+        var p = new MstpFrameParser();
+        p.Feed([.. Token(1, 2), 0xFF, 0xFF, .. Token(2, 1)], 0);
+        Assert.Equal(1, p.PadBytes);
+        Assert.Equal(1, p.DiscardedBytes);
+    }
+
+    [Fact]
     public void An_impossible_length_is_flagged()
     {
         var header = new byte[] { 6, 1, 2, 0xFF, 0xFF };
