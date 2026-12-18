@@ -44,9 +44,9 @@ public sealed partial class MainViewModel
         LeaveMstpCommand.NotifyCanExecuteChanged();
     }
 
-    private bool CanConnectMstp() => !IsScanning && !IsExporting && !IsWriting;
+    private bool CanConnectMstp() => !IsScanning && !IsExporting && !IsWriting && !_openingJob;
 
-    private bool CanLeaveMstp() => IsMstpConnected && _mstpLostText is null && !IsScanning && !IsExporting && !IsWriting;
+    private bool CanLeaveMstp() => IsMstpConnected && _mstpLostText is null && !IsScanning && !IsExporting && !IsWriting && !_openingJob;
 
     /// <summary>Listen to a trunk, then (if it is safe and the tech agrees) join it as a master and find the devices on it.</summary>
     [RelayCommand(CanExecute = nameof(CanConnectMstp))]

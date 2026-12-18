@@ -309,7 +309,7 @@ public partial class MainWindow : Window
             vm.PickJobOpenPath = () => FileDialogs.Open(this, "Open job", "BACprobe job (*.bacprobe)|*.bacprobe|All files (*.*)|*.*");
             // Keep is the answer for Escape and has the focus, so a stray Enter never drops a file that may be fine
             // (an offline drive, a file open in another program, one saved by a newer BACprobe).
-            vm.AskRemoveRecentJob = problem => PromptWindow.Show(this, problem.Prompt,
+            vm.AskRemoveRecentJob = problem => !_closed && PromptWindow.Show(this, problem.Prompt,
                 [new PromptButton("Remove from the list"), new PromptButton("Keep it in the list", IsCancel: true)], focusIndex: 1) == 0;
             BuildRecentMenu(vm);
             vm.PropertyChanged += (_, e) =>

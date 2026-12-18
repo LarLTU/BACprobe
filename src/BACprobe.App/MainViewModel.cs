@@ -348,7 +348,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     // Connected to an MS/TP trunk, Scan asks that trunk again, so it needs no IP adapter.
-    private bool CanScan() => (IsMstpConnected || (SelectedAdapter is not null && PreflightPassed)) && !IsScanning && !IsExporting && !IsWriting;
+    private bool CanScan() => (IsMstpConnected || (SelectedAdapter is not null && PreflightPassed)) && !IsScanning && !IsExporting && !IsWriting && !_openingJob;
 
     [RelayCommand(CanExecute = nameof(CanScan))]
     private async Task ScanAsync()
@@ -473,8 +473,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public NoteViewModel Note { get; } = new();
     public SessionNotes Notes => Note.Notes;
 
+    // Set when the window has closed: work that was waiting (a job file on a slow share) stops instead of prompting.
+    private bool _disposed;
+
     public void Dispose()
     {
+        _disposed = true;
         StopLive();
         _browseCts?.Cancel();
         _svc?.Dispose();

@@ -22,9 +22,9 @@ namespace BACprobe.App;
 // Exports, job files, and the result banner after a save.
 public sealed partial class MainViewModel
 {
-    private bool CanExportSelected() => !IsExporting && SelectedDevice is not null && Objects.Count > 0;
+    private bool CanExportSelected() => !IsExporting && !_openingJob && SelectedDevice is not null && Objects.Count > 0;
 
-    private bool CanExportAll() => !IsExporting && !IsScanning && Devices.Count > 0 && (_svc is not null || _pointCache.Count > 0);
+    private bool CanExportAll() => !IsExporting && !IsScanning && !_openingJob && Devices.Count > 0 && (_svc is not null || _pointCache.Count > 0);
 
     /// <summary>
     /// Every device's point list. Live: read now (so values are fresh). Offline (a job is open): the saved points.
@@ -112,11 +112,13 @@ public sealed partial class MainViewModel
     }
 
     // Saving reads every device, and opening replaces the connection: neither while a scan, an export or a write is still running.
-    private bool CanSaveJob() => !IsScanning && !IsExporting;
+    private bool CanSaveJob() => !IsScanning && !IsExporting && !_openingJob;
 
     private bool CanOpenJob() => !IsScanning && !IsExporting && !IsWriting && !_openingJob;
 
-    // One job opens at a time: Open job and a recent job are two commands, so each one's own "running" state does not cover the other.
+    // While a job file is being read (seconds, from a slow share) nothing else may start: opening it replaces the connection, so a
+    // scan, export, save or MS/TP join begun meanwhile would lose it under its feet. Open job and a recent job are two commands, so
+    // each one's own "running" state does not cover the other either.
     private bool _openingJob;
 
     /// <summary>The recent job files (File > Open recent, the Job drop-down), most recent first.</summary>
@@ -221,6 +223,12 @@ public sealed partial class MainViewModel
         _openingJob = value;
         OpenJobCommand.NotifyCanExecuteChanged();
         OpenRecentJobCommand.NotifyCanExecuteChanged();
+        ScanCommand.NotifyCanExecuteChanged();
+        SaveJobCommand.NotifyCanExecuteChanged();
+        ExportAllCommand.NotifyCanExecuteChanged();
+        ExportSelectedCommand.NotifyCanExecuteChanged();
+        ConnectMstpCommand.NotifyCanExecuteChanged();
+        LeaveMstpCommand.NotifyCanExecuteChanged();
     }
 
     private async Task OpenJobFileAsync(string path, bool fromRecent)
@@ -233,12 +241,15 @@ public sealed partial class MainViewModel
 
     private async Task LoadAndShowJobAsync(string path, bool fromRecent)
     {
-        JobSnapshot job;
-        try { job = await Task.Run(() => JobFile.Load(path)); }
-        catch (JobFileException ex)
+        Status = $"Opening {Core.Jobs.RecentJobs.FileName(path)}...";
+        // One trip to the disk or share: an offline share answers each question only after a timeout, so a missing recent file is
+        // explained from that same background step instead of asking File.Exists again.
+        var (job, error, problem) = await Task.Run(() => ReadJob(path, fromRecent));
+        if (_disposed) return; // the window closed while the file was being read
+        if (job is null)
         {
-            Status = ex.Message.Replace("\n", " ");
-            if (fromRecent) await OfferToForgetAsync(path, ex.Message);
+            if (problem is not null) OfferToForget(path, problem);
+            else Status = error!.Replace("\n", " ");
             return;
         }
         if (!await ResolveOverridesAsync()) return; // opening a job closes the connection
@@ -283,13 +294,26 @@ public sealed partial class MainViewModel
         RememberJob(path);
     }
 
-    /// <summary>A recent job that would not open: say why, then remove it from the list only if the tech says so.</summary>
-    private async Task OfferToForgetAsync(string path, string error)
+    /// <summary>
+    /// Reads a job file off the UI thread. For a recent job that is gone or will not open, also works out why (a missing file is
+    /// explained from which part of its path is still there, without loading).
+    /// </summary>
+    private static (JobSnapshot? Job, string? Error, RecentJobProblem? Problem) ReadJob(string path, bool fromRecent)
     {
-        // Off the UI thread: asking about an offline network share can take a while to time out.
-        var problem = await Task.Run(() => File.Exists(path)
-            ? Core.Jobs.RecentJobs.ExplainUnreadable(path, error)
-            : Core.Jobs.RecentJobs.ExplainMissing(path, Directory.Exists));
+        if (fromRecent && !File.Exists(path)) return (null, null, Core.Jobs.RecentJobs.ExplainMissing(path, Directory.Exists));
+        try { return (JobFile.Load(path), null, null); }
+        catch (JobFileException ex)
+        {
+            if (!fromRecent) return (null, ex.Message, null);
+            return (null, ex.Message, File.Exists(path)
+                ? Core.Jobs.RecentJobs.ExplainUnreadable(path, ex.Message)
+                : Core.Jobs.RecentJobs.ExplainMissing(path, Directory.Exists)); // gone between the check and the load
+        }
+    }
+
+    /// <summary>A recent job that would not open: say why, then remove it from the list only if the tech says so.</summary>
+    private void OfferToForget(string path, RecentJobProblem problem)
+    {
         Status = $"Could not open {Core.Jobs.RecentJobs.FileName(path)}: {problem.Headline}. " +
                  (problem.Unreadable ? problem.Cause.Replace("\n", " ") : $"Likely cause: {problem.Cause} Next step: {problem.NextStep}");
         if (!AskRemoveRecentJob(problem)) return;

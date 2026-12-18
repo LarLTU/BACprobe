@@ -28,6 +28,21 @@ public sealed class JobFileTests : IDisposable
             devices, log ?? []);
 
     [Fact]
+    public void A_hand_made_file_with_a_missing_value_is_a_job_file_error_not_a_crash()
+    {
+        var path = P("hand-made.bacprobe");
+        using (var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "CREATE TABLE meta (key TEXT, value TEXT); INSERT INTO meta VALUES ('app', NULL);"; // no NOT NULL here
+            cmd.ExecuteNonQuery();
+        }
+        var ex = Assert.Throws<JobFileException>(() => JobFile.Load(path));
+        Assert.Contains("Next step", ex.Message);
+    }
+
+    [Fact]
     public void Damaged_column_data_is_a_job_file_error_not_a_crash()
     {
         const string damage = "UPDATE devices SET address_bytes = 'not bytes'"; // SQLite keeps it; the reader expects a blob

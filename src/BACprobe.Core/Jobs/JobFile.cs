@@ -123,7 +123,7 @@ public static class JobFile
         }
         // A value of the wrong kind in a column (a file edited by hand or damaged), or the drive going away mid-read: still a job file
         // that would not open, with a cause and a next step, never a crash.
-        catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException or JsonException
+        catch (Exception ex) when (ex is InvalidCastException or InvalidOperationException or FormatException or OverflowException or JsonException
                                        or IOException or UnauthorizedAccessException)
         {
             throw new JobFileException($"Could not read that file as a BACprobe job: {ex.Message}\n" +

@@ -181,6 +181,26 @@ public sealed class RecentJobsSettingsTests : IDisposable
     }
 
     [Fact]
+    public void A_change_is_made_on_top_of_what_the_file_says_now_or_on_the_windows_own_copy()
+    {
+        Assert.Null(UserSettingsStore.LoadExisting(_folder)); // no file: the caller keeps its own copy
+        File.WriteAllText(SettingsFile, "{ damaged");
+        Assert.Null(UserSettingsStore.LoadExisting(_folder)); // never the defaults, which would wipe the caller's list
+        File.WriteAllText(SettingsFile, "null");
+        Assert.Null(UserSettingsStore.LoadExisting(_folder));
+        File.Delete(SettingsFile);
+        File.WriteAllText(Path.Combine(_folder, UserSettingsStore.LegacyFlagName), "on");
+        Assert.Null(UserSettingsStore.LoadExisting(_folder)); // the old flag is only for a first Load, not a stand-in for the file
+        Assert.False(UserSettingsStore.Load(_folder).ReadOnly);
+
+        Assert.True(UserSettingsStore.Save(_folder, new UserSettings { Theme = ThemeChoice.Dark, RecentJobs = [@"C:\J\a.bacprobe"] }));
+        Assert.Equal([UserSettingsStore.FileName], Directory.GetFiles(_folder).Select(Path.GetFileName)); // saved whole, no temp file, flag gone
+        var now = UserSettingsStore.LoadExisting(_folder);
+        Assert.Equal(ThemeChoice.Dark, now!.Theme);
+        Assert.Equal([@"C:\J\a.bacprobe"], now.RecentJobs);
+    }
+
+    [Fact]
     public void A_damaged_file_is_still_read_only_with_no_list()
     {
         File.WriteAllText(SettingsFile, "{\"ReadOnly\": false, \"RecentJobs\": [\"C:\\\\a.bacprobe\"");

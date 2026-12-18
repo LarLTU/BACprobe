@@ -112,7 +112,19 @@ public static class UserSettingsStore
         try
         {
             Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder, FileName), JsonSerializer.Serialize(settings, Json));
+            // Written beside it, then swapped in: a crash or full disk mid-write never leaves half a file, and another BACprobe window
+            // reading it (AppSettings.Update) sees the old file or the new one. A name of its own, so two windows never share a temp file.
+            var temp = Path.Combine(folder, $"{FileName}.{Guid.NewGuid():N}.tmp");
+            try
+            {
+                File.WriteAllText(temp, JsonSerializer.Serialize(settings, Json));
+                File.Move(temp, Path.Combine(folder, FileName), overwrite: true);
+            }
+            finally
+            {
+                try { File.Delete(temp); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* best effort */ }
+            }
             var legacy = Path.Combine(folder, LegacyFlagName);
             if (File.Exists(legacy)) File.Delete(legacy); // settings.json is the one place now
             return true;

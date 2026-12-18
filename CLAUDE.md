@@ -212,11 +212,14 @@ case-insensitively after `Path.GetFullPath`), stored as `UserSettings.RecentJobs
 checks whether the files exist until one is opened, so an offline network drive never empties the list. App: File > Open recent (built in
 `MainWindow.BuildRecentMenu`, numbered, short folder on the right, full path in the tooltip, then Clear recent list), a Recent jobs list in the
 Job drop-down, and the first 4 on the start page (`StartPageRecentJobs`). `OpenRecentJobCommand` goes through the same `OpenJobFileAsync` as
-Open job (writes finish first, overrides are offered for release, connection-bound tool windows close); `_openingJob` stops two opens at once.
+Open job (writes finish first, overrides are offered for release, connection-bound tool windows close); while the file is read (`_openingJob`,
+status "Opening ...") Scan, Save job, exports, MS/TP join/leave and a second open are disabled, since opening replaces the connection. A recent file is
+read and, if missing, explained in ONE background step (`ReadJob`), so an offline share costs one timeout, not three.
 A file that is gone or will not open gets `RecentJobs.ExplainMissing` (drive or share not connected / folder gone / file gone) or
 `ExplainUnreadable` (the job file's own message), shown as a prompt that offers to remove it (Keep is Escape and has the focus: the file may be
 fine). `File.Exists`/`Directory.Exists` are also false on access denied, so "missing" wording names that too. `JobFile.Load` now also turns
-bad column data and IO/permission errors into a `JobFileException` (it wrapped only SqliteException). `AppSettings.Update` applies each change on
+bad column data (including a NULL: `InvalidOperationException`) and IO/permission errors into a `JobFileException` (it wrapped only SqliteException).
+settings.json is written to a uniquely named temp file and swapped in. `AppSettings.Update` applies each change on
 top of what settings.json says now (`UserSettingsStore.LoadExisting`; null = keep this window's copy, never the defaults), so two BACprobe
 windows do not overwrite each other's recent list, theme or read-only choice. Checked by UI Automation at 1093x580 and 1366x728 DIP, light and dark, against job files saved from the simulator.
 
