@@ -9,11 +9,14 @@ public class RescanTests
     private static (DiscoveryService Svc, FakeTransport Wire) Connect(Func<IEnumerable<(uint Device, string From)>> answering)
     {
         var wire = new FakeTransport();
+        // The devices answer while the Who-Is is being sent, not from a Task.Run: WhoIsAsync starts the new scan's set before it sends,
+        // so the answers land in it, and no answer can arrive after the scan's wait is over. A Task.Run delivery depended on the
+        // thread pool starting the task within that wait, which a busy CI runner did not always do.
         wire.OnSend = sent =>
         {
             if (sent is { Pdu: BacnetPduTypes.PDU_TYPE_UNCONFIRMED_SERVICE_REQUEST, Service: (byte)BacnetUnconfirmedServices.SERVICE_UNCONFIRMED_WHO_IS })
                 foreach (var (device, from) in answering().ToList())
-                    _ = Task.Run(() => wire.Deliver(FakeTransport.IAm(device), FakeTransport.Ip(from)));
+                    wire.Deliver(FakeTransport.IAm(device), FakeTransport.Ip(from));
         };
         var svc = DiscoveryService.ForTransport(wire);
         svc.Start();
