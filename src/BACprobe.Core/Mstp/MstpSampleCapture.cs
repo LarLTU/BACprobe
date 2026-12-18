@@ -3,8 +3,8 @@ namespace BACprobe.Core.Mstp;
 /// <summary>
 /// A made-up MS/TP capture for trying the monitor without hardware (the MS/TP counterpart of <c>bacprobe simulate</c>).
 /// Masters 1, 2, 3, 5 and 7 pass the token round; MAC 7 is dead (never takes it), MAC 5 has a bad connection (its
-/// transmissions often arrive damaged), a little noise is thrown in, and Max Master is too low for MAC 9, which sits
-/// on the trunk but is never polled.
+/// transmissions often arrive damaged), and a little noise is thrown in. MAC 5, the highest master, polls for new masters
+/// up to MAC 8 and wraps back to 0: its Max_Master is 8.
 /// </summary>
 public static class MstpSampleCapture
 {
@@ -14,10 +14,9 @@ public static class MstpSampleCapture
         var bytes = new List<byte>();
         byte[] Token(byte from, byte to) => MstpCrc.Encode((byte)MstpFrameType.Token, to, from, []);
 
-        // Polls stop at 8: Max_Master is too low for the master at 9.
-        for (byte mac = 4; mac <= 8; mac++)
-            bytes.AddRange(MstpCrc.Encode((byte)MstpFrameType.PollForMaster, mac, 1, []));
-        bytes.AddRange(MstpCrc.Encode((byte)MstpFrameType.ReplyToPollForMaster, 1, 9, []));
+        // The highest master (5) polls up to its Max_Master of 8, then wraps to 0. Nobody answers.
+        foreach (byte mac in new byte[] { 6, 7, 8, 0 })
+            bytes.AddRange(MstpCrc.Encode((byte)MstpFrameType.PollForMaster, mac, 5, []));
 
         for (var i = 0; i < laps; i++)
         {

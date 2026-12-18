@@ -3,6 +3,9 @@ using BACprobe.Core.Discovery;
 
 namespace BACprobe.Core.Mstp;
 
+/// <summary>Joining was refused before anything was transmitted. The message carries the likely cause and next step.</summary>
+public sealed class MstpJoinRefusedException(string message) : InvalidOperationException(message);
+
 /// <summary>What the passive survey heard, and whether it is safe to join.</summary>
 public sealed record MstpSurveyResult(MstpSnapshot Survey, MstpJoinPlan Plan);
 
@@ -18,26 +21,46 @@ public static class MstpActive
     {
         var monitor = new MstpMonitor(baud);
         progress?.Report($"Listening on {port} at {baud} baud for {seconds} s before transmitting anything...");
+        string? failed = null;
         using (var capture = new MstpPortCapture(port, monitor))
         {
+            using var lost = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            capture.Failed += message => { failed = message; lost.Cancel(); };
             capture.Start();
-            try { await Task.Delay(TimeSpan.FromSeconds(seconds), ct); }
+            try { await Task.Delay(TimeSpan.FromSeconds(seconds), lost.Token); }
+            catch (OperationCanceledException) when (failed is not null && !ct.IsCancellationRequested) { }
             finally { capture.Stop(); } // frees the port: the library opens it again to join
         }
+        // A survey cut short by an unplugged adapter must not be judged on what it heard before: the adapter is gone.
+        if (failed is not null)
+            throw new IOException($"The adapter on {port} stopped answering during the listen, so the listen was abandoned. Nothing was transmitted. " +
+                                  "Likely cause: it was unplugged or its cable came loose. Next step: plug it back in, check the COM port in Device Manager, and listen again.");
         var survey = monitor.Snapshot();
-        var latencyTooHigh = OperatingSystem.IsWindows() &&
-                             FtdiLatency.ReadAll().Any(l => string.Equals(l.PortName, port, StringComparison.OrdinalIgnoreCase) && l.IsTooHigh);
-        return new MstpSurveyResult(survey, MstpJoinPlanner.Plan(survey, baud, requestedMac, latencyTooHigh));
+        int? latencyMs = OperatingSystem.IsWindows()
+            ? FtdiLatency.ReadAll().FirstOrDefault(l => string.Equals(l.PortName, port, StringComparison.OrdinalIgnoreCase))?.LatencyMs
+            : null; // null: unknown, which the plan warns about
+        return new MstpSurveyResult(survey, MstpJoinPlanner.Plan(survey, baud, requestedMac, latencyMs));
     }
 
     /// <summary>
     /// Join the trunk as a master and return a connection that works like the IP one. The caller must already have shown the user the
-    /// plan and got a yes. Throws if the plan says not to join.
+    /// plan and got a yes. Throws <see cref="MstpJoinRefusedException"/> if the plan says not to join or is too old to trust.
     /// </summary>
-    public static DiscoveryService Join(string port, int baud, MstpJoinPlan plan)
+    /// <param name="linkLost">
+    /// Called once, on the library's MS/TP thread, if the adapter goes away while joined (see <see cref="MstpSerialGuard"/>);
+    /// the text has a likely cause and next step. After it, nothing more reaches the trunk: dispose the connection.
+    /// </param>
+    /// <param name="echoNoticed">Called once, on the library's thread, if the adapter turns out to echo what BACprobe sends (handled).</param>
+    public static DiscoveryService Join(string port, int baud, MstpJoinPlan plan, Action<string>? linkLost = null, Action? echoNoticed = null)
     {
-        if (!plan.CanJoin) throw new InvalidOperationException("The survey says it is not safe to join this trunk.");
-        var transport = SerialTransport.Mstp(port, baud, plan.Mac, plan.MaxMaster, maxInfoFrames: 1);
+        if (!plan.CanJoin)
+            throw new MstpJoinRefusedException("Not joining: the listen said it is not safe to join this trunk. Likely cause: one of the reasons listed with the plan. " +
+                                               "Next step: fix that, listen again, and join only when the plan allows it. Nothing was transmitted.");
+        if (plan.IsExpired(DateTimeOffset.UtcNow)) throw new MstpJoinRefusedException(plan.ExpiredText(DateTimeOffset.UtcNow));
+        var guard = new MstpSerialGuard(new BacnetSerialPortTransport(port, baud), port);
+        if (linkLost is not null) guard.Lost += linkLost;
+        if (echoNoticed is not null) guard.EchoNoticed += echoNoticed;
+        var transport = new BacnetMstpProtocolTransport(guard, plan.Mac, plan.MaxMaster, maxInfoFrames: 1);
         var svc = DiscoveryService.ForTransport(transport, timeoutMs: 4000, retries: 1); // 4 s: a reply can wait a token loop
         try
         {
@@ -53,7 +76,7 @@ public static class MstpActive
 
     /// <summary>The plain-English confirmation a tech must agree to before BACprobe transmits on the trunk.</summary>
     public static string ConfirmationText(string port, int baud, MstpJoinPlan plan) =>
-        $"BACprobe will now TRANSMIT on the MS/TP trunk on {port} at {baud} baud, as master MAC {plan.Mac}.\n" +
+        $"BACprobe will now TRANSMIT on the MS/TP trunk on {port} at {baud} baud, as master MAC {plan.Mac} with Max_Master {plan.MaxMaster}.\n" +
         "It answers Poll For Master, takes the token, passes it on and sends your reads. A wrong address or a slow adapter can disturb the equipment on this trunk.\n" +
         "Only continue if MAC " + plan.Mac + " is not used by any device on it.";
 }

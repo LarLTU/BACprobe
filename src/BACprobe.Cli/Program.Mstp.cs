@@ -63,12 +63,13 @@ internal static partial class Program
         {
             if (opts.GetValueOrDefault("port") is not { } port)
                 return Fail("Say which serial port to listen on: bacprobe mstp-monitor --port COM5 [--baud 38400]. 'bacprobe mstp-monitor --list' shows the ports.");
-            if (OperatingSystem.IsWindows())
-                foreach (var l in FtdiLatency.ReadAll().Where(l => string.Equals(l.PortName, port, StringComparison.OrdinalIgnoreCase) && l.IsTooHigh))
-                    Console.WriteLine("Warning: " + l.Verdict);
+            var latency = OperatingSystem.IsWindows()
+                ? FtdiLatency.ReadAll().FirstOrDefault(l => string.Equals(l.PortName, port, StringComparison.OrdinalIgnoreCase))
+                : null;
+            if (latency is { IsTooHigh: true }) Console.WriteLine("Warning: " + latency.Verdict);
 
             var seconds = IntOpt(opts, "seconds", 30);
-            monitor = new MstpMonitor(baud);
+            monitor = new MstpMonitor(baud, listenerLatencyMs: latency?.LatencyMs); // a slow adapter makes pickup times meaningless
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
             Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
             using var capture = new MstpPortCapture(port, monitor, opts.GetValueOrDefault("record"));

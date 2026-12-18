@@ -7,6 +7,9 @@ namespace BACprobe.Cli;
 
 internal static partial class Program
 {
+    /// <summary>Exit code when the MS/TP adapter went away while joined to a trunk.</summary>
+    private const int ExitMstpAdapterLost = 6;
+
     /// <summary>
     /// Connect through an MS/TP trunk instead of an IP adapter (<c>--mstp COM5</c>, with <c>--baud</c>): listen first, show what was heard and
     /// the plan, and only transmit after a typed confirmation (or <c>--yes</c>). Every command that opens a session accepts this.
@@ -49,7 +52,7 @@ internal static partial class Program
 
         var s = result.Survey;
         Console.WriteLine($"Heard {s.Frames} good frames ({s.Errors} damaged); masters: {string.Join(", ", s.Nodes.Where(n => n.Role == "master").Select(n => n.Mac))}; " +
-                          $"all addresses seen: {string.Join(", ", s.Nodes.Select(n => n.Mac))}.");
+                          $"addresses in use: {string.Join(", ", s.Nodes.Select(n => n.Mac))}.");
         PrintFindings(result.Plan.Notes, problemTag: "REFUSED", infoTag: "plan");
         if (!result.Plan.CanJoin) return (null, "Not joining the trunk. Nothing was transmitted.");
 
@@ -63,10 +66,17 @@ internal static partial class Program
 
         try
         {
-            var svc = MstpActive.Join(port, baud, result.Plan);
-            Console.WriteLine($"Joined as master MAC {result.Plan.Mac}. Waiting for the token...");
+            // If the adapter goes while joined, every request would only time out: say why and stop (exit code 6).
+            var svc = MstpActive.Join(port, baud, result.Plan, linkLost: message =>
+            {
+                Console.Error.WriteLine();
+                Console.Error.WriteLine(message);
+                Environment.Exit(ExitMstpAdapterLost);
+            }, echoNoticed: () => Console.WriteLine("Note: " + MstpSerialGuard.EchoNote));
+            Console.WriteLine($"Joined as master MAC {result.Plan.Mac} (Max_Master {result.Plan.MaxMaster}). Waiting for the token...");
             return (svc, null);
         }
+        catch (MstpJoinRefusedException ex) { return (null, ex.Message); } // e.g. the JOIN prompt was left waiting past the listen's life
         catch (Exception ex)
         {
             return (null, $"Could not join the trunk: {ex.Message}\n  Likely cause: another program has {port} open, or the adapter was unplugged.\n" +

@@ -25,7 +25,7 @@ public partial class MstpConnectWindow : Window
 
     private void OnJoin(object sender, RoutedEventArgs e)
     {
-        if (_vm.Choice is not { } c) return;
+        if (!_vm.EnsureFresh() || _vm.Choice is not { } c) return;
         var content = new PromptContent(
             "Join the MS/TP trunk",
             $"BACprobe will TRANSMIT on {c.Port} as master MAC {c.Plan.Mac}",
@@ -36,7 +36,7 @@ public partial class MstpConnectWindow : Window
             MstpActive.ConfirmationText(c.Port, c.Baud, c.Plan),
             Warning: "Joining and leaving makes the token ring pause for a moment while the other masters notice. Do not do this on a trunk you cannot afford to disturb.",
             TypeToConfirm: "JOIN");
-        if (PromptWindow.Show(this, content, [new PromptButton("Join the trunk"), new PromptButton("Go back", IsCancel: true)], focusIndex: 1) == 0)
+        if (PromptWindow.Show(this, content, [new PromptButton("Join the trunk"), new PromptButton("Go back", IsCancel: true)], focusIndex: 1) == 0 && _vm.EnsureFresh())
             DialogResult = true;
     }
 }

@@ -1,3 +1,4 @@
+using System.IO.BACnet;
 using BACprobe.Core.Discovery;
 
 namespace BACprobe.Core.Mstp;
@@ -7,10 +8,28 @@ namespace BACprobe.Core.Mstp;
 /// (it answers Poll For Master, takes the token and passes it on), so a wrong MAC, a noisy bus or a slow adapter can disturb real
 /// equipment. <see cref="CanJoin"/> is false whenever there is a reason not to.
 /// </summary>
-public sealed record MstpJoinPlan(bool CanJoin, byte Mac, byte MaxMaster, IReadOnlyList<NetworkFinding> Notes)
+public sealed record MstpJoinPlan(bool CanJoin, byte Mac, byte MaxMaster, IReadOnlyList<NetworkFinding> Notes, DateTimeOffset SurveyedAt = default)
 {
+    /// <summary>
+    /// How long a listen stays good for joining. The survey is what makes the MAC and the trunk safe; minutes later a device
+    /// may have been powered up on that MAC, or the trunk may have become noisy. Two minutes is enough to read the plan and type JOIN.
+    /// </summary>
+    public static readonly TimeSpan ValidFor = TimeSpan.FromMinutes(2);
+
     /// <summary>The reasons not to join (Problem), then cautions (Warning), then what will happen (Info).</summary>
     public IReadOnlyList<NetworkFinding> Refusals => [.. Notes.Where(n => n.Severity == FindingSeverity.Problem)];
+
+    public bool IsExpired(DateTimeOffset now) => now - SurveyedAt > ValidFor;
+
+    /// <summary>Why an old listen is not used to join, with a likely cause and a next step.</summary>
+    public string ExpiredText(DateTimeOffset now)
+    {
+        var age = now - SurveyedAt;
+        var ageText = age.TotalMinutes >= 2 ? $"{age.TotalMinutes:0} minutes" : $"{age.TotalSeconds:0} seconds";
+        return $"Not joining: the trunk was last listened to {ageText} ago, and a listen is only trusted for {ValidFor.TotalMinutes:0} minutes. " +
+               "Likely cause: time passed between listening and joining, and a device could have been powered up on the chosen MAC since. " +
+               "Next step: listen again, then join straight after. Nothing was transmitted.";
+    }
 }
 
 public static class MstpJoinPlanner
@@ -21,20 +40,57 @@ public static class MstpJoinPlanner
     /// <summary>Enough good frames to be sure this is a live MS/TP trunk at this baud rate and not noise.</summary>
     public const int MinFramesHeard = 20;
 
+    /// <summary>Spare addresses BACprobe looks at above the highest master it heard (see <see cref="MaxMasterFor"/>).</summary>
+    public const int MaxMasterMargin = 4;
+
+    /// <summary>How long the library waits for an answer to each Poll For Master (fixed in BACnet.Serial).</summary>
+    public static TimeSpan PollWait => TimeSpan.FromMilliseconds(BacnetMstpProtocolTransport.T_USAGE_TIMEOUT);
+
+    /// <summary>
+    /// The Max_Master BACprobe joins with: the highest master heard TRANSMITTING (never below BACprobe's own MAC), plus
+    /// <see cref="MaxMasterMargin"/>, capped at 127.
+    /// Not 127: on its first token the library looks for the next master by polling every address after its own, waiting
+    /// <see cref="PollWait"/> for each, so with 127 it can hold the token for about 12 s while the whole ring waits.
+    /// Not "the highest address polled": a master whose own Max_Master is 127 polls every free address up to 127 over time,
+    /// so on many trunks that would be 127 again. Polls only show a lower bound of the other masters' settings anyway.
+    /// The cost of the margin: a master above it that stayed silent during the listen is not looked for while BACprobe is on.
+    /// </summary>
+    public static byte MaxMasterFor(byte mac, int highestMasterHeard) =>
+        (byte)Math.Min(HighestMasterMac, Math.Max(mac, highestMasterHeard) + MaxMasterMargin);
+
+    /// <summary>
+    /// Empty addresses BACprobe polls on its first turn before it finds the next master: every address after its own, wrapping
+    /// past <paramref name="maxMaster"/> to 0, up to the first master.
+    /// </summary>
+    public static int FirstTurnPolls(byte mac, byte maxMaster, IReadOnlyCollection<byte> masters)
+    {
+        var polls = 0;
+        for (var ps = (mac + 1) % (maxMaster + 1); ps != mac; ps = (ps + 1) % (maxMaster + 1))
+        {
+            if (masters.Contains((byte)ps)) return polls;
+            polls++;
+        }
+        return polls; // nobody else: BACprobe would be the sole master
+    }
+
     public const double RefuseErrorRate = 0.05;
     public const double WarnErrorRate = 0.01;
 
     /// <summary>
     /// Decide from a passive survey of the trunk. <paramref name="requestedMac"/> null means "pick one for me".
-    /// <paramref name="latencyTooHigh"/> is true when the adapter's USB latency timer is over 2 ms (see <see cref="FtdiLatency"/>).
+    /// <paramref name="latencyMs"/> is the adapter's USB latency timer (see <see cref="FtdiLatency"/>), or null when it could not be
+    /// read (not an FTDI adapter, or the registry entry was not found).
     /// </summary>
-    public static MstpJoinPlan Plan(MstpSnapshot survey, int baud, byte? requestedMac, bool latencyTooHigh)
+    public static MstpJoinPlan Plan(MstpSnapshot survey, int baud, byte? requestedMac, int? latencyMs, DateTimeOffset? surveyedAt = null)
     {
         var notes = new List<NetworkFinding>();
         void No(string title, string detail, string cause, string next) => notes.Add(new(FindingSeverity.Problem, title, detail, cause, next));
 
-        var masters = survey.Nodes.Where(n => n.Role == "master").Select(n => n.Mac).ToList();
-        var seen = survey.Nodes.Select(n => n.Mac).ToHashSet();
+        // Only an address that transmitted (or was handed the token) is taken. Masters poll every free address looking for
+        // newcomers, so an address that was only polled is exactly the kind BACprobe can use.
+        var inUse = survey.Nodes.Where(n => n.FramesSent > 0 || n.TokensReceived > 0).ToList();
+        var masters = inUse.Where(n => n.Role == "master" && n.FramesSent > 0).Select(n => n.Mac).ToList();
+        var seen = inUse.Select(n => n.Mac).ToHashSet();
         var attempts = survey.Frames + survey.Errors;
         var errorRate = attempts == 0 ? 0 : (double)survey.Errors / attempts;
 
@@ -59,11 +115,23 @@ public static class MstpJoinPlanner
                 "The trunk is usable but not clean.", "Noise, termination or a marginal node.",
                 "Joining will work, but look at the passive monitor's findings when you can."));
 
-        if (latencyTooHigh)
+        if (latencyMs > FtdiLatency.MaxGoodMs)
             No("The USB adapter's latency timer is too high",
                 "A master has to answer within milliseconds. With the FTDI default of 16 ms this PC would reply late, and the other masters would treat it as a faulty node and keep dropping the token.",
                 "The adapter's driver setting was never changed from its default.",
                 "In Device Manager open the port's Properties, Port Settings, Advanced, set Latency Timer to 1 ms, replug the adapter, and try again.");
+        else if (latencyMs is null)
+            // A warning, not a refusal: the registry lookup is unverified on real hardware (a refusal would turn a bug in it into a
+            // hard stop for every adapter), non-FTDI adapters have no such setting to read, and a master that answers late is
+            // skipped by the others while it is connected (the ring slows; it recovers when BACprobe leaves).
+            notes.Add(new(FindingSeverity.Warning, "The USB adapter's latency timer could not be checked",
+                "Windows does not list this port as an FTDI adapter, so BACprobe cannot tell how long the adapter holds the bytes it receives. " +
+                "A master has to answer within a few milliseconds: with a slow adapter the other masters treat BACprobe as missing and skip it, " +
+                "and its late answers can collide with their next frame.",
+                "A non-FTDI adapter (CH340, Prolific, a built-in RS-485 card), or an FTDI driver that keeps its settings somewhere BACprobe does not look.",
+                "If it is an FTDI adapter, set Latency Timer to 1 ms in Device Manager (port Properties, Port Settings, Advanced) and listen again. " +
+                "Otherwise look for a low-latency setting in the adapter's documentation. Until this adapter has been proven on a bench trunk, " +
+                "leave the trunk straight away if devices stop answering or the ring slows down."));
 
         if (baud <= 19200)
             notes.Add(new(FindingSeverity.Warning, $"{baud} baud is slow",
@@ -101,12 +169,23 @@ public static class MstpJoinPlanner
         }
 
         var canJoin = !notes.Any(n => n.Severity == FindingSeverity.Problem);
+        var highestMaster = masters.Count == 0 ? -1 : masters.Max();
+        var maxMaster = MaxMasterFor(mac, highestMaster);
         if (canJoin)
-            notes.Add(new(FindingSeverity.Info, $"BACprobe will join as master MAC {mac}",
-                $"It will answer Poll For Master, take the token when passed it, pass it on, and send your reads. Its Max_Master will be {HighestMasterMac}, so no existing master is left out of its ring.",
+        {
+            var polls = FirstTurnPolls(mac, maxMaster, masters);
+            var pollsAt127 = FirstTurnPolls(mac, HighestMasterMac, masters);
+            notes.Add(new(FindingSeverity.Info, $"BACprobe will join as master MAC {mac} with Max_Master {maxMaster}",
+                $"It will answer Poll For Master, take the token when passed it, pass it on, and send your reads. " +
+                $"Max_Master {maxMaster} is the highest master heard transmitting (MAC {Math.Max(mac, highestMaster)}{(mac > highestMaster ? ", BACprobe itself" : "")}) plus {MaxMasterMargin} spare addresses" +
+                (maxMaster == HighestMasterMac ? ", capped at 127" : "") + ", so every master heard stays in the ring. " +
+                $"On its first turn BACprobe polls each empty address after its own, waiting {PollWait.TotalMilliseconds:0} ms for each: about {polls} polls, {polls * PollWait.TotalSeconds:0.0} s holding the token" +
+                (maxMaster < HighestMasterMac ? $" (with Max_Master 127 it would be {pollsAt127} polls, about {pollsAt127 * PollWait.TotalSeconds:0} s, while the whole ring waits)." : ".") +
+                $" A master above MAC {maxMaster} that stayed silent while BACprobe listened is not looked for while BACprobe is connected; it is found again once BACprobe leaves.",
                 "",
                 "When you disconnect, the ring pauses briefly while the other masters notice MAC " + mac + " has gone. Do not leave BACprobe running unattended."));
+        }
 
-        return new MstpJoinPlan(canJoin, mac, HighestMasterMac, [.. notes.OrderByDescending(n => n.Severity)]);
+        return new MstpJoinPlan(canJoin, mac, maxMaster, [.. notes.OrderByDescending(n => n.Severity)], surveyedAt ?? DateTimeOffset.UtcNow);
     }
 }

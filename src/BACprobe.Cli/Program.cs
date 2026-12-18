@@ -70,8 +70,9 @@ internal static partial class Program
                    recipient lists (asks first), prints alarms the moment they happen, and takes itself off again when it stops.
         mstp-discover  JOIN an MS/TP trunk as a master (this TRANSMITS) and list the devices on it. It listens first and refuses if the trunk is
                    too noisy or too quiet, the adapter's latency timer is over 2 ms, or the MAC is taken; it picks the lowest free master address
-                   (or use --mac), uses Max_Master 127, and asks you to type JOIN (or --yes). Built on the library's own MS/TP master; only tested
-                   against a simulated trunk, never a real one.
+                   (or use --mac), sets Max_Master a few addresses above the highest master heard (not 127: the plan says why), and asks you
+                   to type JOIN (or --yes). A listen is trusted for 2 minutes. If the adapter goes while joined, it says so and exits with
+                   code 6. Built on the library's own MS/TP master; only tested against a simulated trunk, never a real one.
         lesson     Short plain-English lessons (BBMDs, the MS/TP token, wiring, priorities ...). A finding that has one prints
                    "Lesson: bacprobe lesson <name>" under its next step. No name lists them all.
         find       Search every device for points by words in the name, description, type, units or value (all words must match).

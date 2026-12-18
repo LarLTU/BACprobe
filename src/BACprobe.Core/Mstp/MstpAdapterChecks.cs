@@ -9,8 +9,8 @@ public sealed record BaudTrial(int Baud, int GoodFrames, int Errors, long Discar
 /// <summary>Picks the trunk's baud rate from short listens at each candidate. Pure.</summary>
 public static class MstpBaudDetector
 {
-    /// <summary>The rates MS/TP trunks use, slowest first. 38400 and 76800 are the common field choices.</summary>
-    public static IReadOnlyList<int> Candidates { get; } = [9600, 19200, 38400, 76800, 115200];
+    /// <summary>The rates MS/TP allows (clause 9.2), slowest first. 38400 and 76800 are the common field choices.</summary>
+    public static IReadOnlyList<int> Candidates { get; } = [9600, 19200, 38400, 57600, 76800, 115200];
 
     private const int MinGoodFrames = 3;
 
