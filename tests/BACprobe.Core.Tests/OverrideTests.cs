@@ -159,4 +159,57 @@ public class OverrideTests
         var req = new WriteRequest(Dev(), "D", Ao1, "P", Real(1), "1", priority);
         Assert.Equal(warns, req.Warning is not null);
     }
+
+    private static ObjectSummary Point(params (int Priority, float Value)[] occupied) => new()
+    {
+        Id = Ao1, PrioritySlots = PriorityArrayInfo.Occupied(BacnetObjectTypes.OBJECT_ANALOG_OUTPUT, Array16(occupied)),
+    };
+
+    [Fact]
+    public void Releasing_the_winning_slot_names_the_next_one()
+    {
+        Assert.Equal("50, from priority 16 (Default (lowest)).", Point((8, 25f), (16, 50f)).ReleaseOutcome(8, "0"));
+    }
+
+    [Fact]
+    public void Releasing_the_last_slot_falls_back_to_relinquish_default()
+    {
+        var text = Point((8, 25f)).ReleaseOutcome(8, "20");
+        Assert.StartsWith("20, its Relinquish Default", text);
+        Assert.StartsWith("Its Relinquish Default", Point((8, 25f)).ReleaseOutcome(8, null));
+    }
+
+    [Fact]
+    public void Releasing_below_a_higher_slot_changes_nothing_for_now()
+    {
+        var text = Point((5, 10f), (8, 25f)).ReleaseOutcome(8, "0");
+        Assert.Contains("No change for now", text);
+        Assert.Contains("priority 5 (Critical Equipment Control)", text);
+        Assert.Contains("No change expected", Point((8, 25f)).ReleaseOutcome(16, "0"));
+    }
+
+    [Fact]
+    public void Releasing_someone_elses_priority_is_worded_and_warned_as_such()
+    {
+        var req = new WriteRequest(Dev(), "SIM-VAV-1003", Ao1, "Damper Position", null, "release", 16,
+            AfterReleaseText: "Its Relinquish Default.", NotMine: true);
+        Assert.True(req.IsReleaseOfOthers);
+        Assert.Equal("Release priority 16 on Damper Position?", req.Headline);
+        Assert.Equal("Release priority 16", req.ConfirmLabel);
+        Assert.Contains(req.Facts, f => f is { Label: "Priority", Value: "16 - Default (lowest) (not set by you)" });
+        Assert.Contains(req.Facts, f => f is { Label: "Afterwards", Value: "Its Relinquish Default." });
+        Assert.Contains("did not write priority 16", req.Warning);
+        Assert.Contains("did not write priority 16", req.ConfirmationText());
+    }
+
+    [Fact]
+    public void Own_release_says_what_the_point_goes_back_to()
+    {
+        var req = new WriteRequest(Dev(), "D", Ao1, "P", null, "release", 8, AfterReleaseText: "50, from priority 16 (Default (lowest)).");
+        Assert.False(req.IsReleaseOfOthers);
+        Assert.Equal("Release", req.ConfirmLabel);
+        Assert.Contains(req.Facts, f => f.Label == "Afterwards");
+        Assert.Contains("Afterwards: 50", req.ConfirmationText());
+        Assert.Null(req.Warning);
+    }
 }

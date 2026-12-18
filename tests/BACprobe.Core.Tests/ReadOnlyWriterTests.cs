@@ -102,4 +102,32 @@ public class ReadOnlyWriterTests
         Assert.Contains("acknowledge", entry.Action);
         Assert.Contains("read-only", entry.Result);
     }
+
+    [Fact]
+    public async Task Releasing_a_priority_this_session_did_not_write_is_refused()
+    {
+        var (writer, log, tracker, cleanup) = Make();
+        using var _ = cleanup;
+        var release = new WriteRequest(Device(), "AHU-1", Ao1, "Damper", null, "release", 16, NotMine: true);
+
+        var outcome = await writer.ExecuteAsync(release);
+
+        Assert.False(outcome.Success);
+        Assert.Contains("did not leave that in place", outcome.Message);
+        Assert.Contains("Next step", outcome.Message);
+        Assert.Contains("not this session's", Assert.Single(log.Entries).Result);
+        Assert.Empty(tracker.Active);
+    }
+
+    [Fact]
+    public async Task Releasing_an_untracked_priority_is_refused_even_if_the_caller_says_it_is_mine()
+    {
+        var (writer, _, tracker, cleanup) = Make();
+        using var _ = cleanup;
+        tracker.Record(new TrackedOverride(Device(), "AHU-1", Ao1, "Damper", 8, "25"));
+        var outcome = await writer.ExecuteAsync(new WriteRequest(Device(), "AHU-1", Ao1, "Damper", null, "release", 16));
+        Assert.False(outcome.Success);
+        Assert.Contains("Read-only", outcome.Message);
+        Assert.Single(tracker.Active); // the priority-8 override is still tracked
+    }
 }

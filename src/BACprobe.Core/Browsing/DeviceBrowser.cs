@@ -41,6 +41,26 @@ public sealed class ObjectSummary
     public string PriorityArrayText =>
         PrioritySlots.Count == 0 ? "no overrides (all 16 slots empty)" : string.Join("; ", PrioritySlots.Select(SlotText));
 
+    /// <summary>
+    /// What the point should do once priority <paramref name="releasing"/> is emptied, in words, from the priority array as last read:
+    /// a higher slot keeps control, the next slot down takes over, or the point falls back to its Relinquish Default.
+    /// </summary>
+    /// <param name="relinquishDefault">The Relinquish Default as shown in the properties panel (already with its state name); null if not known.</param>
+    public string ReleaseOutcome(int releasing, string? relinquishDefault)
+    {
+        if (PrioritySlots.All(s => s.Priority != releasing))
+            return $"No change expected: priority {releasing} was empty when last read.";
+        var winner = PrioritySlots.MinBy(s => s.Priority)!;
+        if (winner.Priority < releasing)
+            return $"No change for now: priority {winner.Priority} ({BacnetNames.PriorityName(winner.Priority)}) is in control, at " +
+                   $"{StateText.Label(Id.type, winner.ValueText, StateNames)}.";
+        if (PrioritySlots.Where(s => s.Priority != releasing).MinBy(s => s.Priority) is { } next)
+            return $"{StateText.Label(Id.type, next.ValueText, StateNames)}, from priority {next.Priority} ({BacnetNames.PriorityName(next.Priority)}).";
+        return relinquishDefault is { Length: > 0 } rd
+            ? $"{rd}, its Relinquish Default (the value it uses when no priority holds it)."
+            : "Its Relinquish Default (the value it uses when no priority holds it).";
+    }
+
     /// <summary>All occupied slots, for a tooltip.</summary>
     public string OverrideTooltip =>
         PrioritySlots.Count == 0 ? "" : "Priority array: " + string.Join("; ", PrioritySlots.Select(SlotText));

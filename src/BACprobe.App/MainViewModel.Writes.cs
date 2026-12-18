@@ -31,8 +31,9 @@ public sealed partial class MainViewModel
     [ObservableProperty] private string _overrideSummary = "No overrides or problems.";
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(WriteSelectedCommand), nameof(ReleaseSelectedCommand))]
-    [NotifyPropertyChangedFor(nameof(ShowOverridePanel), nameof(ShowReadOnlyHint), nameof(ShowReadOnlyRelease), nameof(ReadOnlyReleaseText))]
+    [NotifyCanExecuteChangedFor(nameof(WriteSelectedCommand), nameof(ReleaseSelectedCommand), nameof(ReleaseOtherCommand))]
+    [NotifyPropertyChangedFor(nameof(ShowOverridePanel), nameof(ShowReadOnlyHint), nameof(ShowReadOnlyRelease), nameof(ReadOnlyReleaseText),
+        nameof(ShowReleaseOther))]
     private bool _canWriteSelected;
 
     /// <summary>
@@ -41,8 +42,8 @@ public sealed partial class MainViewModel
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowOverridePanel), nameof(ShowReadOnlyHint), nameof(ShowReadOnlyRelease), nameof(WindowTitle),
-        nameof(ShowPropertyEditor), nameof(ShowDeviceActions))]
-    [NotifyCanExecuteChangedFor(nameof(WriteSelectedCommand), nameof(ReleaseSelectedCommand))]
+        nameof(ShowPropertyEditor), nameof(ShowDeviceActions), nameof(ShowReleaseOther))]
+    [NotifyCanExecuteChangedFor(nameof(WriteSelectedCommand), nameof(ReleaseSelectedCommand), nameof(ReleaseOtherCommand))]
     private bool _readOnlyMode = AppSettings.Current.ReadOnly;
 
     public bool ShowOverridePanel => CanWriteSelected && !ReadOnlyMode;
@@ -63,7 +64,41 @@ public sealed partial class MainViewModel
         ? $"You overrode this point at priority {first.Priority} earlier in this session. Read-only is on, but you can still give control back."
         : "";
 
-    private bool CanRelease => ShowOverridePanel || ShowReadOnlyRelease;
+    /// <summary>Release my override: only for a point this session overrode, and always at the priority it wrote, never the picker's.</summary>
+    private bool CanRelease => CanWriteSelected && MyOverridesOnSelected.Count > 0;
+
+    public string ReleaseMineText => MyOverridesOnSelected is [var mine, ..] ? $"Release my override (P{mine.Priority})" : "Release my override";
+
+    // Release another priority: the occupied slots of the selected point that this session did not write (someone else's commands).
+    public ObservableCollection<PrioritySlotChoice> OtherSlots { get; } = [];
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ReleaseOtherCommand))]
+    private PrioritySlotChoice? _selectedOtherSlot;
+
+    public bool ShowReleaseOther => ShowOverridePanel && OtherSlots.Count > 0;
+
+    private bool CanReleaseOther => ShowOverridePanel && SelectedOtherSlot is not null;
+
+    /// <summary>Rebuild the release choices for the selected point: after selecting it, after a write, and when its priority array changes.</summary>
+    private void RefreshReleaseChoices()
+    {
+        var mine = MyOverridesOnSelected.Select(o => o.Priority).ToHashSet();
+        var keep = SelectedOtherSlot?.Priority;
+        OtherSlots.Clear();
+        if (SelectedObject?.Summary is { } s)
+            foreach (var slot in s.PrioritySlots.Where(p => !mine.Contains(p.Priority)))
+                OtherSlots.Add(new PrioritySlotChoice(slot.Priority, s.SlotText(slot)));
+        SelectedOtherSlot = OtherSlots.FirstOrDefault(c => c.Priority == keep) ?? OtherSlots.FirstOrDefault();
+        OnPropertyChanged(nameof(ShowReleaseOther));
+        OnPropertyChanged(nameof(ReleaseMineText));
+        ReleaseSelectedCommand.NotifyCanExecuteChanged();
+        ReleaseOtherCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>The selected point's Relinquish Default as shown in the properties panel, for "what it goes back to".</summary>
+    private string? RelinquishDefaultText =>
+        Properties.FirstOrDefault(p => p.PropertyId == (uint)BacnetPropertyIds.PROP_RELINQUISH_DEFAULT && !p.IsError)?.Display;
 
     public string WindowTitle => ReadOnlyMode ? "BACprobe - READ-ONLY" : "BACprobe";
 
@@ -135,26 +170,32 @@ public sealed partial class MainViewModel
     [RelayCommand(CanExecute = nameof(CanRelease))]
     private Task ReleaseSelectedAsync() => DoWriteAsync(release: true);
 
+    [RelayCommand(CanExecute = nameof(CanReleaseOther))]
+    private Task ReleaseOtherAsync() => DoWriteAsync(release: true, otherPriority: SelectedOtherSlot?.Priority);
 
-    private async Task DoWriteAsync(bool release)
+    /// <param name="otherPriority">Release this priority although this session did not write it (Release another priority).</param>
+    private async Task DoWriteAsync(bool release, int? otherPriority = null)
     {
         var row = SelectedObject;
         var deviceRow = SelectedDevice;
         if (_writer is null || _svc is null || row is null || deviceRow is null) return;
-        if (ReadOnlyMode && !release)
+        if (ReadOnlyMode && (!release || otherPriority is not null))
         {
-            Status = "Read-only mode is on, so nothing was written. Untick Read-only at the top to make changes.";
+            Status = "Read-only mode is on, so nothing was written. Switch Read-only off in the toolbar to make changes.";
             return;
         }
-        // In read-only mode the priority picker is hidden: release at the priority this session wrote.
+        // A write uses the picker. Release my override uses the priority this session wrote, never the picker's: the picker may have
+        // been moved since, and releasing the wrong slot clears someone else's command and leaves ours in place.
         int priority;
-        if (!ReadOnlyMode) priority = SelectedPriority.Number;
+        if (!release) priority = SelectedPriority.Number;
+        else if (otherPriority is { } other) priority = other;
         else if (MyOverridesOnSelected is [var mine, ..]) priority = mine.Priority;
         else
         {
-            Status = "Read-only mode is on, and this session has no override on this point to release. Untick Read-only at the top to release at another priority.";
+            Status = "This session has no override on this point to release. To clear someone else's command, use Release another priority.";
             return;
         }
+        var notMine = release && !MyOverridesOnSelected.Any(o => o.Priority == priority);
 
         var obj = row.Summary;
         BacnetValue? value = null;
@@ -176,7 +217,9 @@ public sealed partial class MainViewModel
         var deviceName = deviceRow.DisplayName;
         var request = new WriteRequest(deviceRow.Device, deviceName, obj.Id, obj.Name ?? obj.Label, value,
             value is { } v ? StateText.Describe(obj.Id.type, v, obj.StateNames) : "release", // "Standby (3)", "On (Active)"
-            priority, obj.ValueText);
+            priority, obj.ValueText,
+            AfterReleaseText: release ? obj.ReleaseOutcome(priority, RelinquishDefaultText) : null,
+            NotMine: notMine);
 
         if (!ConfirmWrite(request))
         {
@@ -318,7 +361,7 @@ public sealed partial class MainViewModel
         OverrideSummary = parts.Count == 0 ? "No overrides or problems." : string.Join("  |  ", parts);
         OnPropertyChanged(nameof(ShowReadOnlyRelease));
         OnPropertyChanged(nameof(ReadOnlyReleaseText));
-        ReleaseSelectedCommand.NotifyCanExecuteChanged();
+        RefreshReleaseChoices();
 
         // A point that just went into fault (or got overridden) must join the filtered list, and one that recovered must leave it.
         if (SelectedPointFilter?.Test is { } test)

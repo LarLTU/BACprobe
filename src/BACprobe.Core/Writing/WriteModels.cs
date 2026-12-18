@@ -102,6 +102,11 @@ public static class WriteValueParser
 public sealed record ConfirmFact(string Label, string Value);
 
 /// <summary>One thing the user is about to do to one point. A null <see cref="Value"/> means release (relinquish).</summary>
+/// <param name="AfterReleaseText">For a release: what the point should go back to (see <see cref="ObjectSummary.ReleaseOutcome"/>).</param>
+/// <param name="NotMine">
+/// For a release: this session did not write that priority, so it is someone else's command (another operator, a front-end, or the
+/// controller's own program). Worded and warned as such, and refused in read-only mode.
+/// </param>
 public sealed record WriteRequest(
     DiscoveredDevice Device,
     string DeviceName,
@@ -110,14 +115,21 @@ public sealed record WriteRequest(
     BacnetValue? Value,
     string ValueText,
     int Priority,
-    string? CurrentValueText = null)
+    string? CurrentValueText = null,
+    string? AfterReleaseText = null,
+    bool NotMine = false)
 {
     public bool IsRelease => Value is null;
+
+    /// <summary>A release of a priority this session did not write.</summary>
+    public bool IsReleaseOfOthers => IsRelease && NotMine;
     public string ObjectLabel => $"{ObjectName} ({BacnetNames.ObjectLabel(Point)})";
     public string PriorityLabel => $"priority {Priority} ({BacnetNames.PriorityName(Priority)})";
 
     /// <summary>The question, in one line: "Write 25 to Damper Position?"</summary>
-    public string Headline => IsRelease ? $"Release your override of {ObjectName}?" : $"Write {ValueText} to {ObjectName}?";
+    public string Headline => IsReleaseOfOthers ? $"Release priority {Priority} on {ObjectName}?"
+        : IsRelease ? $"Release your override of {ObjectName}?"
+        : $"Write {ValueText} to {ObjectName}?";
 
     /// <summary>The details a tech should check before saying yes. The priority is always listed, in plain English.</summary>
     public IReadOnlyList<ConfirmFact> Facts
@@ -131,21 +143,27 @@ public sealed record WriteRequest(
             };
             if (CurrentValueText is { Length: > 0 }) facts.Add(new("Now", CurrentValueText));
             if (!IsRelease) facts.Add(new("New value", ValueText));
-            facts.Add(new("Priority", $"{Priority} - {BacnetNames.PriorityName(Priority)}"));
+            facts.Add(new("Priority", $"{Priority} - {BacnetNames.PriorityName(Priority)}" + (IsReleaseOfOthers ? " (not set by you)" : "")));
+            if (IsRelease && AfterReleaseText is { Length: > 0 } after) facts.Add(new("Afterwards", after));
             return facts;
         }
     }
 
-    /// <summary>What the confirm button says, so it is never just "Yes": "Write at priority 8" or "Release".</summary>
-    public string ConfirmLabel => IsRelease ? "Release" : $"Write at priority {Priority}";
+    /// <summary>What the confirm button says, so it is never just "Yes": "Write at priority 8", "Release" or "Release priority 16".</summary>
+    public string ConfirmLabel => IsReleaseOfOthers ? $"Release priority {Priority}" : IsRelease ? "Release" : $"Write at priority {Priority}";
 
     public string Consequence => IsRelease
         ? "The point goes back to whatever the next-highest priority (or the controller's own program) says."
         : "This overrides the controller's automatic control of this point until you release it.";
 
-    /// <summary>Extra warning for life-safety and critical-equipment priorities; null otherwise.</summary>
-    public string? Warning => !IsRelease && Priority <= 5
-        ? "This priority is reserved for life-safety or critical equipment. Only continue if you are sure."
+    /// <summary>The warning for releasing someone else's command.</summary>
+    public string OthersWarning =>
+        $"This session did not write priority {Priority}. Whoever set it (another operator, a front-end, or the controller's own program) " +
+        "loses that command, and may not put it back.";
+
+    /// <summary>Extra warning for life-safety and critical-equipment priorities, or for releasing someone else's command; null otherwise.</summary>
+    public string? Warning => IsReleaseOfOthers ? OthersWarning
+        : !IsRelease && Priority <= 5 ? "This priority is reserved for life-safety or critical equipment. Only continue if you are sure."
         : null;
 
     /// <summary>Plain-English text for the confirmation dialog. Always names the priority.</summary>
@@ -153,8 +171,13 @@ public sealed record WriteRequest(
     {
         var target = $"{ObjectLabel} on device {Device.InstanceId} \"{DeviceName}\"";
         if (IsRelease)
-            return $"Release your override of {target} at {PriorityLabel}?\n\n" +
-                   "The point goes back to whatever the next-highest priority (or the controller's own program) says.";
+        {
+            var after = AfterReleaseText is { Length: > 0 } a ? $"\n\nAfterwards: {a}" : "";
+            return IsReleaseOfOthers
+                ? $"Release {PriorityLabel} on {target}?\n\n" + OthersWarning + after
+                : $"Release your override of {target} at {PriorityLabel}?\n\n" +
+                  "The point goes back to whatever the next-highest priority (or the controller's own program) says." + after;
+        }
 
         var current = CurrentValueText is { Length: > 0 } ? $"It is currently {CurrentValueText}.\n\n" : "";
         var warn = Priority <= 5
@@ -295,6 +318,12 @@ public sealed class OverrideTracker
     public void Record(TrackedOverride o)
     {
         lock (_lock) _active[(o.Device.InstanceId, o.Point, o.Priority)] = o;
+    }
+
+    /// <summary>Whether this session left that override (or out of service, mute, recipient entry) in place.</summary>
+    public bool Contains(uint device, BacnetObjectId obj, int priority)
+    {
+        lock (_lock) return _active.ContainsKey((device, obj, priority));
     }
 
     public void Remove(uint device, BacnetObjectId obj, int priority)

@@ -21,20 +21,30 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
 
     /// <summary>
     /// Read-only mode, enforced here and not only by hiding buttons: no new write and no Out_Of_Service on goes out, whoever asks.
-    /// Releasing an override and putting a point back in service still work, because giving control back is cleanup, not a change.
+    /// Giving back what THIS session left in place (its override, out of service, mute) still works, because that is cleanup;
+    /// releasing anyone else's command is a change, and is refused.
     /// </summary>
     public bool ReadOnly { get; set; }
 
     private static readonly WriteOutcome ReadOnlyOutcome = new(false,
-        "Read-only mode is on, so nothing was written.\n  Likely cause: the Read-only box at the top of the app is ticked (it starts ticked).\n  Next step:    untick Read-only if you mean to make a change.");
+        "Read-only mode is on, so nothing was written.\n  Likely cause: the Read-only switch in the toolbar is on (it starts on).\n  Next step:    switch Read-only off if you mean to make a change.");
+
+    private static readonly WriteOutcome ReadOnlyNotMineOutcome = new(false,
+        "Read-only mode is on, so nothing was released.\n  Likely cause: this session did not leave that in place, so giving it back is a change, not cleanup.\n" +
+        "  Next step:    switch Read-only off if you mean to release someone else's command.");
 
     public async Task<WriteOutcome> ExecuteAsync(WriteRequest request, CancellationToken ct = default)
     {
-        var action = request.IsRelease ? "release" : $"write {request.ValueText}";
+        var action = request.IsRelease ? (request.NotMine ? "release (not set by this session)" : "release") : $"write {request.ValueText}";
         if (ReadOnly && !request.IsRelease)
         {
             Record(request, action, false, "blocked: read-only mode");
             return ReadOnlyOutcome;
+        }
+        if (ReadOnly && !tracker.Contains(request.Device.InstanceId, request.Point, request.Priority))
+        {
+            Record(request, action, false, "blocked: read-only mode (not this session's override)");
+            return ReadOnlyNotMineOutcome;
         }
         try
         {

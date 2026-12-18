@@ -199,6 +199,7 @@ public sealed partial class MainViewModel
             SelectedStateChoice = StateChoices[isOn ? 1 : 0];
         }
         // A multi-state point starts with nothing picked: there is no obvious "other" state, and guessing could write the wrong one.
+        RefreshReleaseChoices();
         _ = LoadPropertiesAsync(value);
     }
 
