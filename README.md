@@ -30,12 +30,21 @@ It has not yet been run against real controllers. Expect rough edges, and please
 Fully local: no cloud calls, no telemetry.
 
 ## Not yet
-- MS/TP (needs an FTDI USB-RS485 adapter; planned for a later phase)
+- Testing on a real MS/TP trunk: the listen-only monitor and joining a trunk as a master are built, but have only run against
+  synthetic data and an in-memory loopback, never a real adapter or trunk. Try them on a bench trunk first, not a customer's.
 - Trend Log Multiple and event logs. (Schedules and calendars are intentionally left out: this is a troubleshooting tool.)
-- Writes to properties other than Present Value
 - EDE state-text, limit and COV columns (left empty); the EDE layout has not been checked against a real EDE consumer
 
-## Quick start
+## Download
+Get the latest `BACprobe-<version>-win-x64.zip` from [Releases](https://github.com/LarLTU/BACprobe/releases), unzip it anywhere
+(a USB stick works), and run `BACprobe.App.exe`. Nothing to install: .NET is included. The command line is `cli\bacprobe.exe`.
+
+- Windows SmartScreen may say "Windows protected your PC", because the download is not code-signed. Choose **More info**, then **Run anyway**.
+- The first scan makes Windows Firewall ask about BACprobe. Allow it on **Private** networks, or the devices' answers are dropped
+  (the pre-flight check warns about this).
+- To check the download: `Get-FileHash BACprobe-<version>-win-x64.zip -Algorithm SHA256` should match the `.sha256` file next to it.
+
+## Quick start (from source)
 Requires Windows and the .NET 10 SDK.
 
 ```
@@ -73,6 +82,11 @@ Run `bacprobe --help` for every option. Write history is also appended to `%LOCA
 
 ## Building
 Requires Windows, the .NET 10 SDK, and Visual Studio 2026 (".NET desktop development" workload) or VS Code.
+
+`pwsh build/publish.ps1 -Version 0.1.0` builds the same zip a release attaches (self-contained single-file exes, in `artifacts/`).
+Every push to `main` and every pull request is built and tested by GitHub Actions, which also keeps that zip for 14 days as a
+download on the run's page. To publish a release, push a tag: `git tag v0.2.0 && git push origin v0.2.0` (a tag with a suffix,
+such as `v0.2.0-beta.1`, becomes a pre-release).
 
 ## Contributing
 Real-device reports are the most useful thing right now: which controller, what happened, and (if you can) a Wireshark capture.
