@@ -37,27 +37,15 @@ internal static partial class Program
     /// </summary>
     private static int? ConfirmDeviceNumber(Dictionary<string, string?> opts, string expected, string cancelled)
     {
-        if (opts.TryGetValue("confirm-device", out var given))
+        var decision = DeviceNumberConfirmation.Decide(expected, opts.TryGetValue("confirm-device", out var given), given,
+            opts.ContainsKey("yes"), Console.IsInputRedirected);
+        switch (decision.Check)
         {
-            if (string.Equals(given?.Trim(), expected, StringComparison.Ordinal)) return null;
-            if (string.IsNullOrWhiteSpace(given))
-                return Fail($"--confirm-device needs the device number after it, here {expected}. Nothing was sent.\n" +
-                            "  Likely cause: the number was left out, or another option came straight after it.\n" +
-                            $"  Next step:    add it: --confirm-device {expected}.");
-            return Fail($"--confirm-device {given} does not match device {expected}, the device this command reached. Nothing was sent.\n" +
-                        "  Likely cause: --device and --confirm-device name different devices (a typo, or a script pointed at the wrong one).\n" +
-                        $"  Next step:    check which device you mean; to go ahead with device {expected}, use --confirm-device {expected}.");
+            case DeviceNumberCheck.GoAhead: return null;
+            case DeviceNumberCheck.Refused: return Fail(decision.Message);
         }
-        if (opts.ContainsKey("yes"))
-            return Fail("A restart or mute needs the device number typed to confirm, and --yes does not skip that. Nothing was sent.\n" +
-                        "  Likely cause: a script used --yes alone, as for other commands.\n" +
-                        $"  Next step:    add --confirm-device {expected} (it must match --device), or run it in a terminal and type the number.");
-        if (Console.IsInputRedirected)
-            return Fail($"This needs the device number typed to confirm, and there is no keyboard to type it on. Nothing was sent.\n" +
-                        "  Likely cause: the command was run from a script, or its input was redirected.\n" +
-                        $"  Next step:    run it in a terminal, or add --confirm-device {expected}.");
         Console.Write($"Type the device number ({expected}) to go ahead, anything else cancels: ");
-        if (string.Equals(Console.ReadLine()?.Trim(), expected, StringComparison.Ordinal)) return null;
+        if (DeviceNumberConfirmation.Typed(Console.ReadLine(), expected)) return null;
         Console.WriteLine(cancelled);
         return 0;
     }

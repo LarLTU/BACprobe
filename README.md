@@ -93,7 +93,7 @@ dotnet run --project src/BACprobe.Cli -- discover
 | `simulate [--devices n] [--first 5001] [--faults] [--bbmd] ...` | Run fake devices (and a fake BBMD) to try everything without hardware |
 
 `objects`, `read`, `write`, `release`, `watch`, `trend`, `compare`, `routers` and `export` also take `--mstp COM3 [--baud ..] [--mac ..]` to work
-through an MS/TP trunk instead of BACnet/IP. Commands that change a device ask you to confirm; `--yes` answers that for scripts.
+through an MS/TP trunk instead of BACnet/IP. Commands that change a device ask you to confirm; `--yes` answers that for scripts, except `restart` and `mute`, which need `--confirm-device <n>`.
 
 Run `bacprobe --help` for every option. Write history is also appended to `%LOCALAPPDATA%\BACprobe\write-log.txt`.
 
