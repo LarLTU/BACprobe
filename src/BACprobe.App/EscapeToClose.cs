@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
+using BACprobe.Core.Shortcuts;
 
 namespace BACprobe.App;
 
@@ -26,7 +27,7 @@ internal interface IToolWindow
 }
 
 /// <summary>
-/// Esc for every window, in one place (registered once at startup):
+/// Esc (and Ctrl+W in a tool window) for every window, in one place (registered once at startup); the keys come from <see cref="ShortcutTable"/>:
 /// - an open drop-down or popup in the window takes Esc first and is closed (the window stays), so Esc in the main window's toolbar
 ///   drop-downs (Scan options, Job, the network check, More) closes just the drop-down; the main window itself never closes on Esc;
 /// - in a tool window, a filter box with text is cleared first (from anywhere in the window; in the box itself the box does it), and
@@ -43,7 +44,16 @@ internal static class EscapeToClose
 
     private static void OnKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Handled || e.Key != Key.Escape || Keyboard.Modifiers != ModifierKeys.None || sender is not Window window) return;
+        if (e.Handled || sender is not Window window) return;
+        if (ShortcutKeys.Matches(e, ShortcutAction.CloseToolWindow))
+        {
+            // Ctrl+W: the same close as Esc, minus the drop-down step (an open drop-down simply closes with its window).
+            if (window is not IToolWindow closing || Mouse.Captured is not null || IsDropDownOpen(Keyboard.FocusedElement)) return;
+            e.Handled = true;
+            if (closing.OnEscape() == EscapeChoice.Close) window.Close();
+            return;
+        }
+        if (!ShortcutKeys.Matches(e, ShortcutAction.CloseDropDownOrWindow)) return;
 
         if (OpenPopups(window) is { Count: > 0 } popups)
         {

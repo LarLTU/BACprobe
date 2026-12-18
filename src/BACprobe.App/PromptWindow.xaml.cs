@@ -49,6 +49,14 @@ public partial class PromptWindow : Window
                 e.Handled = true;
                 Close();
             };
+        // A key held down where the prompt was opened from (Ctrl+Enter in the override box, Enter on Write...) repeats into the
+        // prompt: it must never press a button there. Nor does Enter with a modifier held (a second Ctrl+Enter in a hurry).
+        // A deliberate press of Enter or Space on the focused button still works; write confirmations open with Cancel focused.
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key is not (System.Windows.Input.Key.Enter or System.Windows.Input.Key.Space)) return;
+            if (e.IsRepeat || System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.None) e.Handled = true;
+        };
         _expected = content.TypeToConfirm;
         if (_expected is not null && ButtonPanel.Children.Count > 0) ButtonPanel.Children[0].IsEnabled = false; // until the number is typed
         Loaded += (_, _) =>

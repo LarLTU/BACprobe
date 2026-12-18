@@ -97,10 +97,7 @@
       </Button>
     </DataTemplate>
   </Window.Resources>
-  <Window.InputBindings>
-    <KeyBinding Key="F" Modifiers="Control" Command="{Binding OpenFindCommand}" />
-    <KeyBinding Key="F5" Command="{Binding ScanCommand}" />
-  </Window.InputBindings>
+  <!-- Keyboard shortcuts are added in code from the Core ShortcutTable (MainWindow.Shortcuts.cs); the gesture texts and tooltips below come from it too -->
   <Window.DataContext>
     <app:MainViewModel />
   </Window.DataContext>
@@ -109,12 +106,12 @@
     <!-- Menu: the things a tech needs now and then. Everyday actions are on the toolbar below. -->
     <Menu DockPanel.Dock="Top" Padding="8,2,0,0">
       <MenuItem Header="_File">
-        <MenuItem Header="_Open job..." Command="{Binding OpenJobCommand}" />
+        <MenuItem Header="_Open job..." Command="{Binding OpenJobCommand}" InputGestureText="{app:Gesture OpenJob}" />
         <MenuItem x:Name="RecentMenu" Header="Open _recent" />
-        <MenuItem Header="_Save job..." Command="{Binding SaveJobCommand}" />
+        <MenuItem Header="_Save job..." Command="{Binding SaveJobCommand}" InputGestureText="{app:Gesture SaveJob}" />
         <MenuItem Header="Job name and _notes..." Click="OnJobDetails" />
         <Separator />
-        <MenuItem Header="_Export this device..." Command="{Binding ExportSelectedCommand}" />
+        <MenuItem Header="_Export this device..." Command="{Binding ExportSelectedCommand}" InputGestureText="{app:Gesture ExportDevice}" />
         <MenuItem Header="Export _all devices..." Command="{Binding ExportAllCommand}" />
         <Separator />
         <MenuItem Header="_Handover report..." Command="{Binding MakeReportCommand}"
@@ -123,6 +120,11 @@
         <MenuItem Header="E_xit" Click="OnExit" />
       </MenuItem>
       <MenuItem Header="_Tools">
+        <MenuItem Header="_Scan" Command="{Binding ScanCommand}" InputGestureText="{app:Gesture Scan}" />
+        <MenuItem Header="F_ind a point..." Command="{Binding OpenFindCommand}" InputGestureText="{app:Gesture Find}" />
+        <MenuItem Header="_Alarms..." Command="{Binding OpenAlarmsCommand}" InputGestureText="{app:Gesture Alarms}" />
+        <MenuItem Header="_Watch list..." Command="{Binding OpenWatchCommand}" InputGestureText="{app:Gesture WatchList}" />
+        <Separator />
         <MenuItem Header="_Compare devices..." Command="{Binding OpenCompareCommand}" />
         <MenuItem Header="Check _BBMD..." Click="OnCheckBbmd" />
         <MenuItem Header="Connect to _MS/TP trunk..." Command="{Binding ConnectMstpCommand}" />
@@ -140,9 +142,15 @@
           <MenuItem x:Name="ThemeDark" Header="_Dark" IsCheckable="True" Click="OnTheme" Tag="Dark" />
         </MenuItem>
         <MenuItem Header="_Write log" IsCheckable="True" IsChecked="{Binding IsChecked, ElementName=WriteLogToggle}" />
+        <MenuItem Header="_Live values" IsCheckable="True" IsChecked="{Binding IsLive}" IsEnabled="{Binding CanUseLive}" InputGestureText="{app:Gesture LiveValues}" />
+        <Separator />
+        <MenuItem Header="Go to _devices" Click="OnGoToPane" Tag="0" InputGestureText="{app:Gesture DevicesPane}" />
+        <MenuItem Header="Go to _points" Click="OnGoToPane" Tag="1" InputGestureText="{app:Gesture PointsPane}" />
+        <MenuItem Header="Go to the _selected point" Click="OnGoToPane" Tag="2" InputGestureText="{app:Gesture DetailPane}" />
       </MenuItem>
       <MenuItem Header="_Help">
-        <MenuItem Header="_Lessons..." Click="OnOpenLessons" />
+        <MenuItem Header="_Lessons..." Click="OnOpenLessons" InputGestureText="{app:Gesture Lessons}" />
+        <MenuItem Header="_Keyboard shortcuts..." Click="OnOpenShortcuts" />
         <MenuItem Header="Open the _write log folder" Click="OnOpenLogFolder" />
         <Separator />
         <MenuItem Header="_About BACprobe..." Click="OnAbout" />
@@ -191,7 +199,7 @@
 
         <Button Content="Scan" Padding="22,5" Margin="12,0,0,0" Command="{Binding ScanCommand}"
                 Style="{DynamicResource AccentButtonStyle}" AutomationProperties.Name="Scan"
-                ToolTip="Find the BACnet devices on this network, or on the MS/TP trunk you joined (F5)." />
+                ToolTip="{app:Tip Scan, Text='Find the BACnet devices on this network, or on the MS/TP trunk you joined.'}" />
         <Grid Margin="6,0,0,0">
           <Button x:Name="ScanOptionsButton" Click="OnOpenPopup" Tag="ScanOptionsPopup" Content="Scan options ▾" Padding="10,5" AutomationProperties.Name="Scan options"
                         IsHitTestVisible="{Binding IsOpen, ElementName=ScanOptionsPopup, Converter={StaticResource Not}}"
@@ -245,13 +253,13 @@
         <Border Width="1" Margin="12,4" Background="{DynamicResource PanelBorderBrush}" app:OverflowPanel.HidePriority="1" />
         <Button x:Name="FindToolbarButton" Content="Find..." Padding="12,5" Command="{Binding OpenFindCommand}" AutomationProperties.Name="Find point"
                 app:OverflowPanel.HidePriority="1"
-                ToolTip="Search every point on every device by name, description, type or value (Ctrl+F)." />
+                ToolTip="{app:Tip Find, Text='Search every point on every device by name, description, type or value.'}" />
         <Button x:Name="AlarmsToolbarButton" Content="Alarms..." Padding="12,5" Margin="6,0,0,0" Command="{Binding OpenAlarmsCommand}" AutomationProperties.Name="Alarms"
                 app:OverflowPanel.HidePriority="2"
-                ToolTip="Every device's active and unacknowledged alarms, worst first, each with a likely cause and next step." />
+                ToolTip="{app:Tip Alarms, Text='Every device\'s active and unacknowledged alarms, worst first, each with a likely cause and next step.'}" />
         <Button x:Name="WatchToolbarButton" Content="{Binding WatchButtonText}" Padding="12,5" Margin="6,0,0,0" Command="{Binding OpenWatchCommand}"
                 AutomationProperties.Name="Watch list" app:OverflowPanel.HidePriority="3"
-                ToolTip="The points you are keeping an eye on across devices, kept up to date live. Saved with the job." />
+                ToolTip="{app:Tip WatchList, Text='The points you are keeping an eye on across devices, kept up to date live. Saved with the job.'}" />
         <!-- Shown only when the window is too narrow for the buttons above (a small laptop at 125%): the ones that did not fit, in a drop-down -->
         <Grid app:OverflowPanel.IsMoreButton="True" Margin="6,0,0,0">
           <Button x:Name="MoreButton" Click="OnOpenPopup" Tag="MorePopup" Content="More ▾" Padding="12,5" AutomationProperties.Name="More tools"
@@ -260,10 +268,10 @@
           <Popup x:Name="MorePopup" PlacementTarget="{Binding ElementName=MoreButton}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
             <Border Style="{StaticResource FlyoutBorder}" Margin="0,4,0,0" Padding="6">
               <StackPanel MinWidth="200" ButtonBase.Click="OnClosePopup" Tag="MorePopup">
-                <Button Content="Find... (Ctrl+F)" Command="{Binding OpenFindCommand}" AutomationProperties.Name="Find point (more)"
+                <Button Content="{app:Tip Find, Text=Find...}" Command="{Binding OpenFindCommand}" AutomationProperties.Name="Find point (more)"
                         Visibility="{Binding Visibility, ElementName=FindToolbarButton, Converter={StaticResource InMore}}"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,5" Margin="0,2" />
-                <Button Content="Alarms..." Command="{Binding OpenAlarmsCommand}" AutomationProperties.Name="Alarms (more)"
+                <Button Content="{app:Tip Alarms, Text=Alarms...}" Command="{Binding OpenAlarmsCommand}" AutomationProperties.Name="Alarms (more)"
                         Visibility="{Binding Visibility, ElementName=AlarmsToolbarButton, Converter={StaticResource InMore}}"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,5" Margin="0,2" />
                 <Button Content="{Binding WatchButtonText}" Command="{Binding OpenWatchCommand}" AutomationProperties.Name="Watch list (more)"
@@ -281,7 +289,7 @@
         <!-- Right side: the read-only switch (it stays visible, and the title bar says READ-ONLY too), and the job -->
         <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0">
           <ToggleButton IsChecked="{Binding ReadOnlyMode}" Padding="12,5" AutomationProperties.Name="Read-only mode"
-                        ToolTip="Read-only: look but do not touch. Nothing can be written or acknowledged while it is on. Remembered for next time.">
+                        ToolTip="Read-only: look but do not touch. Nothing can be written or acknowledged while it is on. Remembered for next time. Ctrl+Shift+R turns it on; only a click turns it off.">
             <!-- Not a ToggleButton style: one BasedOn the type falls back to the classic theme here -->
             <TextBlock>
               <TextBlock.Style>
@@ -315,9 +323,9 @@
                            ToolTip="Notes for yourself, e.g. which panel or floor. Saved in the job file." />
                   <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                     <Button Content="Save job..." Padding="12,4" Command="{Binding SaveJobCommand}"
-                            ToolTip="Save the devices, points, notes, watch list and write history to a .bacprobe file you can reopen later, even with no network." />
+                            ToolTip="{app:Tip SaveJob, Text='Save the devices, points, notes, watch list and write history to a .bacprobe file you can reopen later, even with no network.'}" />
                     <Button Content="Open job..." Padding="12,4" Margin="8,0,0,0" Command="{Binding OpenJobCommand}"
-                            ToolTip="Open a saved .bacprobe file and browse it offline." />
+                            ToolTip="{app:Tip OpenJob, Text='Open a saved .bacprobe file and browse it offline.'}" />
                   </StackPanel>
                   <StackPanel Margin="0,14,0,0" Visibility="{Binding HasRecentJobs, Converter={StaticResource BoolToVis}}">
                     <TextBlock Text="Recent jobs" Opacity="0.8" />
@@ -422,11 +430,12 @@
       </Grid.ColumnDefinitions>
 
       <!-- Devices -->
-      <Border Grid.Column="0" Style="{StaticResource Pane}">
+      <Border x:Name="DevicesPane" Grid.Column="0" Style="{StaticResource Pane}">
         <DockPanel>
           <Border DockPanel.Dock="Top" Style="{StaticResource PaneHeader}">
             <StackPanel VerticalAlignment="Center">
-              <TextBlock Style="{DynamicResource BodyStrongTextBlockStyle}" Text="{Binding Devices.Count, StringFormat=Devices ({0})}" />
+              <TextBlock Style="{DynamicResource BodyStrongTextBlockStyle}" Text="{Binding Devices.Count, StringFormat=Devices ({0})}"
+                         ToolTip="{app:Tip DevicesPane, Text='The devices found'}" />
               <app:FilterBox Filter="{Binding DeviceFilter}" Target="{Binding ElementName=DeviceList}" Placeholder="Filter devices" Margin="0,6,0,0"
                              ToolTipText="Narrow the list by device number, name, address, vendor or model. Every word must match. Esc clears."
                              Visibility="{Binding Devices.Count, Converter={StaticResource CountToVis}}" />
@@ -443,7 +452,7 @@
                 <ContextMenu>
                   <MenuItem Header="Check device..." Command="{Binding CheckDeviceCommand}" />
                   <Separator />
-                  <MenuItem Header="Copy address" Command="{Binding CopyDeviceAddressCommand}" />
+                  <MenuItem Header="Copy address" Command="{Binding CopyDeviceAddressCommand}" InputGestureText="{app:Gesture CopyDeviceAddress}" />
                   <MenuItem Header="Copy Wireshark filter" Command="{Binding CopyDeviceFilterCommand}" />
                 </ContextMenu>
               </ListBox.ContextMenu>
@@ -473,7 +482,7 @@
       <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="Transparent" />
 
       <!-- Points of the selected device -->
-      <Border Grid.Column="2" Style="{StaticResource Pane}">
+      <Border x:Name="PointsPane" Grid.Column="2" Style="{StaticResource Pane}">
         <DockPanel>
           <Border DockPanel.Dock="Top" Style="{StaticResource PaneHeader}">
             <!-- Two groups on one line when the pane is wide; the live controls wrap onto a second line when it is narrow, and each group wraps
@@ -497,7 +506,7 @@
                               ToolTip="Show the points in this device's own folders (its Structured Views) instead of one flat list." />
                 <ToggleButton Content="Live values" IsChecked="{Binding IsLive}" IsEnabled="{Binding CanUseLive}" Padding="10,4"
                               AutomationProperties.Name="Live values"
-                              ToolTip="Keep this list up to date, so you can watch values change and see overrides appear. Needs a live connection." />
+                              ToolTip="{app:Tip LiveValues, Text='Keep this list up to date, so you can watch values change and see overrides appear. Needs a live connection.'}" />
                 <CheckBox Content="COV" IsChecked="{Binding UseCov}" Margin="10,0,6,0" VerticalAlignment="Center" MinWidth="0"
                           AutomationProperties.Name="Use COV"
                           ToolTip="Ask the device to push changes to us (change-of-value). Points or devices that refuse are polled instead. Untick to poll everything." />
@@ -513,7 +522,7 @@
             <!-- List or folders: hidden until there are devices, so the start page shows cleanly -->
             <Grid Visibility="{Binding Devices.Count, Converter={StaticResource CountToVis}}">
             <!-- The device's own folders: a point picked here is selected as in the list -->
-            <TreeView ItemsSource="{Binding Structure}" BorderThickness="0" SelectedItemChanged="OnTreeSelected" AutomationProperties.Name="Point folders"
+            <TreeView x:Name="PointTree" ItemsSource="{Binding Structure}" BorderThickness="0" SelectedItemChanged="OnTreeSelected" AutomationProperties.Name="Point folders"
                       Visibility="{Binding ShowTree, Converter={StaticResource BoolToVis}}">
               <TreeView.ItemTemplate>
                 <HierarchicalDataTemplate DataType="{x:Type browsing:StructureNode}" ItemsSource="{Binding Children}">
@@ -539,8 +548,8 @@
               <DataGrid.ContextMenu>
                 <ContextMenu>
                   <MenuItem Header="Copy object ID" Command="{Binding CopyObjectIdCommand}" />
-                  <MenuItem Header="Copy point name" Command="{Binding CopyObjectNameCommand}" />
-                  <MenuItem Header="Copy value" Command="{Binding CopyObjectValueCommand}" />
+                  <MenuItem Header="Copy point name" Command="{Binding CopyObjectNameCommand}" InputGestureText="{app:Gesture CopyPointName}" />
+                  <MenuItem Header="Copy value" Command="{Binding CopyObjectValueCommand}" InputGestureText="{app:Gesture CopyPointValue}" />
                   <MenuItem Header="Copy Wireshark filter" Command="{Binding CopyObjectFilterCommand}" />
                 </ContextMenu>
               </DataGrid.ContextMenu>
@@ -638,7 +647,7 @@
       <GridSplitter Grid.Column="3" Width="8" HorizontalAlignment="Stretch" Background="Transparent" />
 
       <!-- The selected point (or, with no point selected, the device) -->
-      <Border Grid.Column="4" Style="{StaticResource Pane}">
+      <Border x:Name="DetailPane" Grid.Column="4" Style="{StaticResource Pane}">
         <Grid>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -660,7 +669,7 @@
           </TextBlock>
 
           <!-- A device, no point -->
-          <ScrollViewer Grid.Row="0" Grid.RowSpan="2" VerticalScrollBarVisibility="Auto"
+          <ScrollViewer x:Name="DeviceCardScroll" Grid.Row="0" Grid.RowSpan="2" VerticalScrollBarVisibility="Auto"
                         Visibility="{Binding ShowDeviceCard, Converter={StaticResource BoolToVis}}">
             <StackPanel Margin="14,12">
               <TextBlock Text="{Binding SelectedDevice.Name}" Style="{DynamicResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" />
@@ -846,7 +855,7 @@
                       Visibility="{Binding IsTrendSelected, Converter={StaticResource BoolToVis}}"
                       ToolTip="The controller records this point's history on its own: see a chart, the recorded values, and save them to Excel." />
               <Button Content="Watch" Padding="12,4" Margin="0,0,6,6" Command="{Binding WatchSelectedCommand}" AutomationProperties.Name="Watch this point"
-                      ToolTip="Add this point to the watch list (or take it off if it is already there). Saved with the job." />
+                      ToolTip="{app:Tip WatchPoint, Text='Add this point to the watch list (or take it off if it is already there). Saved with the job.'}" />
               <Button Content="{Binding OutOfServiceButtonText}" Padding="12,4" Margin="0,0,6,6" Command="{Binding ToggleOutOfServiceCommand}"
                       AutomationProperties.Name="Out of service" Visibility="{Binding ShowOutOfServicePanel, Converter={StaticResource BoolToVis}}"
                       ToolTip="Out of service tells the controller to stop updating this point from its input or program. Useful for testing; put it back before you leave." />
@@ -874,17 +883,17 @@
                   <TextBlock Text="Value" Width="64" VerticalAlignment="Center" />
                   <Grid>
                     <!-- On/off points and named multi-state points: a dropdown. Everything else: type a number. -->
-                    <ComboBox ItemsSource="{Binding StateChoices}" SelectedItem="{Binding SelectedStateChoice}"
+                    <ComboBox x:Name="StateBox" ItemsSource="{Binding StateChoices}" SelectedItem="{Binding SelectedStateChoice}"
                               DisplayMemberPath="Label" AutomationProperties.Name="State to write"
                               Visibility="{Binding IsStateSelected, Converter={StaticResource BoolToVis}}" />
-                    <TextBox Text="{Binding WriteValueText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Value to write"
+                    <TextBox x:Name="OverrideValueBox" Text="{Binding WriteValueText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Value to write"
                              Visibility="{Binding IsNotStateSelected, Converter={StaticResource BoolToVis}}"
-                             ToolTip="A number for analog points; 1, 2, 3... for multi-state points whose states have no names." />
+                             ToolTip="A number for analog points; 1, 2, 3... for multi-state points whose states have no names. F2 comes here; Ctrl+Enter opens the Write... confirmation." />
                   </Grid>
                 </DockPanel>
                 <DockPanel Margin="0,6,0,0">
                   <TextBlock Text="Priority" Width="64" VerticalAlignment="Center" />
-                  <ComboBox ItemsSource="{Binding PriorityChoices}" SelectedItem="{Binding SelectedPriority}"
+                  <ComboBox x:Name="PriorityBox" ItemsSource="{Binding PriorityChoices}" SelectedItem="{Binding SelectedPriority}"
                             DisplayMemberPath="Label" AutomationProperties.Name="Write priority" />
                 </DockPanel>
                 <TextBlock Text="{Binding SelectedPriority.Hint}" TextWrapping="Wrap" Opacity="0.75" Margin="64,4,0,0" />
@@ -892,7 +901,8 @@
                           AutomationProperties.Name="Show life-safety priorities"
                           ToolTip="Priorities 1, 2, 5 and 6 belong to life-safety systems, equipment protection and minimum on/off timers. A technician override normally uses 8 (Manual Operator)." />
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                  <Button Content="Write..." Padding="16,4" Command="{Binding WriteSelectedCommand}" Style="{DynamicResource AccentButtonStyle}" />
+                  <Button Content="Write..." Padding="16,4" Command="{Binding WriteSelectedCommand}" Style="{DynamicResource AccentButtonStyle}"
+                          ToolTip="{app:Tip OpenWriteConfirmation, Text='Asks you to confirm first, naming the priority. Nothing is sent until you do.'}" />
                   <Button Content="{Binding ReleaseMineText}" Padding="16,4" Margin="8,0,0,0" Command="{Binding ReleaseSelectedCommand}"
                           AutomationProperties.Name="Release my override"
                           ToolTip="Gives back the override this session wrote, at the priority it was written. Greyed out when this session has not overridden the point." />
@@ -929,7 +939,8 @@
                   <Button DockPanel.Dock="Right" Content="Change..." Padding="14,4" Margin="8,0,0,0" Command="{Binding EditPropertyCommand}"
                           AutomationProperties.Name="Change property"
                           ToolTip="Change this setting on the controller. Asks you to confirm first; the old value goes in the write log." />
-                  <TextBox Text="{Binding PropertyEditText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="New property value" />
+                  <TextBox x:Name="PropertyEditBox" Text="{Binding PropertyEditText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="New property value"
+                           ToolTip="{app:Tip OpenWriteConfirmation, Text='The new value. Change... asks you to confirm first.'}" />
                 </DockPanel>
                 <TextBlock Text="{Binding PropertyEditHint}" TextWrapping="Wrap" Opacity="0.75" Margin="0,4,0,0" />
               </StackPanel>

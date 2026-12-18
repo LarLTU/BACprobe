@@ -13,7 +13,23 @@ public partial class MainWindow : Window
 {
     private bool _closeApproved;
 
+    /// <summary>
+    /// The button a confirmation that sends something to a device opens on: Cancel (the second of [confirm, Cancel]), so Enter is
+    /// never the confirm. The prompts on the way out (release what this session left?) keep Release focused: giving control back
+    /// is the safe answer there, and Go back is still Esc.
+    /// </summary>
+    private const int CancelFocused = 1;
+
     private void OnOpenLessons(object sender, RoutedEventArgs e) => LessonWindow.Open();
+
+    private void OnOpenShortcuts(object sender, RoutedEventArgs e) => ShortcutsWindow.Open();
+
+    /// <summary>View > Go to devices / points / the selected point: the same as Ctrl+1, 2, 3.</summary>
+    private void OnGoToPane(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string tag } && int.TryParse(tag, out var pane) && DataContext is MainViewModel vm)
+            Dispatcher.BeginInvoke(() => FocusPane(pane, vm), System.Windows.Threading.DispatcherPriority.Input); // after the menu gives focus back
+    }
 
     private void OnAbout(object sender, RoutedEventArgs e) => new AboutWindow { Owner = this }.ShowDialog();
 
@@ -156,10 +172,10 @@ public partial class MainWindow : Window
             {
                 try
                 {
-                    // Life-safety priorities start with Cancel focused, so a stray Enter cannot confirm.
+                    // Every write confirmation starts with Cancel focused, so a stray Enter (or Ctrl+Enter held down in the
+                    // override box) cannot confirm: the tech clicks the confirm button, or Shift+Tab to it and presses Space.
                     return PromptWindow.Show(this, Prompts.ForWrite(request),
-                        [new PromptButton(request.ConfirmLabel), new PromptButton("Cancel", IsCancel: true)],
-                        focusIndex: request.Warning is null ? 0 : 1) == 0;
+                        [new PromptButton(request.ConfirmLabel), new PromptButton("Cancel", IsCancel: true)], focusIndex: CancelFocused) == 0;
                 }
                 catch (Exception ex)
                 {
@@ -173,10 +189,10 @@ public partial class MainWindow : Window
             {
                 try
                 {
-                    // Restarts and mutes start with Cancel focused, and the confirm button stays off until the device number is typed.
+                    // Cancel focused; restarts and mutes also keep the confirm button off until the device number is typed.
                     var choice = PromptWindow.Show(this, Prompts.ForDeviceAction(request),
                         [new PromptButton(request.ConfirmLabel), new PromptButton("Cancel", IsCancel: true)], out var password,
-                        focusIndex: request.Warning is null ? 0 : 1);
+                        focusIndex: CancelFocused);
                     return (choice == 0, password);
                 }
                 catch (Exception ex)
@@ -192,7 +208,7 @@ public partial class MainWindow : Window
                 {
                     var owner = OwnedWindows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this;
                     return PromptWindow.Show(owner, Prompts.ForAlarmListen(requests),
-                        [new PromptButton(requests[0].ConfirmLabel), new PromptButton("Cancel", IsCancel: true)]) == 0;
+                        [new PromptButton(requests[0].ConfirmLabel), new PromptButton("Cancel", IsCancel: true)], focusIndex: CancelFocused) == 0;
                 }
                 catch (Exception ex)
                 {
@@ -205,10 +221,9 @@ public partial class MainWindow : Window
             {
                 try
                 {
-                    // Renaming a point starts with Cancel focused: other systems may find it by name.
+                    // Cancel focused, as for every write (Ctrl+Enter in the Change box opens this).
                     return PromptWindow.Show(this, Prompts.ForPropertyWrite(request),
-                        [new PromptButton(request.ConfirmLabel), new PromptButton("Cancel", IsCancel: true)],
-                        focusIndex: request.Warning is null ? 0 : 1) == 0;
+                        [new PromptButton(request.ConfirmLabel), new PromptButton("Cancel", IsCancel: true)], focusIndex: CancelFocused) == 0;
                 }
                 catch (Exception ex)
                 {
@@ -222,7 +237,7 @@ public partial class MainWindow : Window
                 try
                 {
                     return PromptWindow.Show(this, Prompts.ForOutOfService(request),
-                        [new PromptButton(request.ConfirmLabel), new PromptButton("Cancel", IsCancel: true)]) == 0;
+                        [new PromptButton(request.ConfirmLabel), new PromptButton("Cancel", IsCancel: true)], focusIndex: CancelFocused) == 0;
                 }
                 catch (Exception ex)
                 {
@@ -235,11 +250,10 @@ public partial class MainWindow : Window
             {
                 try
                 {
-                    // Over the alarm list when that is where the tech pressed Acknowledge. A life-safety alarm starts with Cancel focused.
+                    // Over the alarm list when that is where the tech pressed Acknowledge. Cancel focused, as for every write.
                     var owner = OwnedWindows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this;
                     return PromptWindow.Show(owner, Prompts.ForAck(request),
-                        [new PromptButton(request.ConfirmLabel), new PromptButton("Cancel", IsCancel: true)],
-                        focusIndex: request.Warning is null ? 0 : 1) == 0;
+                        [new PromptButton(request.ConfirmLabel), new PromptButton("Cancel", IsCancel: true)], focusIndex: CancelFocused) == 0;
                 }
                 catch (Exception ex)
                 {
@@ -334,6 +348,7 @@ public partial class MainWindow : Window
             vm.AskRemoveRecentJob = problem => !_closed && PromptWindow.Show(this, problem.Prompt,
                 [new PromptButton("Remove from the list"), new PromptButton("Keep it in the list", IsCancel: true)], focusIndex: 1) == 0;
             BuildRecentMenu(vm);
+            BindShortcuts(vm);
             vm.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName == nameof(MainViewModel.RecentJobs)) BuildRecentMenu(vm);

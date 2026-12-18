@@ -1,0 +1,41 @@
+using System.Windows;
+using BACprobe.Core.Shortcuts;
+
+namespace BACprobe.App;
+
+/// <summary>Help > Keyboard shortcuts: the Core shortcut table, grouped. One window, reused; Esc or Ctrl+W closes it.</summary>
+public partial class ShortcutsWindow : Window, IToolWindow
+{
+    private static ShortcutsWindow? _open;
+
+    private ShortcutsWindow()
+    {
+        InitializeComponent();
+        WindowFit.Apply(this);
+        Groups.ItemsSource = ShortcutTable.Grouped()
+            .Select(g => new ShortcutGroupRow(g.Group, g.Entries.Select(s => new ShortcutRow(s)).ToList()))
+            .ToList();
+        Closed += (_, _) => _open = null;
+    }
+
+    public static void Open()
+    {
+        _open ??= new ShortcutsWindow { Owner = Application.Current.MainWindow };
+        _open.Show();
+        _open.Activate();
+    }
+
+    private void OnClose(object sender, RoutedEventArgs e) => Close();
+}
+
+public sealed record ShortcutGroupRow(string Group, IReadOnlyList<ShortcutRow> Entries);
+
+public sealed class ShortcutRow(Shortcut s)
+{
+    public string Keys => s.Keys.Text;
+    public string Name => s.Name;
+    public string Detail => s.Detail;
+    /// <summary>Where it works, when that is not simply the main window.</summary>
+    public string WhereSuffix => s.Scope == ShortcutScope.MainWindow ? "" : $"  ·  {s.Where}";
+    public string Automation => $"{Keys}: {Name}{WhereSuffix}";
+}
