@@ -11,6 +11,49 @@ public sealed record UserSettings
 {
     public bool ReadOnly { get; init; } = true;
     public ThemeChoice Theme { get; init; } = ThemeChoice.System;
+
+    /// <summary>
+    /// Job files opened or saved lately, most recent first (see <see cref="Jobs.RecentJobs"/>). Older files have none (empty); a null or
+    /// messy list from the file is cleaned on the way in. Existence is never checked here: a drive can be offline today.
+    /// </summary>
+    [JsonConverter(typeof(LenientStringList))]
+    public IReadOnlyList<string> RecentJobs
+    {
+        get => _recentJobs;
+        init => _recentJobs = Jobs.RecentJobs.Clean(value);
+    }
+
+    private readonly IReadOnlyList<string> _recentJobs = [];
+}
+
+/// <summary>
+/// Reads a list of strings, skipping anything that is not one; something that is not a list at all reads as empty. A damaged recent
+/// list then costs only the list, never the rest of settings.json (whose damage still means the defaults, read-only included).
+/// </summary>
+internal sealed class LenientStringList : JsonConverter<IReadOnlyList<string>>
+{
+    public override IReadOnlyList<string> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var list = new List<string>();
+        if (reader.TokenType != JsonTokenType.StartArray)
+        {
+            reader.Skip();
+            return list;
+        }
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+        {
+            if (reader.TokenType == JsonTokenType.String) list.Add(reader.GetString()!);
+            else reader.Skip();
+        }
+        return list;
+    }
+
+    public override void Write(Utf8JsonWriter writer, IReadOnlyList<string> value, JsonSerializerOptions options)
+    {
+        writer.WriteStartArray();
+        foreach (var s in value) writer.WriteStringValue(s);
+        writer.WriteEndArray();
+    }
 }
 
 /// <summary>

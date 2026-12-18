@@ -114,7 +114,42 @@ public sealed partial class MainViewModel
     // Saving reads every device, and opening replaces the connection: neither while a scan, an export or a write is still running.
     private bool CanSaveJob() => !IsScanning && !IsExporting;
 
-    private bool CanOpenJob() => !IsScanning && !IsExporting && !IsWriting;
+    private bool CanOpenJob() => !IsScanning && !IsExporting && !IsWriting && !_openingJob;
+
+    // One job opens at a time: Open job and a recent job are two commands, so each one's own "running" state does not cover the other.
+    private bool _openingJob;
+
+    /// <summary>The recent job files (File > Open recent, the Job drop-down), most recent first.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StartPageRecentJobs), nameof(HasRecentJobs), nameof(HasMoreRecentJobs))]
+    private IReadOnlyList<RecentJobRow> _recentJobs = ToRows(AppSettings.Current.RecentJobs);
+
+    /// <summary>The start page lists only the first few, so the pre-flight results below stay in view.</summary>
+    public IReadOnlyList<RecentJobRow> StartPageRecentJobs => RecentJobs.Take(StartPageRecentCount).ToList();
+
+    public const int StartPageRecentCount = 4;
+
+    public bool HasRecentJobs => RecentJobs.Count > 0;
+
+    public bool HasMoreRecentJobs => RecentJobs.Count > StartPageRecentCount;
+
+    private static List<RecentJobRow> ToRows(IReadOnlyList<string> paths) => paths.Select((p, i) => new RecentJobRow(p, i)).ToList();
+
+    private void UpdateRecentJobs(Func<IReadOnlyList<string>, IReadOnlyList<string>> change)
+    {
+        AppSettings.Update(s => s with { RecentJobs = change(s.RecentJobs) });
+        RecentJobs = ToRows(AppSettings.Current.RecentJobs);
+        ClearRecentJobsCommand.NotifyCanExecuteChanged();
+    }
+
+    private void RememberJob(string path) => UpdateRecentJobs(list => Core.Jobs.RecentJobs.Add(list, path));
+
+    [RelayCommand(CanExecute = nameof(HasRecentJobs))]
+    private void ClearRecentJobs()
+    {
+        UpdateRecentJobs(_ => []);
+        Status = "Cleared the recent jobs list. The job files themselves are untouched.";
+    }
 
     [RelayCommand(CanExecute = nameof(CanSaveJob))]
     private async Task SaveJobAsync()
@@ -155,6 +190,7 @@ public sealed partial class MainViewModel
             if (failed.Count > 0)
                 Status += $" Points NOT saved for: {string.Join(", ", failed.Select(f => $"{f.Row.Instance} ({f.Reason})"))}.";
             ShowResult(Status, path);
+            RememberJob(path);
         }
         catch (JobFileException ex)
         {
@@ -169,12 +205,40 @@ public sealed partial class MainViewModel
         // Pick the file first: answering "leave them in place" and then cancelling the picker would forget overrides still on devices.
         var path = PickJobOpenPath();
         if (path is null) return;
+        await OpenJobFileAsync(path, fromRecent: false);
+    }
 
+    /// <summary>A job from the recent list: the same way in as Open job (writes finish, overrides are offered for release, tool windows close).</summary>
+    [RelayCommand(CanExecute = nameof(CanOpenJob))]
+    private async Task OpenRecentJobAsync(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return;
+        await OpenJobFileAsync(path, fromRecent: true);
+    }
+
+    private void SetOpeningJob(bool value)
+    {
+        _openingJob = value;
+        OpenJobCommand.NotifyCanExecuteChanged();
+        OpenRecentJobCommand.NotifyCanExecuteChanged();
+    }
+
+    private async Task OpenJobFileAsync(string path, bool fromRecent)
+    {
+        if (_openingJob) return;
+        SetOpeningJob(true);
+        try { await LoadAndShowJobAsync(path, fromRecent); }
+        finally { SetOpeningJob(false); }
+    }
+
+    private async Task LoadAndShowJobAsync(string path, bool fromRecent)
+    {
         JobSnapshot job;
         try { job = await Task.Run(() => JobFile.Load(path)); }
         catch (JobFileException ex)
         {
             Status = ex.Message.Replace("\n", " ");
+            if (fromRecent) await OfferToForgetAsync(path, ex.Message);
             return;
         }
         if (!await ResolveOverridesAsync()) return; // opening a job closes the connection
@@ -216,6 +280,21 @@ public sealed partial class MainViewModel
                         "Click Scan to connect and read live values; the scan will also compare what answers with this job.";
         Status = $"Opened {job.Devices.Count} device(s) from {path}. Select one to see its saved points.";
         ExportAllCommand.NotifyCanExecuteChanged();
+        RememberJob(path);
+    }
+
+    /// <summary>A recent job that would not open: say why, then remove it from the list only if the tech says so.</summary>
+    private async Task OfferToForgetAsync(string path, string error)
+    {
+        // Off the UI thread: asking about an offline network share can take a while to time out.
+        var problem = await Task.Run(() => File.Exists(path)
+            ? Core.Jobs.RecentJobs.ExplainUnreadable(path, error)
+            : Core.Jobs.RecentJobs.ExplainMissing(path, Directory.Exists));
+        Status = $"Could not open {Core.Jobs.RecentJobs.FileName(path)}: {problem.Headline}. " +
+                 (problem.Unreadable ? problem.Cause.Replace("\n", " ") : $"Likely cause: {problem.Cause} Next step: {problem.NextStep}");
+        if (!AskRemoveRecentJob(problem)) return;
+        UpdateRecentJobs(list => Core.Jobs.RecentJobs.Remove(list, path));
+        Status = $"Removed {Core.Jobs.RecentJobs.FileName(path)} from the recent jobs list.";
     }
 
     private async Task ExportAsync(IReadOnlyList<ExportDevice> devices, string suggestedName)

@@ -154,3 +154,21 @@ public sealed record PointFilterChoice(string Label, Func<ObjectSummary, bool>? 
 
 /// <summary>What the user chose when asked about overrides they are about to walk away from.</summary>
 public enum OverrideChoice { Release, Leave, GoBack }
+
+/// <summary>One recent job file, as the File menu, the Job drop-down and the start page show it.</summary>
+public sealed class RecentJobRow(string path, int index)
+{
+    public string Path { get; } = path;
+    public string Name { get; } = RecentJobs.DisplayName(path);
+
+    /// <summary>The folder's end (the part that tells jobs apart), short enough for the drop-down and the start page.</summary>
+    public string Folder { get; } = RecentJobs.ShortFolder(path, 26);
+
+    /// <summary>The menu has more room on the right.</summary>
+    public string MenuFolder { get; } = RecentJobs.ShortFolder(path, 44);
+
+    /// <summary>The menu's header: a number to press (1-9, then 0), and underscores in the name doubled so they are not access keys.</summary>
+    public string MenuHeader { get; } = (index < 9 ? $"_{index + 1}" : index == 9 ? "1_0" : $"{index + 1}") + "  " + RecentJobs.DisplayName(path).Replace("_", "__");
+
+    public override string ToString() => Name;
+}

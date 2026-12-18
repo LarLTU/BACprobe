@@ -66,6 +66,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Set by the window: Open dialog for a job file; null if cancelled.</summary>
     public Func<string?> PickJobOpenPath { get; set; } = () => null;
 
+    /// <summary>Set by the window: a recent job could not be opened (why, and what to do); true to remove it from the recent list.</summary>
+    public Func<RecentJobProblem, bool> AskRemoveRecentJob { get; set; } = _ => false;
+
     /// <summary>Set by the window: asks what to do about overrides this session left in place.</summary>
     public Func<IReadOnlyList<TrackedOverride>, OverrideChoice> AskOverrides { get; set; } = _ => OverrideChoice.GoBack;
 
@@ -116,6 +119,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ConnectMstpCommand.NotifyCanExecuteChanged();
         LeaveMstpCommand.NotifyCanExecuteChanged();
         OpenJobCommand.NotifyCanExecuteChanged();
+        OpenRecentJobCommand.NotifyCanExecuteChanged();
     }
     public ObservableCollection<string> WriteLogLines { get; } = [];
 
@@ -163,12 +167,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(ConnectMstpCommand), nameof(LeaveMstpCommand), nameof(OpenJobCommand),
-        nameof(SaveJobCommand))]
+        nameof(OpenRecentJobCommand), nameof(SaveJobCommand))]
     private bool _isScanning;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(ConnectMstpCommand), nameof(ExportSelectedCommand), nameof(ExportAllCommand),
-        nameof(LeaveMstpCommand), nameof(OpenJobCommand), nameof(SaveJobCommand))]
+        nameof(LeaveMstpCommand), nameof(OpenJobCommand), nameof(OpenRecentJobCommand), nameof(SaveJobCommand))]
     private bool _isExporting;
 
     [ObservableProperty] private PriorityChoice _selectedPriority = PriorityChoice.Default;

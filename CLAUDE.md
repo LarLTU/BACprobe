@@ -179,7 +179,7 @@ popup named in the Tag): a checked ToggleButton turns accent-coloured and buries
 colours (FaultBrush, AlarmBrush, OverrideBrush, OkBrush, InfoBrush, ChangedBrush, PanelBorderBrush, banners) plus overrides of Fluent's own keys
 (`DataGridRowSelected*ThemeBrush`, `ListBoxItemSelected*ThemeBrush`: the stock selection was pale lavender under white text); always use them with DynamicResource, never a
 named colour. `ThemeManager` sets `ThemeMode` and merges the matching dictionary LAST (after Fluent's) so our keys win; View > Theme (System/Light/Dark), System follows
-`AppsUseLightTheme` live. Settings: `Core/Settings/UserSettings` (`settings.json`: ReadOnly, Theme; migrates the old `read-write.flag`; damaged file = defaults = read-only),
+`AppsUseLightTheme` live. Settings: `Core/Settings/UserSettings` (`settings.json`: ReadOnly, Theme, RecentJobs; migrates the old `read-write.flag`; damaged file = defaults = read-only),
 `App/AppSettings` saves on every change. `WindowFit.Apply(this)` after InitializeComponent in every window clamps the size to 95% of the work area and keeps the title bar on
 screen (window sizes in XAML are DIPs for 100% scaling). The work area is ONE monitor's (`MonitorFromWindow` + `GetMonitorInfo`): the owner's,
 else wherever Windows put the window; Apply guesses from the active window (the owner is not set yet in the constructor) and Loaded checks again.
@@ -205,6 +205,17 @@ less (use MaxWidth/MinWidth); never put an implicit `Style TargetType="Button"` 
 often a disconnected RDP session where WPF renders nothing (RenderTargetBitmap returns blank, CopyFromScreen fails) and the screen is only 1124 px wide, so the checks used a
 DOTNET_STARTUP_HOOKS assembly (scratch only, not in the repo) that sets the content size past the screen and draws the live visual tree with GDI+. Not yet seen at a real
 125% screen by eye.
+
+Recent jobs (Dec 2026): `Jobs/RecentJobs` (pure) keeps the last 10 job files opened or saved, most recent first, each once (compared
+case-insensitively after `Path.GetFullPath`), stored as `UserSettings.RecentJobs`. A settings file without the list loads it empty; a damaged list
+(wrong type, odd entries) costs only the list (`LenientStringList`), while a damaged file still means the defaults, read-only included. Nothing
+checks whether the files exist until one is opened, so an offline network drive never empties the list. App: File > Open recent (built in
+`MainWindow.BuildRecentMenu`, numbered, short folder on the right, full path in the tooltip, then Clear recent list), a Recent jobs list in the
+Job drop-down, and the first 4 on the start page (`StartPageRecentJobs`). `OpenRecentJobCommand` goes through the same `OpenJobFileAsync` as
+Open job (writes finish first, overrides are offered for release, connection-bound tool windows close); `_openingJob` stops two opens at once.
+A file that is gone or will not open gets `RecentJobs.ExplainMissing` (drive or share not connected / folder gone / file gone) or
+`ExplainUnreadable` (the job file's own message), shown as a prompt that offers to remove it (Keep is Escape, and focused when the drive is
+offline). Checked by UI Automation at 1093x580 and 1366x728 DIP, light and dark, against job files saved from the simulator.
 
 YABE-style batch (all checked against the simulator over UDP, and in the app by UI Automation; none against a real controller):
 - Settings writes: `Writing/PropertyEdit` (pure: which properties can be edited — never Present Value/Out Of Service, which have their own controls, nor
