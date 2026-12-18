@@ -73,6 +73,30 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>True when this session has left overrides on a device that we can still talk to.</summary>
     public bool HasOverrides => _writer is not null && _overrides.Active.Count > 0;
+
+    /// <summary>
+    /// A write (or release, acknowledgement...) is still waiting for its device. Leaving is blocked until it finishes: the override
+    /// is only tracked once the device answers, so leaving now could leave it behind with no prompt.
+    /// </summary>
+    public bool IsWriting => _writer?.IsBusy == true;
+
+    /// <summary>Completes when no write is in progress.</summary>
+    public Task WhenWritesDoneAsync() => _writer?.WhenIdleAsync() ?? Task.CompletedTask;
+
+    private DeviceWriter AttachWriter(DeviceWriter writer)
+    {
+        writer.BusyChanged += () => UiThread.Post(OnWritingChanged);
+        return writer;
+    }
+
+    private void OnWritingChanged()
+    {
+        OnPropertyChanged(nameof(IsWriting));
+        ScanCommand.NotifyCanExecuteChanged();
+        ConnectMstpCommand.NotifyCanExecuteChanged();
+        LeaveMstpCommand.NotifyCanExecuteChanged();
+        OpenJobCommand.NotifyCanExecuteChanged();
+    }
     public ObservableCollection<string> WriteLogLines { get; } = [];
 
     public ObservableCollection<AdapterChoice> Adapters { get; } = [];
@@ -108,11 +132,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _preflightPassed;
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(ConnectMstpCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(ConnectMstpCommand), nameof(LeaveMstpCommand), nameof(OpenJobCommand),
+        nameof(SaveJobCommand))]
     private bool _isScanning;
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(ConnectMstpCommand), nameof(ExportSelectedCommand), nameof(ExportAllCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(ConnectMstpCommand), nameof(ExportSelectedCommand), nameof(ExportAllCommand),
+        nameof(LeaveMstpCommand), nameof(OpenJobCommand), nameof(SaveJobCommand))]
     private bool _isExporting;
 
     [ObservableProperty] private PriorityChoice _selectedPriority = PriorityChoice.Default;
@@ -281,7 +307,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     // Connected to an MS/TP trunk, Scan asks that trunk again, so it needs no IP adapter.
-    private bool CanScan() => (IsMstpConnected || (SelectedAdapter is not null && PreflightPassed)) && !IsScanning && !IsExporting;
+    private bool CanScan() => (IsMstpConnected || (SelectedAdapter is not null && PreflightPassed)) && !IsScanning && !IsExporting && !IsWriting;
 
     [RelayCommand(CanExecute = nameof(CanScan))]
     private async Task ScanAsync()
@@ -331,7 +357,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var svc = new DiscoveryService(SelectedAdapter!.Info);
             svc.Start();
             _svc = svc;
-            _writer = svc.CreateWriter(_log, _overrides, ReadOnlyMode); // the app's switch is enforced where the write happens, not only by hiding buttons
+            _writer = AttachWriter(svc.CreateWriter(_log, _overrides, ReadOnlyMode)); // the app's switch is enforced where the write happens, not only by hiding buttons
             CanUseLive = true;
             BbmdStatus = "";
             if (bbmd is not null)

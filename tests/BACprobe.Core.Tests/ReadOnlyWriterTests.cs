@@ -144,4 +144,22 @@ public class ReadOnlyWriterTests
         Assert.Equal((0, 1), (released, failed));
         Assert.Single(tracker.Active); // still listed, so leaving still mentions it
     }
+
+    [Fact]
+    public async Task Every_write_marks_the_writer_busy_until_it_ends()
+    {
+        var (writer, _, _, cleanup) = Make();
+        using var _ = cleanup;
+        var changes = new List<bool>();
+        writer.BusyChanged += () => changes.Add(writer.IsBusy);
+
+        await writer.ExecuteAsync(new WriteRequest(Device(), "AHU-1", Ao1, "Damper",
+            new BacnetValue(BacnetApplicationTags.BACNET_APPLICATION_TAG_REAL, 25f), "25", 8));
+        await writer.SetOutOfServiceAsync(new OutOfServiceRequest(Device(), "AHU-1", Ao1, "Damper", TurnOn: true));
+        await writer.ReleaseAllAsync();
+
+        Assert.Equal([true, false, true, false, true, false], changes); // busy while each ran, idle after
+        Assert.False(writer.IsBusy);
+        Assert.True(writer.WhenIdleAsync().IsCompleted);
+    }
 }

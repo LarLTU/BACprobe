@@ -379,6 +379,12 @@ public sealed partial class MainViewModel
     /// </summary>
     public async Task<bool> ResolveOverridesAsync()
     {
+        // A write still waiting for its device is not on the list yet: let it finish, so it is asked about too.
+        if (_writer is { IsBusy: true } busy)
+        {
+            Status = "Waiting for the write in progress to finish...";
+            await busy.WhenIdleAsync();
+        }
         var active = _overrides.Active;
         if (active.Count == 0 || _writer is null) return true;
 

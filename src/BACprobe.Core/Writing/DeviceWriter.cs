@@ -27,6 +27,60 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
     /// </summary>
     public bool ReadOnly { get; set; } = true;
 
+    // Writes in progress. A write that reached the device is only tracked once the device answers, which with retries can take many
+    // seconds: until then, leaving (scan, open job, close) must wait, or the override is left behind with no prompt.
+    private int _inFlight;
+    private readonly Lock _busyLock = new();
+    private TaskCompletionSource _idle = Done();
+
+    private static TaskCompletionSource Done()
+    {
+        var t = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        t.SetResult();
+        return t;
+    }
+
+    /// <summary>True while any write, release, device action, acknowledgement or recipient change is waiting for its device.</summary>
+    public bool IsBusy => Volatile.Read(ref _inFlight) > 0;
+
+    /// <summary>Raised (on any thread) when <see cref="IsBusy"/> changes.</summary>
+    public event Action? BusyChanged;
+
+    /// <summary>Completes once nothing is in progress.</summary>
+    public Task WhenIdleAsync()
+    {
+        lock (_busyLock) return _idle.Task;
+    }
+
+    private Busy Begin()
+    {
+        bool first;
+        lock (_busyLock)
+        {
+            first = _inFlight++ == 0;
+            if (first) _idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+        if (first) BusyChanged?.Invoke();
+        return new Busy(this);
+    }
+
+    private void End()
+    {
+        TaskCompletionSource? done = null;
+        lock (_busyLock)
+        {
+            if (--_inFlight == 0) done = _idle;
+        }
+        if (done is null) return;
+        done.TrySetResult();
+        BusyChanged?.Invoke();
+    }
+
+    private readonly struct Busy(DeviceWriter writer) : IDisposable
+    {
+        public void Dispose() => writer.End();
+    }
+
     private static readonly WriteOutcome ReadOnlyOutcome = new(false,
         "Read-only mode is on, so nothing was written.\n  Likely cause: the Read-only switch in the toolbar is on (it starts on).\n  Next step:    switch Read-only off if you mean to make a change.");
 
@@ -36,6 +90,7 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
 
     public async Task<WriteOutcome> ExecuteAsync(WriteRequest request, CancellationToken ct = default)
     {
+        using var busy = Begin();
         var action = request.IsRelease ? (request.NotMine ? "release (not set by this session)" : "release") : $"write {request.ValueText}";
         if (ReadOnly && !request.IsRelease)
         {
@@ -106,6 +161,7 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
     /// </summary>
     public async Task<WriteOutcome> SetOutOfServiceAsync(OutOfServiceRequest request, CancellationToken ct = default)
     {
+        using var busy = Begin();
         var action = request.TurnOn ? "out of service: on" : "out of service: off";
         if (ReadOnly && request.TurnOn)
         {
@@ -141,6 +197,7 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
     /// </summary>
     public async Task<WriteOutcome> WritePropertyAsync(PropertyWriteRequest request, CancellationToken ct = default)
     {
+        using var busy = Begin();
         if (ReadOnly)
         {
             LogProperty(request, false, "blocked: read-only mode");
@@ -174,6 +231,7 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
     /// </summary>
     public async Task<WriteOutcome> RunDeviceActionAsync(DeviceActionRequest request, CancellationToken ct = default)
     {
+        using var busy = Begin();
         var device = request.Device;
         var asPoint = new BacnetObjectId(BacnetObjectTypes.OBJECT_DEVICE, device.InstanceId);
         if (ReadOnly && request.Kind != DeviceActionKind.Unmute)
@@ -244,6 +302,7 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
     /// </summary>
     public async Task<WriteOutcome> ListenForAlarmsAsync(Alarms.AlarmListenRequest request, CancellationToken ct = default)
     {
+        using var busy = Begin();
         if (ReadOnly && !request.Stop)
         {
             foreach (var nc in request.NotificationClasses) LogListen(request, nc, false, "blocked: read-only mode");
@@ -325,6 +384,7 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
     /// </summary>
     public async Task<WriteOutcome> AcknowledgeAsync(Alarms.AlarmAckRequest request, CancellationToken ct = default)
     {
+        using var busy = Begin();
         var e = request.Event;
         var targets = request.Targets;
         if (ReadOnly)
@@ -391,6 +451,7 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
     /// <summary>Give these back: release, put back in service, un-mute, or take BACprobe off the recipient list. Never throws.</summary>
     public async Task<(int Released, int Failed)> ReleaseAsync(IReadOnlyList<TrackedOverride> items, CancellationToken ct = default)
     {
+        using var busy = Begin();
         int ok = 0, bad = 0;
         foreach (var o in items)
         {

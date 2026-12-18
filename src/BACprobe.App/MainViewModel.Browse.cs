@@ -205,6 +205,8 @@ public sealed partial class MainViewModel
 
     private async Task LoadPropertiesAsync(ObjectRow? row)
     {
+        // Called again after a write finishes: if the tech has picked another point meanwhile, leave that point's panel alone.
+        if (row is not null && !ReferenceEquals(SelectedObject, row)) return;
         Properties.Clear();
         CanWriteSelected = false;
         CanSetOutOfService = false;

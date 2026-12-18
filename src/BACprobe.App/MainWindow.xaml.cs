@@ -258,7 +258,8 @@ public partial class MainWindow : Window
             return;
         }
         // Nothing to ask about: close normally (calling Close() from inside OnClosing is not allowed).
-        if (_closeApproved || DataContext is not MainViewModel { HasOverrides: true } vm)
+        // A write still in progress counts too: it is only on the list once the device answers.
+        if (_closeApproved || DataContext is not MainViewModel vm || (!vm.HasOverrides && !vm.IsWriting))
         {
             base.OnClosing(e);
             return;

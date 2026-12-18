@@ -33,15 +33,17 @@ public sealed partial class MainViewModel
         LeaveMstpCommand.NotifyCanExecuteChanged();
     }
 
-    private bool CanConnectMstp() => !IsScanning && !IsExporting;
+    private bool CanConnectMstp() => !IsScanning && !IsExporting && !IsWriting;
+
+    private bool CanLeaveMstp() => IsMstpConnected && !IsScanning && !IsExporting && !IsWriting;
 
     /// <summary>Listen to a trunk, then (if it is safe and the tech agrees) join it as a master and find the devices on it.</summary>
     [RelayCommand(CanExecute = nameof(CanConnectMstp))]
     private async Task ConnectMstpAsync()
     {
         if (ShowMstpConnect(new MstpConnectViewModel()) is not { } choice) return;
-        if (!await ResolveOverridesAsync()) return; // joining replaces the current connection
 
+        // Check the range before asking about overrides: a "leave them" answer must not be spent on a join that then does not happen.
         int low = -1, high = -1;
         if (LowText.Length > 0 || HighText.Length > 0)
         {
@@ -51,6 +53,7 @@ public sealed partial class MainViewModel
                 return;
             }
         }
+        if (!await ResolveOverridesAsync()) return; // joining replaces the current connection
 
         IsScanning = true;
         BeginNewConnection();
@@ -60,7 +63,7 @@ public sealed partial class MainViewModel
             // Opening the port and starting the token state machine can take a moment: keep it off the UI thread.
             var svc = await Task.Run(() => MstpActive.Join(choice.Port, choice.Baud, choice.Plan));
             _svc = svc;
-            _writer = svc.CreateWriter(_log, _overrides, ReadOnlyMode);
+            _writer = AttachWriter(svc.CreateWriter(_log, _overrides, ReadOnlyMode));
             CanUseLive = true;
             BbmdStatus = "";
             SetMstp(choice);
@@ -133,7 +136,7 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Drop off the trunk (after offering to release any overrides this session left) and go back to the adapter list.</summary>
-    [RelayCommand(CanExecute = nameof(IsMstpConnected))]
+    [RelayCommand(CanExecute = nameof(CanLeaveMstp))]
     private async Task LeaveMstpAsync()
     {
         if (!await ResolveOverridesAsync()) return;

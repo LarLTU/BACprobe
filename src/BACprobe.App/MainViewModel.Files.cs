@@ -103,7 +103,12 @@ public sealed partial class MainViewModel
         finally { IsExporting = false; }
     }
 
-    [RelayCommand]
+    // Saving reads every device, and opening replaces the connection: neither while a scan, an export or a write is still running.
+    private bool CanSaveJob() => !IsScanning && !IsExporting;
+
+    private bool CanOpenJob() => !IsScanning && !IsExporting && !IsWriting;
+
+    [RelayCommand(CanExecute = nameof(CanSaveJob))]
     private async Task SaveJobAsync()
     {
         if (Devices.Count == 0)
@@ -150,10 +155,10 @@ public sealed partial class MainViewModel
         finally { IsExporting = false; }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanOpenJob))]
     private async Task OpenJobAsync()
     {
-        if (!await ResolveOverridesAsync()) return;
+        // Pick the file first: answering "leave them in place" and then cancelling the picker would forget overrides still on devices.
         var path = PickJobOpenPath();
         if (path is null) return;
 
@@ -164,6 +169,7 @@ public sealed partial class MainViewModel
             Status = ex.Message.Replace("\n", " ");
             return;
         }
+        if (!await ResolveOverridesAsync()) return; // opening a job closes the connection
 
         // Opening a job leaves live mode: close the connection and show the saved snapshot.
         IsLive = false;
