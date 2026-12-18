@@ -100,6 +100,8 @@ public enum MstpErrorKind
     DataCrc,
     /// <summary>The header claimed more data than any MS/TP frame carries.</summary>
     BadLength,
+    /// <summary>The sender stopped part-way through a frame (the line went quiet, then a new frame began): T_frame_abort.</summary>
+    Truncated,
 }
 
 public sealed record MstpError(long Timestamp, MstpErrorKind Kind);
@@ -179,18 +181,46 @@ public sealed class MstpFrameParser
     private byte[] _buf = new byte[4096];
     private int _count;
     private readonly byte[] _header = new byte[5];
+    private readonly long _abortTicks;
+    private long _lastTimestamp;
+
+    /// <param name="abortTicks">
+    /// Silence, in timestamp ticks, after which a half-received frame may be abandoned (the standard's T_frame_abort). 0 never
+    /// abandons one, for recordings, whose timestamps are made up. See <see cref="Feed"/>.
+    /// </param>
+    public MstpFrameParser(long abortTicks = 0) => _abortTicks = abortTicks;
+
+    /// <summary>
+    /// The silence that abandons a half-received frame: the standard's minimum T_frame_abort of 60 bit times, but at least 5 ms
+    /// so a USB adapter delivering a frame in pieces is not mistaken for a sender that stopped.
+    /// </summary>
+    public static long AbortTicksFor(int baud, long ticksPerSecond) => Math.Max(60L * ticksPerSecond / baud, ticksPerSecond / 200);
 
     /// <summary>Bytes thrown away while hunting for a preamble: line noise or a sender that is not MS/TP at this baud rate.</summary>
     public long DiscardedBytes { get; private set; }
 
     /// <summary>Add bytes and return the frames and errors they completed, in order.</summary>
+    /// <remarks>
+    /// A frame cut off part-way (the sender reset or lost the line) would otherwise swallow the frames after it as its data, and
+    /// then all of them would be thrown away as one damaged frame. So when the line was quiet for longer than T_frame_abort and the
+    /// new bytes begin with a valid frame header, the half frame is given up as <see cref="MstpErrorKind.Truncated"/>. Both are
+    /// needed: a quiet gap alone can be the PC being slow to read, and the rest of a frame almost never starts with a valid header.
+    /// </remarks>
     public IReadOnlyList<object> Feed(ReadOnlySpan<byte> bytes, long timestamp)
     {
+        var found = new List<object>();
+        if (_abortTicks > 0 && _count > 0 && timestamp - _lastTimestamp > _abortTicks && StartsWithValidHeader(bytes))
+        {
+            if (_count >= 2 && _buf[0] == 0x55 && _buf[1] == 0xFF) found.Add(new MstpError(_lastTimestamp, MstpErrorKind.Truncated));
+            else DiscardedBytes += _count;
+            _count = 0;
+        }
+        _lastTimestamp = timestamp;
+
         if (_count + bytes.Length > _buf.Length) Array.Resize(ref _buf, Math.Max(_buf.Length * 2, _count + bytes.Length));
         bytes.CopyTo(_buf.AsSpan(_count));
         _count += bytes.Length;
 
-        var found = new List<object>();
         var pos = 0;
 
         while (true)
@@ -265,4 +295,7 @@ public sealed class MstpFrameParser
         }
         return found;
     }
+
+    private static bool StartsWithValidHeader(ReadOnlySpan<byte> bytes) =>
+        bytes.Length >= HeaderLength && bytes[0] == 0x55 && bytes[1] == 0xFF && MstpCrc.HeaderCrc(bytes.Slice(2, 5)) == bytes[7];
 }

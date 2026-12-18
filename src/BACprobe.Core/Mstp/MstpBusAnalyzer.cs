@@ -86,6 +86,7 @@ public sealed class MstpBusAnalyzer(int baud, long ticksPerSecond)
     public int HeaderCrcErrors { get; private set; }
     public int DataCrcErrors { get; private set; }
     public int BadLengths { get; private set; }
+    public int TruncatedFrames { get; private set; }
     public long DiscardedBytes { get; set; }
 
     /// <summary>
@@ -101,7 +102,7 @@ public sealed class MstpBusAnalyzer(int baud, long ticksPerSecond)
     /// </summary>
     public IReadOnlyDictionary<byte, int> MaxMasterSeen => _maxMasterSeen;
 
-    public int Errors => HeaderCrcErrors + DataCrcErrors + BadLengths;
+    public int Errors => HeaderCrcErrors + DataCrcErrors + BadLengths + TruncatedFrames;
     /// <summary>The addresses in use (see <see cref="MstpNodeStats.IsInUse"/>), by MAC. Polled-only addresses are tracked but not listed.</summary>
     public IReadOnlyList<MstpNodeStats> Nodes => [.. _nodes.Values.Where(n => n.IsInUse)];
     public IReadOnlyList<MstpNodeStats> Masters => [.. Nodes.Where(n => n.IsMaster)];
@@ -137,6 +138,7 @@ public sealed class MstpBusAnalyzer(int baud, long ticksPerSecond)
         {
             case MstpErrorKind.HeaderCrc: HeaderCrcErrors++; break;
             case MstpErrorKind.DataCrc: DataCrcErrors++; break;
+            case MstpErrorKind.Truncated: TruncatedFrames++; break;
             default: BadLengths++; break;
         }
     }
@@ -257,7 +259,7 @@ public sealed class MstpBusAnalyzer(int baud, long ticksPerSecond)
         if (errorRate >= 0.01)
             list.Add(new(errorRate >= 0.05 ? FindingSeverity.Problem : FindingSeverity.Warning,
                 $"{Errors} damaged frames ({errorRate:P1} of all traffic)",
-                $"{HeaderCrcErrors} with a bad header CRC, {DataCrcErrors} with a bad data CRC, {BadLengths} with an impossible length.",
+                $"{HeaderCrcErrors} with a bad header CRC, {DataCrcErrors} with a bad data CRC, {BadLengths} with an impossible length, {TruncatedFrames} cut off part-way.",
                 "Electrical noise, missing or doubled termination, a bad ground or shield, a long stub, or two devices transmitting at once.",
                 "Terminate only the two ends of the trunk, check the shield is grounded at one point, and look for the node whose traffic is damaged."));
 

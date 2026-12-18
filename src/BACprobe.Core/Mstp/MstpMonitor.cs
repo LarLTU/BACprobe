@@ -39,7 +39,7 @@ public sealed record MstpSnapshot(
 public sealed class MstpMonitor
 {
     private readonly Lock _lock = new();
-    private readonly MstpFrameParser _parser = new();
+    private readonly MstpFrameParser _parser;
     private readonly MstpBusAnalyzer _analyzer;
     private readonly LinkedList<MstpLogLine> _log = [];
     private readonly int _keep;
@@ -56,6 +56,7 @@ public sealed class MstpMonitor
     {
         _ticksPerSecond = ticksPerSecond > 0 ? ticksPerSecond : Stopwatch.Frequency;
         _analyzer = new MstpBusAnalyzer(baud, _ticksPerSecond) { TimingKnown = timingKnown, ListenerLatencyMs = listenerLatencyMs };
+        _parser = new MstpFrameParser(timingKnown ? MstpFrameParser.AbortTicksFor(baud, _ticksPerSecond) : 0); // a recording has no real gaps
         _keep = keepFrames;
     }
 
@@ -110,6 +111,7 @@ public sealed class MstpMonitor
     {
         MstpErrorKind.HeaderCrc => "Damaged frame: bad header CRC (noise, termination, baud rate, or two senders at once)",
         MstpErrorKind.DataCrc => "Damaged frame: bad data CRC",
+        MstpErrorKind.Truncated => "Damaged frame: the sender stopped part-way through",
         _ => "Damaged frame: impossible length",
     };
 

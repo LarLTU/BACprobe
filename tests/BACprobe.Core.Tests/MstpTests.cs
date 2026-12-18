@@ -144,6 +144,42 @@ public class MstpTests
     }
 
     [Fact]
+    public void A_frame_cut_off_part_way_does_not_swallow_the_frames_after_it()
+    {
+        // A data frame's header arrives, the sender stops after 3 of its 20 data bytes, the line is quiet, then tokens follow.
+        var cut = Data(5, 9, [.. Enumerable.Range(1, 20).Select(i => (byte)i)])[..11];
+        var after = Ring(4, 1, 2).SelectMany(f => f).ToArray();
+
+        var p = new MstpFrameParser(abortTicks: 10);
+        var found = p.Feed(cut, 0).Concat(p.Feed(after, 50)).ToList();
+        Assert.Equal(MstpErrorKind.Truncated, Assert.Single(found.OfType<MstpError>()).Kind);
+        Assert.Equal(8, found.OfType<MstpFrame>().Count());
+
+        // Without the abort the tokens are taken for the missing data.
+        var old = new MstpFrameParser();
+        var swallowed = old.Feed(cut, 0).Concat(old.Feed(after, 50)).ToList();
+        Assert.True(swallowed.OfType<MstpFrame>().Count() < 8);
+    }
+
+    [Fact]
+    public void A_slow_read_in_the_middle_of_a_frame_is_not_called_cut_off()
+    {
+        // The PC read the rest of the frame late: a quiet gap, but the new bytes are a continuation, not a new frame.
+        var frame = Data(5, 9, [.. Enumerable.Range(1, 20).Select(i => (byte)i)]);
+        var p = new MstpFrameParser(abortTicks: 10);
+        var found = p.Feed(frame[..11], 0).Concat(p.Feed(frame[11..], 500)).ToList();
+        Assert.Empty(found.OfType<MstpError>());
+        Assert.Single(found.OfType<MstpFrame>());
+    }
+
+    [Fact]
+    public void The_abort_time_is_60_bit_times_but_never_under_5_ms()
+    {
+        Assert.Equal(5, MstpFrameParser.AbortTicksFor(76800, 1000));   // 0.8 ms of bits: the 5 ms floor
+        Assert.Equal(6, MstpFrameParser.AbortTicksFor(9600, 1000));    // 6.25 ms
+    }
+
+    [Fact]
     public void An_impossible_length_is_flagged()
     {
         var header = new byte[] { 6, 1, 2, 0xFF, 0xFF };
