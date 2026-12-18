@@ -50,12 +50,21 @@ public partial class PromptWindow : Window
                 Close();
             };
         // A key held down where the prompt was opened from (Ctrl+Enter in the override box, Enter on Write...) repeats into the
-        // prompt: it must never press a button there. Nor does Enter with a modifier held (a second Ctrl+Enter in a hurry).
-        // A deliberate press of Enter or Space on the focused button still works; write confirmations open with Cancel focused.
+        // prompt: it must never press a button there. So Enter and Space do nothing until a key that was already down when the
+        // prompt opened has been let go, nor when repeating or with a modifier held (a second Ctrl+Enter in a hurry). WPF's own
+        // IsRepeat only compares with the previous key-down, so it is not relied on alone. A deliberate press of Enter or Space
+        // on the focused button still works; write confirmations open with Cancel focused.
+        var held = new HashSet<System.Windows.Input.Key>();
+        foreach (var k in (System.Windows.Input.Key[])[System.Windows.Input.Key.Enter, System.Windows.Input.Key.Space])
+            if (System.Windows.Input.Keyboard.IsKeyDown(k)) held.Add(k);
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key is not (System.Windows.Input.Key.Enter or System.Windows.Input.Key.Space)) return;
-            if (e.IsRepeat || System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.None) e.Handled = true;
+            if (held.Contains(e.Key) || e.IsRepeat || System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.None) e.Handled = true;
+        };
+        PreviewKeyUp += (_, e) =>
+        {
+            if (held.Remove(e.Key)) e.Handled = true; // the release of a key pressed before the prompt: Space clicks on key-up
         };
         _expected = content.TypeToConfirm;
         if (_expected is not null && ButtonPanel.Children.Count > 0) ButtonPanel.Children[0].IsEnabled = false; // until the number is typed

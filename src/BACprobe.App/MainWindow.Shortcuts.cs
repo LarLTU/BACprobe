@@ -117,9 +117,18 @@ public partial class MainWindow
                 FocusGridRow(PointsGrid);
                 break;
             default:
-                var content = vm.ShowPointDetail ? (FrameworkElement)PointScroll : vm.ShowDeviceCard ? DeviceCardScroll : null;
-                if (content is null || !content.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)))
+                var content = vm.ShowPointDetail ? (ScrollViewer)PointScroll : vm.ShowDeviceCard ? DeviceCardScroll : null;
+                if (content is null)
+                {
                     vm.Status = "Pick a device or a point first: the right-hand pane shows it.";
+                    break;
+                }
+                // Its first button or box; with none (a device card in read-only mode), the pane itself, so the arrow keys scroll it.
+                if (!content.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)))
+                {
+                    content.Focusable = true;
+                    content.Focus();
+                }
                 break;
         }
     }
