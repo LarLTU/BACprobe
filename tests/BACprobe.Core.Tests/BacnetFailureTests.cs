@@ -2,6 +2,9 @@ using System.IO.BACnet;
 using BACprobe.Core;
 using BACprobe.Core.Writing;
 
+// The library throws plain System.Exception for these, so the tests must too.
+#pragma warning disable CA2201
+
 namespace BACprobe.Core.Tests;
 
 /// <summary>The library's exact wording (BACnet 4.0.0 source) for "no answer" versus "the device said no".</summary>
