@@ -23,6 +23,7 @@ public static class AccessibleText
     /// </summary>
     public static string Clean(string? text, int maxLength = MaxLength)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxLength, 2); // room for one character and the "…"
         if (string.IsNullOrEmpty(text)) return "";
         var sb = new StringBuilder(Math.Min(text.Length, maxLength) + 1);
         var space = false;
@@ -53,6 +54,15 @@ public static class AccessibleText
         char.IsControl(c)
         || c is '\u061C' or '\u200B' or '\u200C' or '\u200D' or '\u200E' or '\u200F' or '\u2060' or '\uFEFF'
         || c is >= '\u202A' and <= '\u202E' || c is >= '\u2066' and <= '\u2069';
+
+    /// <summary>
+    /// The most a single field from a device (a name, a state name, a vendor) may take of a name, so a long one cannot push the value,
+    /// override or alarm state past <see cref="MaxLength"/> and out of the name.
+    /// </summary>
+    public const int MaxFieldLength = 100;
+
+    /// <summary>A device's text for one part of a name: cleaned and cut at <see cref="MaxFieldLength"/>.</summary>
+    public static string Field(string? text) => Clean(text, MaxFieldLength);
 
     /// <summary>The parts that have something in them, each cleaned, with ", " between: "AV 3, Zone Setpoint, 72 °F".</summary>
     public static string Join(params ReadOnlySpan<string?> parts)
@@ -116,8 +126,9 @@ public static class AccessibleText
     /// <summary>"overridden at priority 8 (Manual Operator)" for the highest occupied slot; empty when the point is not overridden.</summary>
     public static string OverrideWords(ObjectSummary point)
     {
-        if (!point.IsOverridden) return "";
-        var p = point.PrioritySlots.Min(s => s.Priority);
+        var slots = point.PrioritySlots; // one snapshot: a live update can replace the list between two reads
+        if (!PriorityArrayInfo.IsOverride(slots)) return "";
+        var p = slots.Min(s => s.Priority);
         return $"overridden at priority {p} ({BacnetNames.PriorityName(p)})";
     }
 
@@ -138,17 +149,18 @@ public static class AccessibleText
     /// </summary>
     /// <param name="name">The name to use instead of the point's own (a folder tree entry has its own label).</param>
     public static string Point(ObjectSummary point, string? name = null) =>
-        Join(ObjectId(point.Id), name ?? point.Name, point.DisplayValue.Length == 0 ? null : point.ValueText, OverrideWords(point), ProblemWords(point));
+        Join(ObjectId(point.Id), Field(name ?? point.Name), point.DisplayValue.Length == 0 ? null : Field(point.ValueText), OverrideWords(point), ProblemWords(point));
 
     /// <summary>"Device 1001, AHU-1, 192.168.1.20, Acme": a device in a list.</summary>
     public static string Device(DiscoveredDevice d) =>
-        Join($"Device {d.InstanceId}", d.ObjectName, d.AddressText, d.VendorName ?? $"vendor {d.VendorId}");
+        Join($"Device {d.InstanceId}", Field(d.ObjectName), Field(d.AddressText), Field(d.VendorName ?? $"vendor {d.VendorId}"));
 
     /// <summary>
-    /// An alarm row: "In alarm, AI 1, Zone Temp, 85 °F, device 1001 AHU-1, since 2026-12-18 10:02, not acknowledged: to alarm".
+    /// An alarm row: "In alarm, AI 1, Zone Temp, 85 °F, device 1001 AHU-1, since 2026-12-18 10:02, not acknowledged: to alarm". Nothing is
+    /// said about acknowledgement when nothing waits for one: that can also mean the device did not say (the fallback read assumes acknowledged).
     /// </summary>
     public static string Alarm(ActiveEvent e) =>
-        Join(e.StateText, e.ShortId, e.DisplayName, e.ValueText, $"device {e.Device.InstanceId} {e.Device.ObjectName}".TrimEnd(),
+        Join(e.StateText, e.ShortId, Field(e.DisplayName), Field(e.ValueText), $"device {e.Device.InstanceId} {Field(e.Device.ObjectName)}".TrimEnd(),
             e.SinceText is { Length: > 0 } since ? $"since {since}" : null,
-            e.NeedsAck ? $"not acknowledged: {e.UnackedText}" : "acknowledged");
+            e.NeedsAck ? $"not acknowledged: {e.UnackedText}" : null);
 }

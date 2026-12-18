@@ -469,7 +469,8 @@
               </ListBox.GroupStyle>
               <ListBox.ItemTemplate>
                 <DataTemplate DataType="{x:Type app:DeviceRow}">
-                  <DockPanel ToolTip="{Binding Tooltip}" AutomationProperties.Name="{Binding Label}">
+                  <!-- No name here: the list item is named by DeviceRow.ToString (cleaned) -->
+                  <DockPanel ToolTip="{Binding Tooltip}">
                     <TextBlock DockPanel.Dock="Left" Text="{Binding Instance}" Width="64" Opacity="0.75" />
                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                   </DockPanel>
@@ -753,8 +754,9 @@
               <TextBlock Text="{Binding SelectionWatchText}" Opacity="0.75" TextWrapping="Wrap" AutomationProperties.AutomationId="SelectionWatchText" />
 
               <WrapPanel Margin="0,12,0,0">
+                <!-- Named by what it will do: "Add 2 to watch list" or "Remove 2 from watch list" -->
                 <Button Content="{Binding WatchManyText}" Padding="12,4" Margin="0,0,6,6" Command="{Binding WatchSelectedCommand}"
-                        AutomationProperties.Name="Watch the selected points"
+                        AutomationProperties.Name="{Binding WatchManyText}"
                         ToolTip="{app:Tip WatchPoint, Text='Adds the selected points that are not on the watch list yet, or takes them all off when every one is on it. Saved with the job.'}" />
                 <Button Content="Chart..." Padding="12,4" Margin="0,0,6,6" Command="{Binding ChartSelectedCommand}" AutomationProperties.Name="Chart the selected points"
                         ToolTip="Chart up to 8 of the selected points together while the window is open (read live). Nothing is saved on the controller." />

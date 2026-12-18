@@ -36,7 +36,10 @@ public sealed partial class CheckStepRow(int index, string title) : ObservableOb
 
     /// <summary>What screen readers say for the step: "Ping 192.168.1.20: done, 3 of 3 replied".</summary>
     // "waiting" is the detail a step starts with: once it runs, it would contradict the state.
-    public string AccessibleName => AccessibleText.Join($"{AccessibleText.Clean(Title)}: {StateWord}", Detail == StateWord || Detail == "waiting" ? null : Detail);
+    // A detail that starts with the state word ("skipped: MS/TP has no ping") is not said twice.
+    public string AccessibleName => AccessibleText.Join($"{AccessibleText.Clean(Title)}: {StateWord}",
+        Detail == StateWord || Detail == "waiting" ? null
+        : Detail.StartsWith(StateWord + ":", StringComparison.Ordinal) ? Detail[(StateWord.Length + 1)..] : Detail);
 
     public override string ToString() => AccessibleName;
 

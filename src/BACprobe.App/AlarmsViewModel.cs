@@ -121,9 +121,10 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
     /// <summary>An alarm arrived: note it, and read that device's list again so the rows show what it says now.</summary>
     private void OnNotified(AlarmNotification n) => UiThread.Post(async () =>
     {
-        LiveLog.Insert(0, AccessibleText.Line(n.Text)); // ends with the device's own message: kept on one line, also for screen readers
+        var line = AccessibleText.Line(n.Text); // ends with the device's own message: kept on one line, also for screen readers
+        LiveLog.Insert(0, line);
         while (LiveLog.Count > 50) LiveLog.RemoveAt(LiveLog.Count - 1);
-        Status = $"Live: {n.Text}";
+        Status = $"Live: {line}";
         var device = _devices.FirstOrDefault(d => d.InstanceId == n.DeviceInstance);
         if (device is null) return;
         try { Merge(await _reader.ReadAsync(device)); }

@@ -53,6 +53,23 @@ public class AccessibleTextTests
     }
 
     [Fact]
+    public void A_long_device_name_cannot_push_the_value_override_or_alarm_out_of_the_name()
+    {
+        var point = Av(3, new string('N', 400), "72", "°F", new PrioritySlot(8, "72"));
+        point.StatusFlags = BacnetStatusFlags.STATUS_FLAG_IN_ALARM;
+        var name = AccessibleText.Point(point);
+        Assert.EndsWith("…, 72 °F, overridden at priority 8 (Manual Operator), in alarm", name);
+        Assert.True(name.Length <= AccessibleText.MaxLength);
+    }
+
+    [Fact]
+    public void Clean_refuses_a_limit_with_no_room()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => AccessibleText.Clean("ab", 1));
+        Assert.Equal("a…", AccessibleText.Clean("abc", 2));
+    }
+
+    [Fact]
     public void Line_cleans_a_shown_string_but_never_cuts_it()
     {
         var log = "10:02:03  device 1001 AI 1: " + new string('x', 400) + "\r\n\u202Eend";
@@ -158,10 +175,13 @@ public class AccessibleTextTests
 
         Assert.StartsWith($"{EventText.StateName(BacnetEventStates.EVENT_STATE_HIGH_LIMIT)}, AI 1, Zone Temp, 85 °F, device 1001 AHU-1, since 2026-12-18 09:05:00, not acknowledged: ", name);
         Assert.EndsWith(alarm.UnackedText, name);
-        Assert.EndsWith(", acknowledged", AccessibleText.Alarm(new ActiveEvent
+        // Nothing waiting can also mean the device did not say: the name then makes no claim either way.
+        var noneWaiting = AccessibleText.Alarm(new ActiveEvent
         {
             Device = Device(), Point = alarm.Point, State = alarm.State, Acked = [true, true, true], TimeStamps = alarm.TimeStamps,
-        }));
+        });
+        Assert.DoesNotContain("acknowledged", noneWaiting);
+        Assert.EndsWith("since 2026-12-18 09:05:00", noneWaiting);
     }
 
     [Fact]
@@ -175,6 +195,10 @@ public class AccessibleTextTests
         var onlyB = new PointCompareRow(new BacnetObjectId(BacnetObjectTypes.OBJECT_ANALOG_VALUE, 900), null, null, "Night Setback", "4", CompareKind.OnlyInB);
         Assert.Equal("AV 900, Night Setback, B 4, only on B", onlyB.ToString());
         Assert.Equal("High Limit, A 80, B 85, different", new PropertyCompareRow("High Limit", "80", "85", CompareKind.Different).ToString());
+        var unnamedB = compare with { NameB = null };
+        Assert.Equal("AV 1, Zone Setpoint, A 72 °F, B 68 °F, different", unnamedB.ToString()); // no "named  on B"
+        var unnamedA = compare with { NameA = null };
+        Assert.Equal("AV 1, Zone SP, A 72 °F, B 68 °F, different", unnamedA.ToString()); // B's name once
 
         Assert.Equal("12.345 s, Token 5 -> 6, damaged", new MstpLogLine(1, 12.345, "Token 5 -> 6", 5, 6, true, 0).ToString());
         Assert.Equal("0.817 s, Damaged frame: bad header CRC", new MstpLogLine(2, 0.817, "Damaged frame: bad header CRC", null, null, true, null).ToString());
@@ -203,7 +227,20 @@ public class AccessibleTextTests
 
         Assert.Equal("Folder Floor 1, 2 items", folder.ToString());
         Assert.Equal("AV 1, Zone SP, 72 °F", folder.Children[0].ToString());
-        Assert.Equal("AI 4, OA Temp, on device 2001", folder.Children[1].ToString());
+        Assert.Equal("AI 4 on device 2001", folder.Children[1].ToString());
+    }
+
+    [Fact]
+    public void A_built_tree_names_a_point_on_another_device_once()
+    {
+        var view = new BacnetObjectId(BacnetObjectTypes.OBJECT_STRUCTURED_VIEW, 1);
+        var views = new Dictionary<BacnetObjectId, IReadOnlyList<SubordinateRef>>
+        {
+            [view] = [new SubordinateRef(new BacnetObjectId(BacnetObjectTypes.OBJECT_ANALOG_INPUT, 4), 2001)],
+        };
+        var tree = StructureTree.Build([new ObjectSummary { Id = view, Name = "Floor 1" }], views);
+        var remote = tree[0].Children.Single();
+        Assert.Equal("AI 4 on device 2001", remote.ToString());
     }
 
     [Fact]

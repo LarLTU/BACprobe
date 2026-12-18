@@ -1,3 +1,4 @@
+using BACprobe.Core.Accessibility;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -145,7 +146,7 @@ public sealed partial class MainViewModel
         OtherSlots.Clear();
         if (SelectedObject?.Summary is { } s)
             foreach (var slot in s.PrioritySlots.Where(p => !mine.Contains(p.Priority)))
-                OtherSlots.Add(new PrioritySlotChoice(slot.Priority, s.SlotText(slot)));
+                OtherSlots.Add(new PrioritySlotChoice(slot.Priority, AccessibleText.Line(s.SlotText(slot)))); // can hold a device's state name
         SelectedOtherSlot = OtherSlots.FirstOrDefault(c => c.Priority == keep) ?? OtherSlots.FirstOrDefault();
         OnPropertyChanged(nameof(ShowReleaseOther));
         OnPropertyChanged(nameof(ReleaseMineText));

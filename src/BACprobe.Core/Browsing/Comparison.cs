@@ -33,7 +33,7 @@ public sealed record PointCompareRow(BacnetObjectId Id, string? NameA, string? V
     /// <summary>What screen readers say for the row: "AV 3, Zone Setpoint, A 72, B 68, different", plus the other name when they differ.</summary>
     public override string ToString() => AccessibleText.Join(Object, Name,
         ValueA is null ? null : $"A {ValueA}", ValueB is null ? null : $"B {ValueB}", KindText,
-        NamesDiffer ? $"named {NameB} on B" : null);
+        NamesDiffer && !string.IsNullOrWhiteSpace(NameA) && !string.IsNullOrWhiteSpace(NameB) ? $"named {NameB} on B" : null);
 }
 
 /// <summary>One property of one object on two devices.</summary>
