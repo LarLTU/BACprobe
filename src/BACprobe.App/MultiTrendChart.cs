@@ -60,6 +60,12 @@ public sealed class MultiTrendChart : Control
 
         var all = lines.SelectMany(l => l).ToList();
         DateTime t0 = all.Min(p => p.Time), t1 = all.Max(p => p.Time);
+        if (!all.Any(p => double.IsFinite(p.Value)))
+        {
+            Label(dc, "No numbers to draw yet: every value so far is \"not a number\"", text,
+                new Point(plot.Left + plot.Width / 2, plot.Top + plot.Height / 2), center: true, middle: true);
+            return;
+        }
         var span = Math.Max(1, (t1 - t0).TotalSeconds);
         double X(DateTime t) => plot.Left + (t - t0).TotalSeconds / span * plot.Width;
 
@@ -96,20 +102,24 @@ public sealed class MultiTrendChart : Control
 
         for (var i = 0; i < lines.Count; i++)
         {
-            var points = TrendStats.Downsample(lines[i], Math.Max(50, (int)plot.Width));
-            if (points.Count == 0) continue;
-            var binary = points.All(p => p.Value is 0 or 1);
+            // NaN and infinity are gaps: each stretch between them is its own figure, and RangeOf leaves them out of the scale.
+            var runs = TrendStats.DrawableRuns(lines[i], Math.Max(50, (int)plot.Width));
+            if (runs.Count == 0) continue;
+            var binary = runs.All(r => r.All(p => p.Value is 0 or 1));
             var geometry = new StreamGeometry();
             using (var g = geometry.Open())
             {
-                var prevY = Y(i, points[0].Value);
-                g.BeginFigure(new Point(X(points[0].Time), prevY), false, false);
-                for (var k = 1; k < points.Count; k++)
+                foreach (var points in runs)
                 {
-                    var y = Y(i, points[k].Value);
-                    if (binary) g.LineTo(new Point(X(points[k].Time), prevY), true, false); // hold the old state until the change
-                    g.LineTo(new Point(X(points[k].Time), y), true, false);
-                    prevY = y;
+                    var prevY = Y(i, points[0].Value);
+                    g.BeginFigure(new Point(X(points[0].Time), prevY), false, false);
+                    for (var k = 1; k < points.Count; k++)
+                    {
+                        var y = Y(i, points[k].Value);
+                        if (binary) g.LineTo(new Point(X(points[k].Time), prevY), true, false); // hold the old state until the change
+                        g.LineTo(new Point(X(points[k].Time), y), true, false);
+                        prevY = y;
+                    }
                 }
             }
             geometry.Freeze();
@@ -124,8 +134,9 @@ public sealed class MultiTrendChart : Control
             var rows = new List<(Color Color, string Text)> { (Colors.Transparent, at.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)) };
             for (var i = 0; i < lines.Count; i++)
             {
-                if (lines[i].Count == 0) continue;
-                var nearest = lines[i].MinBy(p => Math.Abs((p.Time - at).TotalSeconds));
+                var finite = lines[i].Where(p => double.IsFinite(p.Value)).ToList();
+                if (finite.Count == 0) continue;
+                var nearest = finite.MinBy(p => Math.Abs((p.Time - at).TotalSeconds));
                 var s = trend.Series[i];
                 rows.Add((Palette[i % Palette.Length], $"{s.Label}: {nearest.Value.ToString("0.##", CultureInfo.InvariantCulture)}{(s.Units.Length == 0 ? "" : " " + s.Units)}"));
                 dc.DrawEllipse(new SolidColorBrush(Palette[i % Palette.Length]), null, new Point(X(nearest.Time), Y(i, nearest.Value)), 3.5, 3.5);

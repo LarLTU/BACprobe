@@ -92,7 +92,15 @@ public sealed partial class MainViewModel
         IsExporting = true;
         try
         {
-            var (collected, failed) = await CollectAllAsync(new Progress<string>(m => Status = m));
+            List<ExportDevice> collected;
+            List<(DeviceRow Row, string Reason)> failed;
+            try { (collected, failed) = await CollectAllAsync(new Progress<string>(m => Status = m)); }
+            catch (Exception ex)
+            {
+                Status = $"Could not read the devices for the export: {ex.Message} Likely cause: the connection was closed or dropped while reading. " +
+                         "Next step: Scan again, then export again.";
+                return;
+            }
             if (collected.Count == 0)
             {
                 Status = "Could not read any device, so nothing was exported. Likely cause: network drop or the devices stopped answering. Next step: check the connection and try again.";
@@ -234,9 +242,10 @@ public sealed partial class MainViewModel
             if (failed.Count > 0) Status += $" NOT included: {string.Join("; ", failed)}.";
             ShowResult(Status, choice.Path);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
-            Status = $"Could not save the file: {ex.Message} Likely cause: it is open in Excel, or the folder is read-only. Next step: close the file or choose another location.";
+            // Any failure, not only the file system's: the Excel writer can throw too, and nothing here may reach the crash handler.
+            Status = ExportErrors.Explain(ex, choice.Path);
         }
     }
 

@@ -51,10 +51,14 @@ public sealed partial class MainViewModel
     /// <summary>A writable point while read-only is on: say why the override controls are not there.</summary>
     public bool ShowReadOnlyHint => CanWriteSelected && ReadOnlyMode;
 
-    /// <summary>This session's overrides on the selected point (Present_Value priorities only, not Out_Of_Service or mutes).</summary>
+    /// <summary>
+    /// This session's overrides on the selected point (Present_Value priorities only, not Out_Of_Service or mutes). Matched on the
+    /// device's address as well as its number: when two devices answer with one number, a rescan may list the other one, and
+    /// "Release my override" must not write to a controller this session never overrode.
+    /// </summary>
     private IReadOnlyList<TrackedOverride> MyOverridesOnSelected =>
         SelectedDevice is { } d && SelectedObject is { } o
-            ? _overrides.Active.Where(t => t.Priority is >= 1 and <= 16 && t.Device.InstanceId == d.Device.InstanceId && t.Point.Equals(o.Summary.Id)).ToList()
+            ? _overrides.Active.Where(t => t.Priority is >= 1 and <= 16 && DeviceKey.Of(t.Device) == DeviceKey.Of(d.Device) && t.Point.Equals(o.Summary.Id)).ToList()
             : [];
 
     /// <summary>Read-only is on, but this session left an override on the selected point: still offer to release it.</summary>
@@ -116,14 +120,18 @@ public sealed partial class MainViewModel
 
     private bool MyOutOfServiceOnSelected =>
         SelectedDevice is { } d && SelectedObject is { } o &&
-        _overrides.Active.Any(t => t.IsOutOfService && t.Device.InstanceId == d.Device.InstanceId && t.Point.Equals(o.Summary.Id));
+        _overrides.Active.Any(t => t.IsOutOfService && DeviceKey.Of(t.Device) == DeviceKey.Of(d.Device) && t.Point.Equals(o.Summary.Id));
     public string OutOfServiceButtonText => IsPointOutOfService ? "Put back in service..." : "Take out of service...";
+
+    /// <summary>The Read-only switch was flipped: tool windows that offer writes (Alarms' Acknowledge) update with it.</summary>
+    public event Action? ReadOnlyModeChanged;
 
     partial void OnReadOnlyModeChanged(bool value)
     {
         AppSettings.Update(s => s with { ReadOnly = value });
         if (_writer is not null) _writer.ReadOnly = value;
         OnPropertyChanged(nameof(ShowOutOfServicePanel));
+        ReadOnlyModeChanged?.Invoke();
     }
 
     /// <summary>Set by the window: confirm taking a point out of, or putting it back in, service.</summary>
@@ -370,10 +378,9 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(ShowOutOfServicePanel));
         RefreshReleaseChoices();
 
-        // A point that just went into fault (or got overridden) must join the filtered list, and one that recovered must leave it.
+        // Which rows the filtered list shows is kept up to date by live filtering (OnSelectedPointFilterChanged); only the count here.
         if (SelectedPointFilter?.Test is { } test)
         {
-            System.Windows.Data.CollectionViewSource.GetDefaultView(Objects).Refresh();
             var shown = Objects.Count(o => test(o.Summary));
             PointFilterStatus = shown == 0 && Objects.Count > 0 ? $"None of the {Objects.Count} points" : $"{shown} of {Objects.Count}";
         }

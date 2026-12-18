@@ -229,10 +229,13 @@ public partial class MainWindow : Window
             };
             vm.PickTrendFile = suggested =>
                 TrendWindow.PickFile(FileDialogs.ActiveOwner(this), suggested);
-            // Trend and alarm windows read through the connection that opened them: close them when it is replaced.
+            // These windows read through the connection and the device list that opened them: close them when it is replaced
+            // (a scan, a job opened, joining or leaving MS/TP), so none keeps asking a closed connection or a device that is gone.
+            // Closing, not rebinding: each one holds devices, rows and sessions from the old connection, and reopening one is a
+            // click (the watch list itself is kept). The chart window belongs to the watch window, so look at every window.
             vm.ConnectionReset += () =>
             {
-                foreach (var w in OwnedWindows.OfType<Window>().Where(w => w is TrendWindow or LiveTrendWindow or AlarmsWindow).ToList()) w.Close();
+                foreach (var w in Application.Current.Windows.OfType<Window>().Where(UsesConnection).ToList()) w.Close();
             };
             vm.PickExportFile = suggested =>
             {
@@ -245,6 +248,10 @@ public partial class MainWindow : Window
             vm.PickJobOpenPath = () => FileDialogs.Open(this, "Open job", "BACprobe job (*.bacprobe)|*.bacprobe|All files (*.*)|*.*");
         }
     }
+
+    /// <summary>Tool windows built on the current connection: they close when it is replaced.</summary>
+    private static bool UsesConnection(Window w) =>
+        w is TrendWindow or LiveTrendWindow or AlarmsWindow or WatchWindow or MultiTrendWindow or CompareWindow or FindWindow;
 
     /// <summary>Set while the leave prompt (and any release) is running, so a second Alt+F4 does not start a second, concurrent release.</summary>
     private bool _resolvingClose;

@@ -51,7 +51,7 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
     private readonly IReadOnlyList<DiscoveredDevice> _devices;
     private readonly AlarmReader _reader;
     private readonly Func<AlarmAckRequest, Task<WriteOutcome>> _acknowledge;
-    private readonly Func<uint, BacnetObjectId, Task> _goTo;
+    private readonly Func<DeviceKey, BacnetObjectId, Task> _goTo;
     private readonly Func<bool> _readOnly;
     private List<DeviceAlarms> _results = [];
     private CancellationTokenSource? _cts;
@@ -59,7 +59,7 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
     private readonly IAlarmLiveLink? _live;
 
     public AlarmsViewModel(IReadOnlyList<DiscoveredDevice> devices, AlarmReader reader, Func<AlarmAckRequest, Task<WriteOutcome>> acknowledge,
-        Func<uint, BacnetObjectId, Task> goTo, Func<bool> readOnly, IAlarmLiveLink? live = null)
+        Func<DeviceKey, BacnetObjectId, Task> goTo, Func<bool> readOnly, IAlarmLiveLink? live = null)
     {
         _devices = devices;
         _reader = reader;
@@ -134,6 +134,20 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
     private AlarmRow? _selectedRow;
 
     public bool HasFindings => Findings.Count > 0;
+
+    /// <summary>
+    /// The main window's Read-only switch was flipped while this window is open: Acknowledge (and Live) follow it straight away,
+    /// instead of keeping the state they had when the window opened.
+    /// </summary>
+    public void ReadOnlyChanged()
+    {
+        AcknowledgeCommand.NotifyCanExecuteChanged();
+        ToggleLiveCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(AckHint));
+    }
+
+    /// <summary>Raised once when the window closes (from <see cref="Dispose"/>), so the main window stops telling it about Read-only.</summary>
+    public event Action? Closed;
 
     /// <summary>Shown beside the Acknowledge button so a disabled button explains itself.</summary>
     public string AckHint => _readOnly() ? "Read-only mode is on: untick Read-only in the main window to acknowledge." : "";
@@ -238,11 +252,13 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
 
     /// <summary>Select the point in the main window, to see its properties, priority array and trend.</summary>
     [RelayCommand(CanExecute = nameof(CanGoToPoint))]
-    private Task GoToPointAsync() => _goTo(SelectedRow!.Event.Device.InstanceId, SelectedRow.Event.Point);
+    private Task GoToPointAsync() => _goTo(DeviceKey.Of(SelectedRow!.Event.Device), SelectedRow.Event.Point);
 
     /// <summary>The window closed: stop asking devices.</summary>
     public void Dispose()
     {
+        Closed?.Invoke();
+        Closed = null;
         if (_live is not null)
         {
             _live.Notified -= OnNotified;

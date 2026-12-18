@@ -140,16 +140,13 @@ public sealed partial class TrendViewModel(TrendLogReader reader, BacnetObjectId
         var choice = pickFile(SafeFileName(_logName));
         if (choice is null) return;
 
+        var (path, format) = choice.Value;
         try
         {
-            var (path, format) = choice.Value;
             await Task.Run(() => TrendExporter.Write(path, format, deviceName, deviceInstance, _logName, _info, _records));
             Status = $"Saved {_records.Count} record(s) to {path}.";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Status = $"Could not save the file: {ex.Message} Likely cause: it is open in Excel, or the folder is read-only. Next step: close the file or choose another location.";
-        }
+        catch (Exception ex) { Status = ExportErrors.Explain(ex, path); } // the Excel writer can throw too, not only the file system
     }
 
     [RelayCommand(CanExecute = nameof(IsBusy))]

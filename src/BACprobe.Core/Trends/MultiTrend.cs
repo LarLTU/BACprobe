@@ -47,7 +47,7 @@ public sealed class MultiTrend(IReadOnlyList<ChartSeries> series)
     /// <summary>The axis range for a line: its own min-max with a little room, or a fixed 0-1 for on/off.</summary>
     public static (double Min, double Max) RangeOf(IEnumerable<double> values)
     {
-        var list = values.ToList();
+        var list = values.Where(double.IsFinite).ToList(); // NaN and infinity are gaps, not part of the scale
         if (list.Count == 0) return (0, 1);
         if (list.All(v => v is 0 or 1)) return (0, 1);
         double min = list.Min(), max = list.Max();

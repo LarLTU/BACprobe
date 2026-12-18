@@ -151,18 +151,14 @@ public sealed partial class LiveTrendViewModel : ObservableObject, IDisposable
 
         var info = new TrendLogInfo($"Live trend of {PointName}", (uint)records.Count, null, null, true,
             TimeSpan.FromSeconds(IntervalSeconds), PointName, string.IsNullOrEmpty(Units) ? null : Units, null);
+        var (path, format) = choice.Value;
         try
         {
-            var (path, format) = choice.Value;
             await Task.Run(() => TrendExporter.Write(path, format, _deviceName, _deviceInstance, $"Live trend of {PointName}", info, records,
                 pcClock: true));
             Status = $"Saved {records.Count} sample(s) to {path}. Sampling carries on.";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Status = $"Could not save the file: {ex.Message} Likely cause: it is open in Excel, or the folder is read-only. " +
-                     "Next step: close the file or choose another location.";
-        }
+        catch (Exception ex) { Status = ExportErrors.Explain(ex, path) + " Sampling carries on."; }
     }
 
     private static string SafeFileName(string name) =>

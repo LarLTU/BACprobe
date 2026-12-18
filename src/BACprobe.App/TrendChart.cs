@@ -69,7 +69,15 @@ public sealed class TrendChart : Control
             return;
         }
 
-        var points = TrendStats.Downsample(raw, Math.Max(50, (int)plot.Width));
+        // NaN and infinity (a failed sensor, a device's "no reading") are gaps: the line breaks there and the scale ignores them.
+        var runs = TrendStats.DrawableRuns(raw, Math.Max(50, (int)plot.Width));
+        if (runs.Count == 0)
+        {
+            Label(dc, "No numbers to draw: every value is \"not a number\" (see the table)", text,
+                new Point(plot.Left + plot.Width / 2, plot.Top + plot.Height / 2), center: true);
+            return;
+        }
+        var points = runs.SelectMany(r => r).ToList();
         var binary = points.All(p => p.Value is 0 or 1);
         double min = points.Min(p => p.Value), max = points.Max(p => p.Value);
         if (binary) (min, max) = (0, 1);
@@ -81,7 +89,7 @@ public sealed class TrendChart : Control
             max += pad;
         }
 
-        DateTime t0 = points[0].Time, t1 = points[^1].Time;
+        DateTime t0 = raw[0].Time, t1 = raw[^1].Time; // the whole span, gaps at either end included
         var span = Math.Max(1, (t1 - t0).TotalSeconds);
         double X(DateTime t) => plot.Left + (t - t0).TotalSeconds / span * plot.Width;
         double Y(double v) => plot.Bottom - (v - min) / (max - min) * plot.Height;
@@ -104,19 +112,22 @@ public sealed class TrendChart : Control
         Label(dc, F(t0.AddSeconds(span / 2)), text, new Point(plot.Left + plot.Width / 2, plot.Bottom + 6), center: true);
         Label(dc, F(t1), text, new Point(plot.Right, plot.Bottom + 6), right: true);
 
-        // The line
+        // The line: one figure per stretch between gaps
         var geometry = new StreamGeometry();
         using (var g = geometry.Open())
         {
-            var prevY = Y(points[0].Value);
-            g.BeginFigure(new Point(X(points[0].Time), prevY), false, false);
-            for (var i = 1; i < points.Count; i++)
+            foreach (var run in runs)
             {
-                var x = X(points[i].Time);
-                var y = Y(points[i].Value);
-                if (binary) g.LineTo(new Point(x, prevY), true, false); // hold the old state until the change
-                g.LineTo(new Point(x, y), true, false);
-                prevY = y;
+                var prevY = Y(run[0].Value);
+                g.BeginFigure(new Point(X(run[0].Time), prevY), false, false);
+                for (var i = 1; i < run.Count; i++)
+                {
+                    var x = X(run[i].Time);
+                    var y = Y(run[i].Value);
+                    if (binary) g.LineTo(new Point(x, prevY), true, false); // hold the old state until the change
+                    g.LineTo(new Point(x, y), true, false);
+                    prevY = y;
+                }
             }
         }
         geometry.Freeze();

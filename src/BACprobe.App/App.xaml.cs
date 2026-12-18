@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Threading;
+using BACprobe.Core;
 
 namespace BACprobe.App;
 
@@ -12,7 +13,9 @@ public partial class App : Application
         DispatcherUnhandledException += OnUiThreadError;
         TaskScheduler.UnobservedTaskException += (_, args) =>
         {
-            CrashLog.Write(args.Exception, "background task");
+            // Closing a connection aborts the BACnet library's pending UDP receive, and the library never looks at that
+            // receive's result: noise, not a bug (see BackgroundErrors). Every other unobserved error still gets a file.
+            if (!BackgroundErrors.IsClosedSocketNoise(args.Exception)) CrashLog.Write(args.Exception, "background task");
             args.SetObserved();
         };
         AppDomain.CurrentDomain.UnhandledException += (_, args) => CrashLog.Write(args.ExceptionObject as Exception, "fatal");

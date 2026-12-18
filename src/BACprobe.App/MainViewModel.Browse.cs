@@ -53,10 +53,16 @@ public sealed partial class MainViewModel
         catch (Exception) when (!ct.IsCancellationRequested) { /* the flat list still has every point */ }
     }
 
+    // Whose objects the list holds once they have all been added (null while loading, or after a failed load), and the load
+    // itself: Go to point waits on these, so it never picks a point out of the previous device's list.
+    private DeviceRow? _objectsDevice;
+    private Task _objectsLoad = Task.CompletedTask;
+
     private async Task LoadObjectsAsync(DeviceRow? row)
     {
         _browseCts?.Cancel();
         StopLive();
+        _objectsDevice = null;
         Objects.Clear();
         Structure.Clear();
         OnPropertyChanged(nameof(HasStructure));
@@ -88,6 +94,7 @@ public sealed partial class MainViewModel
             if (cts.IsCancellationRequested) return;
             _pointCache[row.Instance] = new ExportDevice(row.Device, row.ExportName, summaries);
             foreach (var s in summaries) Objects.Add(new ObjectRow(s));
+            _objectsDevice = row;
             ExportSelectedCommand.NotifyCanExecuteChanged();
             Status = $"{ids.Count} objects in {name}. Select one to see its properties." +
                      (DeviceBrowser.DuplicatesNote(browser.DuplicatesRemoved) is { } dup ? " " + dup : "");
@@ -134,10 +141,13 @@ public sealed partial class MainViewModel
         watcher.PointChanged += summary => UiThread.Post(() =>
         {
             if (cts.IsCancellationRequested || !rows.TryGetValue(summary, out var row)) return;
-            row.Refresh(summary);
+            var flagsChanged = row.Refresh(summary);
             row.MarkChanged();
-            if (ReferenceEquals(SelectedObject, row)) UpdateOpenProperties(summary);
-            UpdateOverrideSummary();
+            var selected = ReferenceEquals(SelectedObject, row);
+            if (selected) UpdateOpenProperties(summary);
+            // A new value alone changes neither the filtered list nor the counts; the selected point's release choices follow its
+            // priority array, so that one is always brought up to date.
+            if (flagsChanged || selected) UpdateOverrideSummary();
         });
         _ = RunLiveAsync(watcher, cts.Token);
     }
@@ -174,6 +184,7 @@ public sealed partial class MainViewModel
             return;
         }
         foreach (var s in saved.Objects) Objects.Add(new ObjectRow(s));
+        _objectsDevice = row;
         UpdateOverrideSummary();
         ExportSelectedCommand.NotifyCanExecuteChanged();
         Status = $"{saved.Objects.Count} saved objects in {saved.Name}. These are the values from when the job was saved; Scan to read live.";

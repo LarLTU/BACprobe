@@ -122,7 +122,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<ObjectRow> Objects { get; } = [];
     public ObservableCollection<PropertyRow> Properties { get; } = [];
 
-    // The object list's Show filter: everything, only points with a problem, or only overridden points.
+    // The object list's Show filter: everything, only points with a problem, or only overridden points. A test may only look at
+    // what ObjectRow.HasProblem and IsOverridden show: those are the properties the list re-filters a row on when they change.
     public IReadOnlyList<PointFilterChoice> PointFilters { get; } =
     [
         new("All points", null),
@@ -136,6 +137,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnSelectedPointFilterChanged(PointFilterChoice? value)
     {
         var view = System.Windows.Data.CollectionViewSource.GetDefaultView(Objects);
+        // Live filtering: when a point goes into fault or is overridden (or recovers), WPF moves just that row in or out of the
+        // list. Calling Refresh() on every live update instead rebuilt the whole grid, cost CPU on big devices and could make
+        // the selection and the scroll position jump.
+        if (view is ICollectionViewLiveShaping { CanChangeLiveFiltering: true } live && live.IsLiveFiltering != true)
+        {
+            live.LiveFilteringProperties.Add(nameof(ObjectRow.HasProblem));
+            live.LiveFilteringProperties.Add(nameof(ObjectRow.IsOverridden));
+            live.IsLiveFiltering = true;
+        }
         view.Filter = value?.Test is { } test ? o => o is ObjectRow r && test(r.Summary) : null;
         UpdateOverrideSummary();
     }
@@ -442,7 +452,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         WatchSelectedCommand.NotifyCanExecuteChanged();
         Note.Target(SelectedDevice, SelectedObject);
-        _ = LoadObjectsAsync(value);
+        _objectsLoad = LoadObjectsAsync(value);
     }
 
     // The Note box (see NoteViewModel). Notes is the same store, for Save job and Open job.
