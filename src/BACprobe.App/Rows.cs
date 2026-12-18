@@ -23,6 +23,9 @@ public sealed class AdapterChoice(AdapterInfo info)
 {
     public AdapterInfo Info { get; } = info;
     public string Display => $"{Info.Address}  -  {Info.Name} ({Info.Cidr}){(Info.IsUp ? "" : " [down]")}{(Info.IsVirtual ? " [virtual]" : "")}";
+
+    /// <summary>What screen readers and the adapter box's type-ahead see for this row.</summary>
+    public override string ToString() => Display;
 }
 
 public sealed class PreflightRow(PreflightResult r)

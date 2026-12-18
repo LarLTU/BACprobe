@@ -9,7 +9,9 @@ namespace BACprobe.App;
 /// (a 1366×768 laptop at 125% scaling is only about 1093 DIPs wide):
 /// first the child marked <c>Shrink</c> gives up width down to its MinWidth, then children with a <c>HidePriority</c>
 /// above 0 are hidden, highest first, and the child marked <c>IsMoreButton</c> (a "More" drop-down offering the same commands)
-/// appears. Hidden children keep their size for measuring and are only set to Hidden, so the result never feeds back into itself.
+/// appears. If even that is too wide (the window at its minimum width with a long job name), children marked <c>ShrinkLast</c>
+/// give up width down to their MinWidth. Hidden children keep their size for measuring and are only set to Hidden, so the result
+/// never feeds back into itself.
 /// </summary>
 public sealed class OverflowPanel : Panel
 {
@@ -22,6 +24,11 @@ public sealed class OverflowPanel : Panel
         "Shrink", typeof(bool), typeof(OverflowPanel), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsParentMeasure));
     public static bool GetShrink(UIElement e) => (bool)e.GetValue(ShrinkProperty);
     public static void SetShrink(UIElement e, bool value) => e.SetValue(ShrinkProperty, value);
+
+    public static readonly DependencyProperty ShrinkLastProperty = DependencyProperty.RegisterAttached(
+        "ShrinkLast", typeof(bool), typeof(OverflowPanel), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsParentMeasure));
+    public static bool GetShrinkLast(UIElement e) => (bool)e.GetValue(ShrinkLastProperty);
+    public static void SetShrinkLast(UIElement e, bool value) => e.SetValue(ShrinkLastProperty, value);
 
     public static readonly DependencyProperty IsMoreButtonProperty = DependencyProperty.RegisterAttached(
         "IsMoreButton", typeof(bool), typeof(OverflowPanel), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsParentMeasure));
@@ -56,15 +63,7 @@ public sealed class OverflowPanel : Panel
         if (used > room)
         {
             // 1. The stretchy child (the adapter box) gives up width, down to its MinWidth.
-            for (var i = 0; i < n && used > room; i++)
-            {
-                if (InternalChildren[i] is not FrameworkElement f || !GetShrink(f) || !_shown[i]) continue;
-                var floor = f.MinWidth + f.Margin.Left + f.Margin.Right;
-                var take = Math.Min(Math.Max(0, _widths[i] - floor), used - room);
-                _widths[i] -= take;
-                used -= take;
-                f.Measure(new Size(_widths[i], availableSize.Height));
-            }
+            used = ShrinkMarked(GetShrink, used, room, availableSize.Height);
         }
         if (used > room)
         {
@@ -89,8 +88,26 @@ public sealed class OverflowPanel : Panel
                 used += give;
                 InternalChildren[i].Measure(new Size(_widths[i], availableSize.Height));
             }
+
+            // 4. Last resort: what is left gives up width too (the pre-flight label ends in an ellipsis).
+            if (used > room) used = ShrinkMarked(GetShrinkLast, used, room, availableSize.Height);
         }
         return new Size(double.IsInfinity(room) ? used : Math.Min(used, room), height);
+    }
+
+    /// <summary>Takes width from the shown children the test picks, each down to its MinWidth, until the line fits; returns the new total.</summary>
+    private double ShrinkMarked(Func<UIElement, bool> marked, double used, double room, double height)
+    {
+        for (var i = 0; i < InternalChildren.Count && used > room; i++)
+        {
+            if (InternalChildren[i] is not FrameworkElement f || !marked(f) || !_shown[i]) continue;
+            var floor = f.MinWidth + f.Margin.Left + f.Margin.Right;
+            var take = Math.Min(Math.Max(0, _widths[i] - floor), used - room);
+            _widths[i] -= take;
+            used -= take;
+            f.Measure(new Size(_widths[i], height));
+        }
+        return used;
     }
 
     protected override Size ArrangeOverride(Size finalSize)

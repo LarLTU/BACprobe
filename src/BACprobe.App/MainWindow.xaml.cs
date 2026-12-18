@@ -43,10 +43,16 @@ public partial class MainWindow : Window
 
     private void OnNetworkCheck(object sender, RoutedEventArgs e) => NetworkCheckPopup.IsOpen = true;
 
-    /// <summary>A toolbar button that opens its drop-down (named in its Tag). Clicking outside closes it.</summary>
+    /// <summary>
+    /// A toolbar button that opens its drop-down (named in its Tag). Clicking outside closes it. Keyboard focus moves into it, since
+    /// a drop-down is its own window that Tab never reaches (the More drop-down is the only way to Alarms and Watch list on a narrow screen).
+    /// </summary>
     private void OnOpenPopup(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: string name } && FindName(name) is System.Windows.Controls.Primitives.Popup popup) popup.IsOpen = true;
+        if (sender is not FrameworkElement { Tag: string name } || FindName(name) is not System.Windows.Controls.Primitives.Popup popup) return;
+        popup.IsOpen = true;
+        Dispatcher.BeginInvoke(() => popup.Child?.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.First)),
+            System.Windows.Threading.DispatcherPriority.Input);
     }
 
     /// <summary>A button clicked inside a drop-down (named in the sender's Tag): close it, so it does not stay over the window the button opens.</summary>

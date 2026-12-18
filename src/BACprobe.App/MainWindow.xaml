@@ -132,58 +132,16 @@
 
     <!-- Toolbar: pick the adapter, scan, and the tools used on every visit -->
     <Border DockPanel.Dock="Top" Padding="12,6" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="0,0,0,1">
-      <!-- The right-hand group is laid out first, so Read-only and Job always keep their room; the rest gives way (see OverflowPanel) -->
-      <DockPanel>
-        <!-- Right side: the read-only switch (it stays visible, and the title bar says READ-ONLY too), and the job -->
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
-          <ToggleButton IsChecked="{Binding ReadOnlyMode}" Padding="12,5" AutomationProperties.Name="Read-only mode"
-                        ToolTip="Read-only: look but do not touch. Nothing can be written or acknowledged while it is on. Remembered for next time.">
-            <!-- Not a ToggleButton style: one BasedOn the type falls back to the classic theme here -->
-            <TextBlock>
-              <TextBlock.Style>
-                <Style TargetType="TextBlock">
-                  <Setter Property="Text" Value="Read-only: off" />
-                  <Style.Triggers>
-                    <DataTrigger Binding="{Binding ReadOnlyMode}" Value="True">
-                      <Setter Property="Text" Value="🔒 Read-only" />
-                      <Setter Property="FontWeight" Value="SemiBold" />
-                    </DataTrigger>
-                  </Style.Triggers>
-                </Style>
-              </TextBlock.Style>
-            </TextBlock>
-          </ToggleButton>
-          <Grid Margin="6,0,0,0">
-            <Button x:Name="JobButton" Click="OnOpenPopup" Tag="JobPopup" Padding="12,5" AutomationProperties.Name="Job"
-                          IsHitTestVisible="{Binding IsOpen, ElementName=JobPopup, Converter={StaticResource Not}}"
-                          ToolTip="This site visit: its name and notes, and saving or opening a job file.">
-              <TextBlock Text="{Binding JobButtonText}" MaxWidth="150" TextTrimming="CharacterEllipsis" />
-            </Button>
-            <Popup x:Name="JobPopup" PlacementTarget="{Binding ElementName=JobButton}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" HorizontalOffset="-260">
-              <Border Style="{StaticResource FlyoutBorder}" Margin="0,4,0,0" Width="380">
-                <StackPanel>
-                  <TextBlock Text="Job name" />
-                  <TextBox x:Name="JobNameBox" Text="{Binding JobName, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"
-                           AutomationProperties.Name="Job name" ToolTip="A name for this site visit, e.g. City Hall. Saved in the job file and used as the EDE project name." />
-                  <TextBlock Text="Notes" Margin="0,10,0,0" />
-                  <TextBox Text="{Binding JobNotes, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0" Height="70" AcceptsReturn="True"
-                           TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Job notes"
-                           ToolTip="Notes for yourself, e.g. which panel or floor. Saved in the job file." />
-                  <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                    <Button Content="Save job..." Padding="12,4" Command="{Binding SaveJobCommand}"
-                            ToolTip="Save the devices, points, notes, watch list and write history to a .bacprobe file you can reopen later, even with no network." />
-                    <Button Content="Open job..." Padding="12,4" Margin="8,0,0,0" Command="{Binding OpenJobCommand}"
-                            ToolTip="Open a saved .bacprobe file and browse it offline." />
-                  </StackPanel>
-                </StackPanel>
-              </Border>
-            </Popup>
-          </Grid>
-        </StackPanel>
-
-      <app:OverflowPanel>
+      <!-- The right-hand group is an Auto column, so Read-only and Job always keep their room; the rest gives way (see OverflowPanel).
+           Clipped, so even a window at its minimum width never draws a button over Read-only. -->
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+      <app:OverflowPanel Grid.Column="0" ClipToBounds="True">
         <ComboBox app:OverflowPanel.Shrink="True" ItemsSource="{Binding Adapters}" SelectedItem="{Binding SelectedAdapter}"
-                  MaxWidth="290" MinWidth="170" AutomationProperties.Name="Network adapter"
+                  MaxWidth="290" MinWidth="170" TextSearch.TextPath="Display" AutomationProperties.Name="Network adapter"
                   ToolTip="The network adapter plugged into the building network.">
           <!-- Narrowed on a small screen: end the text with an ellipsis instead of cutting it mid-word (the list itself shows it in full) -->
           <ComboBox.ItemTemplate>
@@ -192,7 +150,7 @@
             </DataTemplate>
           </ComboBox.ItemTemplate>
         </ComboBox>
-        <Grid Margin="6,0,0,0">
+        <Grid Margin="6,0,0,0" MinWidth="110" app:OverflowPanel.ShrinkLast="True">
           <Button x:Name="PreflightButton" Click="OnOpenPopup" Tag="PreflightPopup" Padding="10,4" AutomationProperties.Name="Pre-flight checks"
                         IsHitTestVisible="{Binding IsOpen, ElementName=PreflightPopup, Converter={StaticResource Not}}"
                         ToolTip="Pre-flight checks for this adapter: click for details.">
@@ -265,7 +223,7 @@
                 app:OverflowPanel.HidePriority="4"
                 ToolTip="Work on an MS/TP trunk through a USB-RS485 adapter instead of BACnet/IP. It listens first, and only joins after you confirm." />
 
-        <Border Width="1" Margin="12,4" Background="{DynamicResource PanelBorderBrush}" />
+        <Border Width="1" Margin="12,4" Background="{DynamicResource PanelBorderBrush}" app:OverflowPanel.HidePriority="1" />
         <Button x:Name="FindToolbarButton" Content="Find..." Padding="12,5" Command="{Binding OpenFindCommand}" AutomationProperties.Name="Find point"
                 app:OverflowPanel.HidePriority="1"
                 ToolTip="Search every point on every device by name, description, type or value (Ctrl+F)." />
@@ -300,7 +258,54 @@
           </Popup>
         </Grid>
       </app:OverflowPanel>
-      </DockPanel>
+
+        <!-- Right side: the read-only switch (it stays visible, and the title bar says READ-ONLY too), and the job -->
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0">
+          <ToggleButton IsChecked="{Binding ReadOnlyMode}" Padding="12,5" AutomationProperties.Name="Read-only mode"
+                        ToolTip="Read-only: look but do not touch. Nothing can be written or acknowledged while it is on. Remembered for next time.">
+            <!-- Not a ToggleButton style: one BasedOn the type falls back to the classic theme here -->
+            <TextBlock>
+              <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                  <Setter Property="Text" Value="Read-only: off" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding ReadOnlyMode}" Value="True">
+                      <Setter Property="Text" Value="🔒 Read-only" />
+                      <Setter Property="FontWeight" Value="SemiBold" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+          </ToggleButton>
+          <Grid Margin="6,0,0,0">
+            <Button x:Name="JobButton" Click="OnOpenPopup" Tag="JobPopup" Padding="12,5" AutomationProperties.Name="Job"
+                          IsHitTestVisible="{Binding IsOpen, ElementName=JobPopup, Converter={StaticResource Not}}"
+                          ToolTip="This site visit: its name and notes, and saving or opening a job file.">
+              <TextBlock Text="{Binding JobButtonText}" MaxWidth="150" TextTrimming="CharacterEllipsis" />
+            </Button>
+            <Popup x:Name="JobPopup" PlacementTarget="{Binding ElementName=JobButton}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" HorizontalOffset="-260">
+              <Border Style="{StaticResource FlyoutBorder}" Margin="0,4,0,0" Width="380">
+                <StackPanel>
+                  <TextBlock Text="Job name" />
+                  <TextBox x:Name="JobNameBox" Text="{Binding JobName, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"
+                           AutomationProperties.Name="Job name" ToolTip="A name for this site visit, e.g. City Hall. Saved in the job file and used as the EDE project name." />
+                  <TextBlock Text="Notes" Margin="0,10,0,0" />
+                  <TextBox Text="{Binding JobNotes, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0" Height="70" AcceptsReturn="True"
+                           TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Job notes"
+                           ToolTip="Notes for yourself, e.g. which panel or floor. Saved in the job file." />
+                  <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                    <Button Content="Save job..." Padding="12,4" Command="{Binding SaveJobCommand}"
+                            ToolTip="Save the devices, points, notes, watch list and write history to a .bacprobe file you can reopen later, even with no network." />
+                    <Button Content="Open job..." Padding="12,4" Margin="8,0,0,0" Command="{Binding OpenJobCommand}"
+                            ToolTip="Open a saved .bacprobe file and browse it offline." />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </Popup>
+          </Grid>
+        </StackPanel>
+      </Grid>
     </Border>
 
     <!-- Status bar: what just happened, overrides left in place, and the write log -->
