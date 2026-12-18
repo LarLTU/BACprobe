@@ -9,6 +9,7 @@
     <app:NotConverter x:Key="Not" />
     <app:CountToVisibilityConverter x:Key="CountToVis" />
     <app:TextToVisibilityConverter x:Key="TextToVis" />
+    <app:FillHeightConverter x:Key="FillHeight" />
 
     <!-- A drop-down panel under a toolbar button: solid background and a thin border, in either theme -->
     <Style x:Key="FlyoutBorder" TargetType="Border">
@@ -645,8 +646,23 @@
             </StackPanel>
           </ScrollViewer>
 
-          <!-- A point: name, value, problems, actions -->
-          <StackPanel Grid.Row="0" Margin="14,12,14,6" Visibility="{Binding ShowPointDetail, Converter={StaticResource BoolToVis}}">
+          <!-- A point: one scrolling page. The properties fill whatever height is left, but never less than 240: on a short screen
+               (1366x768 at 125%) the whole pane scrolls instead, so the override buttons and properties can always be reached. -->
+          <ScrollViewer x:Name="PointScroll" Grid.Row="0" Grid.RowSpan="2" VerticalScrollBarVisibility="Auto"
+                        Visibility="{Binding ShowPointDetail, Converter={StaticResource BoolToVis}}">
+          <Grid>
+            <Grid.Height>
+              <MultiBinding Converter="{StaticResource FillHeight}" ConverterParameter="240">
+                <Binding Path="ViewportHeight" ElementName="PointScroll" />
+                <Binding Path="ActualHeight" ElementName="PointTop" />
+              </MultiBinding>
+            </Grid.Height>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+          <!-- Name, value, problems, actions -->
+          <StackPanel x:Name="PointTop" Grid.Row="0" Margin="14,12,14,6">
             <TextBlock Text="{Binding SelectedObject.Name}" Style="{DynamicResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis"
                        ToolTip="{Binding SelectedObject.Name}" />
             <TextBlock Opacity="0.75" Margin="0,2,0,0">
@@ -666,6 +682,9 @@
                        Visibility="{Binding SelectedObject.Override, Converter={StaticResource TextToVis}}" />
             <TextBlock Text="{Binding SelectedObject.Status}" Foreground="{DynamicResource FaultBrush}" FontWeight="SemiBold" TextWrapping="Wrap"
                        ToolTip="{Binding SelectedObject.StatusTooltip}" Visibility="{Binding SelectedObject.Status, Converter={StaticResource TextToVis}}" />
+            <!-- Every occupied priority slot, here and not only in the properties below, so it is seen without scrolling -->
+            <TextBlock Text="{Binding SelectedObject.OverrideTooltip}" TextWrapping="Wrap" Opacity="0.8" Margin="0,2,0,0"
+                       AutomationProperties.Name="Priority array" Visibility="{Binding SelectedObject.OverrideTooltip, Converter={StaticResource TextToVis}}" />
 
             <WrapPanel Margin="0,10,0,0">
               <Button Content="Trend live..." Padding="12,4" Margin="0,0,6,6" Command="{Binding TrendLiveCommand}" AutomationProperties.Name="Trend live"
@@ -739,7 +758,7 @@
           </StackPanel>
 
           <!-- Properties of the point: takes whatever room is left, and scrolls itself -->
-          <DockPanel Grid.Row="1" Margin="14,4,14,0" Visibility="{Binding ShowPointDetail, Converter={StaticResource BoolToVis}}">
+          <DockPanel Grid.Row="1" Margin="14,4,14,0">
             <TextBlock DockPanel.Dock="Top" Text="{Binding PropertiesHeader}" Style="{DynamicResource BodyStrongTextBlockStyle}" Margin="0,0,0,4"
                        TextTrimming="CharacterEllipsis" />
             <!-- Change the selected property (a setting, not an override): hidden in read-only mode -->
@@ -773,6 +792,8 @@
               </DataGrid.Columns>
             </DataGrid>
           </DockPanel>
+          </Grid>
+          </ScrollViewer>
 
           <!-- A note for the selected point (the device when no point is selected). Saved with the job; never written to a device. -->
           <Expander Grid.Row="2" Margin="14,8,14,12" Visibility="{Binding Note.CanNote, Converter={StaticResource BoolToVis}}">
