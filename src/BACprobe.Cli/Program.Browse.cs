@@ -137,7 +137,7 @@ internal static partial class Program
     }
 
     private static string ReadFailure(Exception ex) =>
-        ex is TimeoutException || ex.Message.Contains("Timeout", StringComparison.OrdinalIgnoreCase)
+        BACprobe.Core.BacnetFailure.IsTimeout(ex)
             ? "The device stopped answering (timeout).\n" +
               "  Likely cause: network drop, a busy controller, or a router dropping the request.\n" +
               "  Next step:    check the cable/Wi-Fi and run the command again."

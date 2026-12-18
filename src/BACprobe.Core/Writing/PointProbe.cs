@@ -72,7 +72,7 @@ public sealed class PointProber(BacnetClient client, DiscoveredDevice device)
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
                     if (ex.Message.Contains("UNKNOWN_PROPERTY", StringComparison.OrdinalIgnoreCase)) { anyAnswer = true; errors[p] = BacnetErrorCodes.ERROR_CODE_UNKNOWN_PROPERTY; }
-                    else if (ex.Message.Contains("Timeout", StringComparison.OrdinalIgnoreCase) || ex is TimeoutException) { /* silence */ }
+                    else if (BacnetFailure.IsTimeout(ex)) { /* silence */ }
                     else anyAnswer = true; // the device answered, just not usefully
                 }
             }
