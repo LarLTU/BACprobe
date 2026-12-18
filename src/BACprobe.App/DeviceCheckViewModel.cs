@@ -156,6 +156,12 @@ public sealed partial class DeviceCheckViewModel : ObservableObject, IDisposable
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
+            // A step that was under way when it failed would otherwise keep saying it is running.
+            foreach (var row in Steps.Where(r => r.State == CheckStepState.Running))
+            {
+                row.State = CheckStepState.Skipped;
+                row.Detail = "stopped: the check could not finish";
+            }
             Status = $"The check stopped: {ex.Message}. Likely cause: the connection closed or the adapter went away. " +
                      "Next step: scan again from the main window, then run the check again.";
         }

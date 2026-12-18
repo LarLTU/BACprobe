@@ -65,7 +65,8 @@ internal static partial class Program
                    --count small reads (default 5; 3 over MS/TP, where the address is the device's MAC and nothing is pinged). Prints
                    each step, then a verdict with likely cause and next step: answers ping but not BACnet, answers reads but not
                    Who-Is, Who-Is but no reads, slow for its medium, duplicate number, moved, not operational. No elevation needed for
-                   ping. Reads only. Exit code 5 means problems were found, 0 that it answers normally.
+                   ping. Reads only. Exit code 5 means problems were found, 0 that it answers normally. With --mstp it first waits
+                   (up to --wait 30 s) until any device answers a Who-Is, so BACprobe holds the token before anything is timed.
         bbmd       Read a BBMD's broadcast and foreign device tables (and each listed peer's broadcast table) and flag what looks
                    wrong: one-way peers, missing or duplicate entries, one-hop masks, two BBMDs on one subnet. Read-only.
         mstp-monitor  Listen to an MS/TP trunk through a USB-RS485 adapter WITHOUT transmitting. Reports the masters seen, how busy the

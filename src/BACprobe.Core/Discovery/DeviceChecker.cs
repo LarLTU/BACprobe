@@ -98,11 +98,12 @@ public sealed class DeviceChecker
         var readAt = DeviceCheckVerdict.ReadTarget(expected, facts.HeardFrom);
         var readAddress = readAt is null ? null : readAt == expected ? target.Address : AddressHeard(n, readAt);
         facts = facts with { ReadAddress = readAddress is null ? null : readAt };
-        // A router's own IP typed for a device behind it: only the I-Am shows the device is routed. Say so, and that ping reached the router.
-        if (!facts.Routed && readAddress is not null && AddressInfo.IsRouted(readAddress))
+        // Routed or not is decided by where the reads go: a router's own IP typed for a device behind it (only the I-Am shows it is routed;
+        // then ping reached the router), or a device that used to sit behind a router and now answers directly.
+        if (readAddress is not null)
         {
-            facts = facts with { Routed = true };
-            if (facts.Ping is { IsRouter: false } p && PingTargetFor(readAddress) is { } router && router.Ip.ToString() == p.Target)
+            facts = facts with { Routed = AddressInfo.IsRouted(readAddress) };
+            if (facts.Routed && facts.Ping is { IsRouter: false } p && PingTargetFor(readAddress) is { } router && router.Ip.ToString() == p.Target)
                 facts = facts with { Ping = p with { IsRouter = true } };
         }
         if (readAddress is null)
@@ -174,6 +175,7 @@ public sealed class DeviceChecker
     /// </summary>
     private async Task<WhoIsFacts> WhoIsAsync(uint n, Action send, TimeSpan wait, TimeSpan grace, string? via, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested(); // the window closed: send nothing more
         var answers = new ConcurrentDictionary<string, IAmHeard>(StringComparer.Ordinal);
         var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var clock = new Stopwatch();
@@ -229,6 +231,7 @@ public sealed class DeviceChecker
 
     private async Task<(ReadTry, BacnetValue?)> TimedReadAsync(BacnetAddress address, BacnetObjectId oid, BacnetPropertyIds prop, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var clock = Stopwatch.StartNew();
         try
         {

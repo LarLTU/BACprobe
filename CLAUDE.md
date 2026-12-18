@@ -277,7 +277,11 @@ by hand with the address's RoutedSource/RoutedDestination in the NPDU (the libra
 only the router); the broadcast also goes through the BBMD when registered; I-Ams are caught on `OnIam` for that number only (they also land in
 the current scan's set, harmlessly); reads are ReadProperty(Object_Name) one at a time, stopping after `MaxTimeoutsInARow`, then one
 System_Status read. New lesson `device-not-answering` plus rules for every title (`LessonsTests`). CLI `bacprobe check --device n [--address
-ip[:port] | MAC] [--count 5]` (works with `--mstp` and `--bbmd`; exit 0 healthy, 5 problems). App: "Check device..." on the device card (only
+ip[:port] | MAC] [--count 5]` (works with `--mstp` and `--bbmd`; exit 0 healthy, 5 problems; with `--mstp` it first asks Who-Is until any
+device answers, up to `--wait 30` s, because a fresh join sends nothing until the first token and the check's 3-4 s waits would run out first;
+the app's join already waits for devices). Routed is decided by where the reads go (cleared too when a once-routed device now answers
+directly); the "does not answer ping" note only when the IP pinged is the one BACnet answered from or through; a router's own IP typed for a
+device behind it gives no "did not answer a Who-Is sent to its address" note (real routers answer an un-routed Who-Is only for themselves). App: "Check device..." on the device card (only
 while connected; shown in read-only mode) and in the device list's right-click menu opens `DeviceCheckWindow` (`DeviceCheckViewModel`: number
 and address boxes prefilled from the picked device, whose exact address is used while the box is unchanged, so routed devices work; steps fill in
 live; `FindingRow`s; Run again; Copy as text; closes on `ConnectionReset`, cancels on close). Simulator: `--slow <ms>` makes the first device hold

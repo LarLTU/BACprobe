@@ -284,6 +284,52 @@ public class DeviceCheckTests
     }
 
     [Fact]
+    public void A_moved_device_pinged_at_its_old_address_is_not_said_to_ignore_ping()
+    {
+        // Ping went to 10.0.0.5 (where it was); BACnet answered from 10.0.0.7. Nothing is known about ping at the new address.
+        var r = Judge(Facts(PingNone, Silent, Heard("10.0.0.7:47808"), Reads(10), readAt: "10.0.0.7:47808"));
+        Assert.Contains(r.Findings, f => f.Title == "Device 5001 now answers from 10.0.0.7:47808");
+        Assert.DoesNotContain(r.Findings, f => f.Title.Contains("does not answer ping"));
+
+        // The router pinged is the one the reads went through: then the note holds.
+        const string behind = "network 1793, MAC 1 (via 10.0.0.9:47808)";
+        var routerPing = new PingFacts("10.0.0.9", true, [null, null]);
+        var viaRouter = Judge(Facts(routerPing, Heard(behind), Heard(behind), Reads(10), expected: behind, readAt: behind, routed: true));
+        Assert.Contains(viaRouter.Findings, f => f.Title == "The router 10.0.0.9 does not answer ping");
+    }
+
+    [Fact]
+    public void A_routed_device_with_a_silent_router_names_the_router_not_its_IP()
+    {
+        const string behind = "network 1001, MAC 3 (via 10.0.0.9:47808)";
+        var routerPing = new PingFacts("10.0.0.9", true, [null, null, null]);
+        var f = Assert.Single(Judge(Facts(routerPing, Silent, Silent, Timeouts(), expected: behind, readAt: behind, routed: true)).Findings);
+        Assert.Equal("Device 5001 did not answer at all", f.Title);
+        Assert.Contains("Its router 10.0.0.9", f.Detail);
+        Assert.DoesNotContain("Its IP", f.Detail);
+        Assert.Contains("router's power", f.NextStep);
+    }
+
+    [Fact]
+    public void A_typed_router_address_that_ignores_the_directed_WhoIs_is_not_a_note()
+    {
+        // A real router answers a Who-Is with no network number only for itself: silence there says nothing about the device.
+        const string behind = "network 1793, MAC 1 (via 10.0.0.9:47808)";
+        var r = Judge(Facts(PingOk with { Target = "10.0.0.9" }, Silent, Heard(behind), Reads(10), expected: "10.0.0.9:47808", readAt: behind, routed: true));
+        Assert.True(r.Healthy);
+        Assert.DoesNotContain(r.Findings, f => f.Title.Contains("did not answer a Who-Is sent"));
+    }
+
+    [Fact]
+    public void A_vendor_specific_status_is_not_called_read_only()
+    {
+        var r = Judge(Facts(PingOk, Heard(Here), Heard(Here), Reads(10), status: (BacnetDeviceStatus)64));
+        var f = Assert.Single(r.Findings, x => x.Title.Contains("reports its status as"));
+        Assert.Contains("vendor-specific", f.LikelyCause);
+        Assert.DoesNotContain("will not accept changes", f.LikelyCause);
+    }
+
+    [Fact]
     public void Options_send_less_over_MSTP_and_keep_counts_sane()
     {
         var ip = DeviceCheckOptions.For(sharedMedium: false);
@@ -436,6 +482,40 @@ public class DeviceCheckTests
         Assert.StartsWith("network 1793, MAC 1", result.Facts.ReadAddress);
         Assert.DoesNotContain(result.Findings, f => f.Title.Contains("now answers from"));
         Assert.Contains("router", result.Findings.First(f => f.Title.Contains("reads time out")).LikelyCause);
+    }
+
+    [Fact]
+    public async Task A_device_that_left_its_router_and_answers_directly_is_no_longer_routed()
+    {
+        var wire = new FakeTransport();
+        var now = FakeTransport.Ip("10.0.0.7:47808");
+        wire.OnSend = sent =>
+        {
+            if (sent is { Pdu: BacnetPduTypes.PDU_TYPE_UNCONFIRMED_SERVICE_REQUEST, Service: (byte)BacnetUnconfirmedServices.SERVICE_UNCONFIRMED_WHO_IS }
+                && sent.To.ToString() != "10.0.0.9:47808")
+                wire.Deliver(FakeTransport.IAm(5001), now); // only the broadcast finds it, at its new direct address
+        };
+        using var svc = DiscoveryService.ForTransport(wire, timeoutMs: 100);
+        svc.Start();
+        var wasRouted = AddressInfo.Restore(BacnetAddressTypes.IP, 0, new BacnetAddress(BacnetAddressTypes.IP, "10.0.0.9:47808").adr, 1001, [3]);
+        var result = await svc.CreateDeviceChecker().RunAsync(new DeviceCheckTarget(5001, wasRouted), Quick with { ReadCount = 1 });
+
+        Assert.Equal("10.0.0.7:47808", result.Facts.ReadAddress);
+        Assert.False(result.Facts.Routed);
+        Assert.DoesNotContain("router", result.Findings.First(f => f.Title.Contains("reads time out")).LikelyCause);
+    }
+
+    [Fact]
+    public async Task A_cancelled_check_sends_nothing()
+    {
+        var wire = new FakeTransport();
+        using var svc = DiscoveryService.ForTransport(wire, timeoutMs: 100);
+        svc.Start();
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            svc.CreateDeviceChecker().RunAsync(new DeviceCheckTarget(5001, FakeTransport.Ip(Here)), Quick, ct: cts.Token));
+        Assert.Empty(wire.Outbox);
     }
 
     /// <summary>Progress that reports on the calling thread, so the test sees every step before RunAsync returns.</summary>

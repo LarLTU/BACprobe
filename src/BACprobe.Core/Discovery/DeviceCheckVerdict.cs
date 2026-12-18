@@ -89,7 +89,9 @@ public static class DeviceCheckVerdict
                     "Broadcasts from this PC do not reach it: it is on another subnet, and no BBMD forwards to it (or this PC is not registered " +
                     "as a foreign device with one), or a switch or firewall drops broadcasts.",
                     "A normal scan will miss it. Register with a BBMD on its subnet (Scan options), and check the BBMD tables with Tools > Check BBMD."));
-            else if (f.Directed is { Answers.Count: 0, SendError: null } && broadcastHeard && !moved)
+            // A router's own IP typed for a device behind it: the directed Who-Is went to the router with no network number, and a real
+            // router answers that only for itself, so silence there says nothing about the device.
+            else if (f.Directed is { Answers.Count: 0, SendError: null } && broadcastHeard && !moved && !OnlyViaExpected(f))
                 list.Add(new(FindingSeverity.Info, $"Device {n} did not answer a Who-Is sent to its address",
                     $"It answered the broadcast Who-Is, but not the one sent straight to it within {f.Directed.Waited.TotalSeconds:0.#} s. " +
                     "(An I-Am that came later than that is counted under the broadcast: the two cannot be told apart.)",
@@ -182,13 +184,18 @@ public static class DeviceCheckVerdict
                     "Look at the controller's own status (LEDs, vendor tool). A restart may help once the cause is known."),
                 BacnetDeviceStatus.BACKUP_IN_PROGRESS => (FindingSeverity.Info,
                     "Someone is backing it up right now.", "Nothing to do; it should go back to operational when the backup ends."),
-                _ => (FindingSeverity.Info, "The controller is running but will not accept changes.", "Nothing to fix unless you need to write to it."),
+                BacnetDeviceStatus.OPERATIONAL_READONLY => (FindingSeverity.Info,
+                    "The controller is running but will not accept changes.", "Nothing to fix unless you need to write to it."),
+                _ => (FindingSeverity.Info, "The controller reports a status that is not part of the standard list (vendor-specific).",
+                    "Look the value up in the vendor's documentation or tool if the controller misbehaves."),
             };
             list.Add(new(severity, $"{who} reports its status as {DeviceCheckText.StatusName(status)}",
                 "From its System_Status property.", cause, next));
         }
 
-        if (f.Ping is { Answered: 0 } p && p.Error is null && (heard.Count > 0 || t.Talked))
+        // Only when the IP pinged is the one BACnet answered from (or the router it came through): a device that moved was pinged at
+        // its old address, which says nothing about the new one.
+        if (f.Ping is { Answered: 0 } p && p.Error is null && (heard.Count > 0 || t.Talked) && PingedWhereItAnswered(f, p))
             list.Add(new(FindingSeverity.Info, $"{(p.IsRouter ? $"The router {p.Target}" : $"Device {n}")} does not answer ping",
                 "BACnet works, so this only means ICMP (ping) is blocked or switched off.",
                 "Many controllers, routers and firewalls ignore ping on purpose.",
@@ -207,6 +214,25 @@ public static class DeviceCheckVerdict
         f.ExpectedAddress is { } a && System.Net.IPEndPoint.TryParse(a, out _) ? a : f.Ping!.Target;
 
     private static bool IsRoutedText(string address) => address.StartsWith("network ", StringComparison.Ordinal);
+
+    /// <summary>Every I-Am came through the router at the expected address: the address typed was the router's own.</summary>
+    private static bool OnlyViaExpected(DeviceCheckFacts f) =>
+        f.ExpectedAddress is { } e && f.HeardFrom.Count > 0 && !f.HeardFrom.Contains(e)
+        && f.HeardFrom.All(h => h.EndsWith($"(via {e})", StringComparison.Ordinal));
+
+    /// <summary>The IP of an address as Describe writes it: "10.0.0.5:47808", or the router's for "network 1001, MAC 3 (via 10.0.0.9:47808)".</summary>
+    internal static string? HostOf(string address)
+    {
+        var at = address.LastIndexOf("(via ", StringComparison.Ordinal);
+        var ip = at >= 0 ? address[(at + 5)..].TrimEnd(')') : address;
+        return System.Net.IPEndPoint.TryParse(ip, out var ep) ? ep.Address.ToString() : null;
+    }
+
+    private static bool PingedWhereItAnswered(DeviceCheckFacts f, PingFacts p)
+    {
+        IReadOnlyList<string> answeredFrom = f.ReadAddress is { } r && f.Timings.Talked ? [r] : f.HeardFrom;
+        return answeredFrom.Any(a => HostOf(a) == p.Target);
+    }
 
     private static bool Says(ReadTry r, string code) => r.Error?.Contains(code, StringComparison.OrdinalIgnoreCase) == true;
 
@@ -253,7 +279,11 @@ public static class DeviceCheckVerdict
                 asked,
                 "It is off, unplugged from the trunk, set to another MAC or baud rate, or its device number is not the one asked for.",
                 "Check its power and trunk wiring, its MAC and baud settings, and listen to the trunk with the MS/TP monitor to see whether it takes the token.");
-        var pingNote = f.Ping is { } p ? (p.Error is null ? $" Its IP {p.Target} did not answer ping either." : $" Ping could not be sent: {p.Error}.") : "";
+        var pingNote = f.Ping is { } p
+            ? p.Error is not null ? $" Ping could not be sent: {p.Error}."
+            : p.IsRouter ? $" Its router {p.Target} (the IP it is reached through; the device itself has no IP) did not answer ping either."
+            : $" Its IP {p.Target} did not answer ping either."
+            : "";
         return new(FindingSeverity.Problem, $"Device {n} did not answer at all",
             asked + pingNote,
             f.Routed
@@ -262,7 +292,9 @@ public static class DeviceCheckVerdict
                     ? "It is off or unplugged, it has another device number, or it is on a network this PC cannot reach."
                     : "It is off or unplugged, has another IP address, or is on a network this PC cannot reach (wrong subnet, VLAN or VPN). " +
                       "Many controllers ignore ping, so that alone is not proof.",
-            f.ExpectedAddress is null
+            f.Routed
+                ? "Check the router's power, network cable and link lights first, then the trunk behind it (MS/TP monitor) and the device's power."
+                : f.ExpectedAddress is null
                 ? "Check the device number, then scan to see what answers. Check the controller's power and network cable."
                 : "Check the controller's power, network cable and link lights, and that its address has not changed (scan again).");
     }
