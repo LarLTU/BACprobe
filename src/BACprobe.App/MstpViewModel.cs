@@ -16,7 +16,7 @@ namespace BACprobe.App;
 public sealed partial class MstpViewModel : ObservableObject, IDisposable
 {
     private const string AutoBaud = "Auto-detect";
-    private static readonly string[] BaudNames = [AutoBaud, "9600", "19200", "38400", "76800", "115200"];
+    private static readonly string[] BaudNames = [AutoBaud, "9600", "19200", "38400", "57600", "76800", "115200"];
 
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private MstpMonitor? _monitor;
