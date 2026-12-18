@@ -142,7 +142,8 @@ Learned the hard way:
   Closing a connection (`DiscoveryService.Dispose`, so app rescan/open job/exit and every CLI command) first sends Delete-Foreign-Device-Table-Entry
   (`BvlcTables.DeleteFdtEntryRequest`, Annex J.2.7: 81 08 000A + the entry's IPv4 and port) for the socket's own address, from that socket, and
   waits up to 0.5 s (`ForeignDeviceRegistration.Unregister`, never throws; a NAK 0x0050 or silence is fine, the entry expires by TTL). Only after a
-  registration succeeded. Before this, every connection left an FDT entry behind (each socket has a new port). Behind NAT the BBMD lists another
+  registration succeeded. The wait is synchronous (Dispose cannot await), so with a silent BBMD a rescan pauses the app for that 0.5 s. Registering the
+  same connection with a different BBMD deletes the entry at the old one first. Before this, every connection left an FDT entry behind (each socket has a new port). Behind NAT the BBMD lists another
   address, so the delete is refused and the entry just expires. The simulator BBMD removes the entry or NAKs. Checked against it with the CLI.
 - `BacnetClient.WritePropertyAsync` takes `byte?` priority.
 - ClosedXML's `SaveAs(path)` rejects non-.xlsx extensions; save to a stream (the exporter writes a temp file first).

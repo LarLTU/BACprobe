@@ -93,6 +93,8 @@ public sealed class DiscoveryService : IDisposable
             throw new InvalidOperationException("A BBMD only exists on BACnet/IP, and this connection is MS/TP.\n" +
                                                 "  Likely cause: a BBMD address was given together with an MS/TP port.\n" +
                                                 "  Next step:    leave the BBMD out when connecting through MS/TP.");
+        // Same socket: registering again with the same BBMD just refreshes the entry; a different BBMD would keep the old one until its TTL.
+        if (BbmdRegistration is { } old && !old.Target.EndPoint.Equals(target.EndPoint)) old.Unregister(BbmdUnregisterWait);
         BbmdRegistration?.Dispose();
         var registration = new Bbmd.ForeignDeviceRegistration(new Bbmd.LibraryBvlcLink(ip, _client), target);
         BbmdRegistration = registration;
