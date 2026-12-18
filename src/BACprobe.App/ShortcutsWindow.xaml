@@ -6,8 +6,7 @@
   <!-- Built from the Core ShortcutTable, the same list the key bindings, menus and tooltips use, so it cannot drift from them -->
   <DockPanel Margin="20,16,20,16">
     <TextBlock DockPanel.Dock="Top" Text="Keyboard shortcuts" Style="{DynamicResource SubtitleTextBlockStyle}" />
-    <TextBlock DockPanel.Dock="Top" Margin="0,4,0,12" TextWrapping="Wrap" Opacity="0.8"
-               Text="No shortcut writes to a device. Ctrl+Enter only opens the confirmation, which names the priority and starts with Cancel focused. Restart, mute, out of service, releasing someone else's priority, acknowledging alarms and turning Read-only off are buttons only." />
+    <TextBlock x:Name="SafetyText" DockPanel.Dock="Top" Margin="0,4,0,12" TextWrapping="Wrap" Opacity="0.8" />
     <Button DockPanel.Dock="Bottom" Content="Close" Padding="20,5" Margin="0,12,0,0" HorizontalAlignment="Right" Click="OnClose" />
     <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
       <ItemsControl x:Name="Groups" AutomationProperties.Name="Keyboard shortcuts" Focusable="False">

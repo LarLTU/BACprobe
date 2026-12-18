@@ -72,6 +72,8 @@ public enum ShortcutKey
     D1, D2, D3,
     A, C, D, E, F, L, O, R, S, W,
     Enter, Escape,
+    // Not used by any shortcut: listed so the text-box keys below can be written down and tested against.
+    V, X, Y, Z, Back, Delete, Home, End, Left, Right, Up, Down, Space, Tab,
 }
 
 /// <summary>A key plus modifiers.</summary>
@@ -123,7 +125,7 @@ public static class ShortcutTable
     public const string FilesGroup = "Site and files";
     public const string ToolsGroup = "Find, alarms and watch";
     public const string MoveGroup = "Moving around";
-    public const string PointGroup = "The selected point";
+    public const string PointGroup = "The selected point or device";
     public const string WindowsGroup = "Windows and help";
 
     public static IReadOnlyList<Shortcut> All { get; } =
@@ -219,11 +221,30 @@ public static class ShortcutTable
     /// Keys a text box (or a list) needs for itself: a main-window shortcut on one of these would take it away from the box the
     /// cursor is in. Scoped shortcuts on a list may reuse Ctrl+C there (no text to copy in a list).
     /// </summary>
-    public static IReadOnlySet<KeyChord> TextEditingKeys { get; } = new HashSet<KeyChord>
+    public static IReadOnlySet<KeyChord> TextEditingKeys { get; } = BuildTextEditingKeys();
+
+    private static HashSet<KeyChord> BuildTextEditingKeys()
     {
-        KeyChord.Ctrl(ShortcutKey.A), KeyChord.Ctrl(ShortcutKey.C), KeyChord.CtrlShift(ShortcutKey.C),
-        new(ShortcutKey.Enter), KeyChord.Shift(ShortcutKey.Enter), KeyChord.Ctrl(ShortcutKey.Enter), new(ShortcutKey.Escape),
-    };
+        var keys = new HashSet<KeyChord>
+        {
+            new(ShortcutKey.Enter), KeyChord.Shift(ShortcutKey.Enter), KeyChord.Ctrl(ShortcutKey.Enter), new(ShortcutKey.Escape),
+            new(ShortcutKey.Tab), KeyChord.Shift(ShortcutKey.Tab), KeyChord.Ctrl(ShortcutKey.Tab), new(ShortcutKey.Space),
+        };
+        // Select all, copy, cut, paste, undo, redo (Ctrl+Shift+Z too, as some programs have it).
+        foreach (var k in new[] { ShortcutKey.A, ShortcutKey.C, ShortcutKey.X, ShortcutKey.V, ShortcutKey.Z, ShortcutKey.Y })
+            keys.Add(KeyChord.Ctrl(k));
+        keys.Add(KeyChord.CtrlShift(ShortcutKey.Z));
+        // Editing and moving by character or word, with and without Shift to select.
+        foreach (var k in new[] { ShortcutKey.Back, ShortcutKey.Delete, ShortcutKey.Home, ShortcutKey.End, ShortcutKey.Left, ShortcutKey.Right,
+                     ShortcutKey.Up, ShortcutKey.Down })
+        {
+            keys.Add(new KeyChord(k));
+            keys.Add(KeyChord.Shift(k));
+            keys.Add(KeyChord.Ctrl(k));
+            keys.Add(KeyChord.CtrlShift(k));
+        }
+        return keys;
+    }
 
     /// <summary>The scopes that sit inside the main window, where a main-window gesture already applies.</summary>
     public static bool IsInsideMainWindow(ShortcutScope scope) =>

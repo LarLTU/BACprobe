@@ -274,7 +274,7 @@
                 <Button Content="{app:Tip Alarms, Text=Alarms...}" Command="{Binding OpenAlarmsCommand}" AutomationProperties.Name="Alarms (more)"
                         Visibility="{Binding Visibility, ElementName=AlarmsToolbarButton, Converter={StaticResource InMore}}"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,5" Margin="0,2" />
-                <Button Content="{Binding WatchButtonText}" Command="{Binding OpenWatchCommand}" AutomationProperties.Name="Watch list (more)"
+                <Button x:Name="MoreWatchButton" Content="{Binding WatchButtonText}" Command="{Binding OpenWatchCommand}" AutomationProperties.Name="Watch list (more)"
                         Visibility="{Binding Visibility, ElementName=WatchToolbarButton, Converter={StaticResource InMore}}"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,5" Margin="0,2" />
                 <Button Content="Connect to MS/TP trunk..." Command="{Binding ConnectMstpCommand}" AutomationProperties.Name="Connect to MS/TP (more)"
@@ -288,8 +288,8 @@
 
         <!-- Right side: the read-only switch (it stays visible, and the title bar says READ-ONLY too), and the job -->
         <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0">
-          <ToggleButton IsChecked="{Binding ReadOnlyMode}" Padding="12,5" AutomationProperties.Name="Read-only mode"
-                        ToolTip="Read-only: look but do not touch. Nothing can be written or acknowledged while it is on. Remembered for next time. Ctrl+Shift+R turns it on; only a click turns it off.">
+          <!-- Tooltip set in MainWindow.Shortcuts.cs (it names the Read-only on key from the shortcut table) -->
+          <ToggleButton x:Name="ReadOnlyToggle" IsChecked="{Binding ReadOnlyMode}" Padding="12,5" AutomationProperties.Name="Read-only mode">
             <!-- Not a ToggleButton style: one BasedOn the type falls back to the classic theme here -->
             <TextBlock>
               <TextBlock.Style>
@@ -887,8 +887,7 @@
                               DisplayMemberPath="Label" AutomationProperties.Name="State to write"
                               Visibility="{Binding IsStateSelected, Converter={StaticResource BoolToVis}}" />
                     <TextBox x:Name="OverrideValueBox" Text="{Binding WriteValueText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Value to write"
-                             Visibility="{Binding IsNotStateSelected, Converter={StaticResource BoolToVis}}"
-                             ToolTip="A number for analog points; 1, 2, 3... for multi-state points whose states have no names. F2 comes here; Ctrl+Enter opens the Write... confirmation." />
+                             Visibility="{Binding IsNotStateSelected, Converter={StaticResource BoolToVis}}" />
                   </Grid>
                 </DockPanel>
                 <DockPanel Margin="0,6,0,0">

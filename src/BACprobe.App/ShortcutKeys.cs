@@ -28,6 +28,20 @@ internal static class ShortcutKeys
         ShortcutKey.W => Key.W,
         ShortcutKey.Enter => Key.Enter,
         ShortcutKey.Escape => Key.Escape,
+        ShortcutKey.V => Key.V,
+        ShortcutKey.X => Key.X,
+        ShortcutKey.Y => Key.Y,
+        ShortcutKey.Z => Key.Z,
+        ShortcutKey.Back => Key.Back,
+        ShortcutKey.Delete => Key.Delete,
+        ShortcutKey.Home => Key.Home,
+        ShortcutKey.End => Key.End,
+        ShortcutKey.Left => Key.Left,
+        ShortcutKey.Right => Key.Right,
+        ShortcutKey.Up => Key.Up,
+        ShortcutKey.Down => Key.Down,
+        ShortcutKey.Space => Key.Space,
+        ShortcutKey.Tab => Key.Tab,
         _ => throw new ArgumentOutOfRangeException(nameof(key), key, "No WPF key for this shortcut key."),
     };
 
@@ -46,6 +60,16 @@ internal static class ShortcutKeys
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         return key == ToKey(keys.Key) && Keyboard.Modifiers == ToModifiers(keys.Modifiers);
     }
+}
+
+/// <summary>Bound text with an action's keys on the end ("Watch list (3)... (Ctrl+Shift+D)"): a Binding's StringFormat does nothing on a Button's object Content.</summary>
+internal sealed class WithKeysConverter(ShortcutAction action) : System.Windows.Data.IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) =>
+        ShortcutTable.WithKeys(value as string ?? "", action);
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) =>
+        throw new NotSupportedException();
 }
 
 /// <summary>A menu item's gesture text from the shortcut table: <c>InputGestureText="{app:Gesture OpenJob}"</c>.</summary>

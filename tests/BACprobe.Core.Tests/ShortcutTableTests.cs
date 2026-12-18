@@ -39,6 +39,17 @@ public class ShortcutTableTests
         Assert.DoesNotContain(inner, s => main.Contains(s.Keys));
     }
 
+    [Theory]
+    [InlineData(ShortcutKey.V)]
+    [InlineData(ShortcutKey.Z)]
+    [InlineData(ShortcutKey.Y)]
+    [InlineData(ShortcutKey.X)]
+    [InlineData(ShortcutKey.A)]
+    public void Paste_undo_redo_cut_and_select_all_count_as_text_box_keys(ShortcutKey key)
+    {
+        Assert.Contains(KeyChord.Ctrl(key), ShortcutTable.TextEditingKeys);
+    }
+
     [Fact]
     public void Esc_and_Ctrl_W_are_used_only_for_closing()
     {

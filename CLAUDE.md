@@ -383,13 +383,19 @@ Keyboard shortcuts (Dec 2026; checked in the app against `simulate --first 6001 
 - No shortcut writes or confirms. `ShortcutAction` has no member for restart, mute, out of service, release of others' slots, acknowledge,
   Read-only off or MS/TP join (tested by name). Every confirmation that sends something to a device (write/release, property change, out of
   service, device actions, acknowledge, alarm listen) opens with Cancel focused (`MainWindow.CancelFocused`); the leave/earlier-session prompts
-  keep Release focused (giving control back is the safe answer there). `PromptWindow` ignores Enter and Space while a key that was down when it
-  opened is still held, when repeating, or with a modifier: WPF's `IsRepeat` only compares with the previous key-down, so holding Ctrl+Enter
-  would otherwise reach a button. This was seen in testing: a posted Enter on a deliberately focused confirm button wrote to the simulator.
+  keep Release focused (giving control back is the safe answer there). `PromptWindow` ignores Enter and Space on a BUTTON (text boxes in a prompt
+  still get them) while a key that was down when it opened is still held, when repeating, or with a modifier: WPF's `IsRepeat` only compares with
+  the previous key-down, so holding Ctrl+Enter would otherwise reach a button. A held key is forgotten once it is seen up (on Activated and on each
+  key), so it cannot stay blocked after being released elsewhere. This was seen in testing: a posted Enter on a deliberately focused confirm
+  button wrote to the simulator.
+- Main-window keys must not be text-box keys: `ShortcutTable.TextEditingKeys` (Enter, Esc, Tab, Space, Ctrl+A/C/X/V/Z/Y, Ctrl+Shift+Z, and the
+  editing/arrow keys with Shift/Ctrl) is what the tests check against. A toolbar twin in More shows its keys through `WithKeysConverter`
+  (a Fluent Button ignores StringFormat/ContentStringFormat on bound Content).
 - Testing tip: several agent threads share this desktop (and `%LOCALAPPDATA%\BACprobe`), and Larry may be using it, so never SendInput keys.
   The shortcut checks used a scratch `DOTNET_STARTUP_HOOKS` assembly with a named pipe that raises PreviewKeyDown/KeyDown on a chosen element on
   the UI thread, with modifiers set by `SetKeyboardState` on that thread (KeyGesture reads `GetKeyState`). It needs no foreground window. Keys into an
-  open modal prompt were posted to the prompt's HWND with `AttachThreadInput` + `SetKeyboardState`. A hook call that opens a modal blocks until it
+  open modal prompt were posted to the prompt's HWND from the hook's own thread (`AttachThreadInput` from another process resets the UI thread's
+  key state, which made a "held" Enter look released and let it through: a harness artifact, not something a real held key can do). A hook call that opens a modal blocks until it
   closes, so open prompts with a fire-and-forget call. An exception in a hook call reaches the app's handler and writes a `crash-*.txt`: delete it.
 - Testing tip: this PC's console session renders WPF normally at 125% (DPI 120), but focus-steal prevention blocks SetForegroundWindow, so keys sent
   with keybd_event go to another window. Post WM_KEYDOWN/WM_KEYUP to the window's HWND after putting focus inside it with UIA `SetFocus()`.

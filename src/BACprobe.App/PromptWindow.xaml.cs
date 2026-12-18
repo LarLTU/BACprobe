@@ -57,14 +57,21 @@ public partial class PromptWindow : Window
         var held = new HashSet<System.Windows.Input.Key>();
         foreach (var k in (System.Windows.Input.Key[])[System.Windows.Input.Key.Enter, System.Windows.Input.Key.Space])
             if (System.Windows.Input.Keyboard.IsKeyDown(k)) held.Add(k);
+        // A key let go before the prompt was active never sends its key-up here: forget it once it is up (on activation, or the next key).
+        void ForgetReleased() => held.RemoveWhere(System.Windows.Input.Keyboard.IsKeyUp);
+        Activated += (_, _) => ForgetReleased();
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key is not (System.Windows.Input.Key.Enter or System.Windows.Input.Key.Space)) return;
+            if (!held.Contains(e.Key)) ForgetReleased();
+            // Only on a button: Space and Enter in the type-to-confirm and password boxes are typing.
+            if (e.Key is not (System.Windows.Input.Key.Enter or System.Windows.Input.Key.Space)
+                || System.Windows.Input.Keyboard.FocusedElement is not System.Windows.Controls.Primitives.ButtonBase) return;
             if (held.Contains(e.Key) || e.IsRepeat || System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.None) e.Handled = true;
         };
         PreviewKeyUp += (_, e) =>
         {
-            if (held.Remove(e.Key)) e.Handled = true; // the release of a key pressed before the prompt: Space clicks on key-up
+            // The release of a key pressed before the prompt: Space clicks a button on key-up, so it must not count as a press here.
+            if (held.Remove(e.Key) && System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.Primitives.ButtonBase) e.Handled = true;
         };
         _expected = content.TypeToConfirm;
         if (_expected is not null && ButtonPanel.Children.Count > 0) ButtonPanel.Children[0].IsEnabled = false; // until the number is typed

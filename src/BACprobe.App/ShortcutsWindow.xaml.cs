@@ -15,6 +15,9 @@ public partial class ShortcutsWindow : Window, IToolWindow
         Groups.ItemsSource = ShortcutTable.Grouped()
             .Select(g => new ShortcutGroupRow(g.Group, g.Entries.Select(s => new ShortcutRow(s)).ToList()))
             .ToList();
+        SafetyText.Text = $"No shortcut writes to a device. {ShortcutTable.KeysFor(ShortcutAction.OpenWriteConfirmation)} only opens the confirmation, " +
+            "which names the priority and starts with Cancel focused. Restart, mute, out of service, releasing someone else's priority, " +
+            "acknowledging alarms and turning Read-only off are buttons only.";
         Closed += (_, _) => _open = null;
     }
 
