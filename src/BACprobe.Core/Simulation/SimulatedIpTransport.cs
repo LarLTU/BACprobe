@@ -18,7 +18,22 @@ internal sealed class SimulatedIpTransport(int port, string localEndpointIp)
     public void MarkAnswered(BacnetAddress requester, byte invokeId) =>
         _answered[(requester.ToString(), invokeId)] = DateTime.UtcNow;
 
+    /// <summary>Hold every message this long before it goes out (<c>simulate --slow</c>): a slow, busy controller.</summary>
+    public TimeSpan Delay { get; set; }
+
     public override int Send(byte[] buffer, int offset, int dataLength, BacnetAddress address, bool waitForTransmission, int timeout)
+    {
+        if (Delay > TimeSpan.Zero)
+        {
+            // The library reuses its buffers, so send a copy, later, from the thread pool (the receive thread must not wait).
+            var copy = buffer.AsSpan(0, offset + dataLength).ToArray();
+            _ = Task.Delay(Delay).ContinueWith(_ => SendNow(copy, offset, dataLength, address, waitForTransmission, timeout), TaskScheduler.Default);
+            return dataLength;
+        }
+        return SendNow(buffer, offset, dataLength, address, waitForTransmission, timeout);
+    }
+
+    private int SendNow(byte[] buffer, int offset, int dataLength, BacnetAddress address, bool waitForTransmission, int timeout)
     {
         if (IsReject(buffer, offset, dataLength, out var invokeId) && _answered.TryRemove((address.ToString(), invokeId), out _))
             return dataLength; // already answered: pretend it went

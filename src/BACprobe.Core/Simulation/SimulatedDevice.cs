@@ -64,6 +64,9 @@ public sealed class SimulatedDevice : IDisposable
     }
 
     public SimulatedDeviceModel Model { get; }
+
+    /// <summary>How long every answer is held back (<c>simulate --slow</c>); zero = answer at once.</summary>
+    public TimeSpan ResponseDelay { get => _transport.Delay; set => _transport.Delay = value; }
     public Action<string>? Log { get; set; }
 
     /// <param name="supportRpm">False mimics older devices that refuse ReadPropertyMultiple, to exercise the fallback.</param>
