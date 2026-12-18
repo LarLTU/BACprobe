@@ -57,8 +57,40 @@ public class ExportTests
     [InlineData("@SUM(A1)", "'@SUM(A1)")]
     [InlineData("Zone Temp", "Zone Temp")]
     [InlineData("", "")]
+    [InlineData("-1+cmd", "'-1+cmd")]
+    [InlineData("-1+cmd|' /C calc'!A0", "'-1+cmd|' /C calc'!A0")]
+    [InlineData("-40 degrees", "'-40 degrees")]
+    [InlineData("-2,5", "'-2,5")]
+    [InlineData("-", "'-")]
+    [InlineData("-.", "'-.")]
+    [InlineData("-1e", "'-1e")]
+    [InlineData("+40", "'+40")] // BACprobe never writes a plus sign: whatever wrote this, it is not one of our numbers
+    [InlineData("-40\n=1+1", "'-40\n=1+1")]
     public void Device_supplied_text_cannot_become_a_spreadsheet_formula(string input, string expected) =>
         Assert.Equal(expected, CsvWriter.SafeText(input));
+
+    [Theory]
+    [InlineData("-40")]
+    [InlineData("-40.5")]
+    [InlineData("-0.0042")]
+    [InlineData("-.5")]
+    [InlineData("-1.5E-05")]
+    [InlineData("-3e+10")]
+    [InlineData("72.125")]
+    [InlineData("0")]
+    public void A_plain_number_is_exported_unchanged_so_the_spreadsheet_sees_a_number(string number)
+    {
+        Assert.True(CsvWriter.IsPlainNumber(number));
+        Assert.Equal(number, CsvWriter.SafeText(number));
+    }
+
+    [Fact]
+    public void A_negative_reading_stays_a_number_in_the_csv()
+    {
+        var lines = PointExporter.CsvLines([Device(1001, "AHU-1", Point(BacnetObjectTypes.OBJECT_ANALOG_INPUT, 2, "OA Temp", value: "-40"))]).ToList();
+        Assert.Contains(",-40,", lines[1]);
+        Assert.DoesNotContain("'-40", lines[1]);
+    }
 
     [Fact]
     public void Control_characters_from_devices_are_stripped()
