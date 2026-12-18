@@ -352,8 +352,14 @@
     <Border DockPanel.Dock="Bottom" Padding="12,6" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="0,1,0,0"
             Visibility="{Binding IsChecked, ElementName=WriteLogToggle, Converter={StaticResource BoolToVis}}">
       <DockPanel>
-        <TextBlock DockPanel.Dock="Top" Text="Write log (also saved to %LOCALAPPDATA%\BACprobe\write-log.txt)" Opacity="0.8" Margin="0,0,0,4" />
-        <ListBox ItemsSource="{Binding WriteLogLines}" Height="110" FontFamily="Consolas" AutomationProperties.Name="Write log" />
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+          <app:FilterBox DockPanel.Dock="Right" Filter="{Binding WriteLogFilter}" Target="{Binding ElementName=WriteLogList}" Placeholder="Filter write log"
+                         Width="240" Margin="12,0,0,0"
+                         ToolTipText="Narrow the log by device, point, priority or word (release, blocked...). Every word must match. Esc clears." />
+          <TextBlock Text="Write log (also saved to %LOCALAPPDATA%\BACprobe\write-log.txt)" Opacity="0.8" VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis" />
+        </DockPanel>
+        <ListBox x:Name="WriteLogList" ItemsSource="{Binding WriteLogLines}" Height="110" FontFamily="Consolas" AutomationProperties.Name="Write log" />
       </DockPanel>
     </Border>
 
@@ -367,7 +373,12 @@
         </Button>
         <Popup x:Name="NetworkCheckPopup" PlacementTarget="{Binding ElementName=NetworkCheckButton}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
           <Border Style="{StaticResource FlyoutBorder}" Margin="0,4,0,0" Width="760">
-            <ScrollViewer MaxHeight="520" VerticalScrollBarVisibility="Auto">
+            <DockPanel>
+            <!-- Outside the scrolling part, so it stays in reach on a long list (a big site: a clock or slow-answer line per device) -->
+            <app:FilterBox DockPanel.Dock="Top" Filter="{Binding FindingsFilter}" Placeholder="Filter findings" Width="300" HorizontalAlignment="Left"
+                           Margin="0,0,0,8" ToolTipText="Narrow the findings by device, address or word (clock, slow, duplicate). Every word must match. Esc clears."
+                           Visibility="{Binding NetworkFindings.Count, Converter={StaticResource CountToVis}}" />
+            <ScrollViewer MaxHeight="480" VerticalScrollBarVisibility="Auto">
               <StackPanel>
                 <TextBlock Text="Network map" Style="{DynamicResource BodyStrongTextBlockStyle}" />
                 <ItemsControl ItemsSource="{Binding NetworkMapLines}" Margin="0,2,0,8">
@@ -380,6 +391,7 @@
                 <ItemsControl ItemsSource="{Binding NetworkFindings}" />
               </StackPanel>
             </ScrollViewer>
+            </DockPanel>
           </Border>
         </Popup>
       </Grid>
@@ -413,12 +425,18 @@
       <Border Grid.Column="0" Style="{StaticResource Pane}">
         <DockPanel>
           <Border DockPanel.Dock="Top" Style="{StaticResource PaneHeader}">
-            <TextBlock VerticalAlignment="Center" Style="{DynamicResource BodyStrongTextBlockStyle}"
-                       Text="{Binding Devices.Count, StringFormat=Devices ({0})}" />
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Style="{DynamicResource BodyStrongTextBlockStyle}" Text="{Binding Devices.Count, StringFormat=Devices ({0})}" />
+              <app:FilterBox Filter="{Binding DeviceFilter}" Target="{Binding ElementName=DeviceList}" Placeholder="Filter devices" Margin="0,6,0,0"
+                             ToolTipText="Narrow the list by device number, name, address, vendor or model. Every word must match. Esc clears."
+                             Visibility="{Binding Devices.Count, Converter={StaticResource CountToVis}}" />
+            </StackPanel>
           </Border>
           <Grid>
             <!-- A list, not a grid: a grouped DataGrid ignores its column widths. Grouped by network (set up in MainWindow.xaml.cs). -->
-            <ListBox x:Name="DeviceList" ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}" BorderThickness="0"
+            <!-- One way, plus OnDeviceSelectionChanged: the device filter can hide the selected device without unselecting it -->
+            <ListBox x:Name="DeviceList" ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice, Mode=OneWay}"
+                     SelectionChanged="OnDeviceSelectionChanged" BorderThickness="0"
                      VirtualizingPanel.IsVirtualizingWhenGrouping="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      AutomationProperties.Name="Devices">
               <ListBox.ContextMenu>
@@ -460,17 +478,21 @@
                  inside itself when even that is too narrow (a long filter name, the live status) -->
             <WrapPanel VerticalAlignment="Center">
               <WrapPanel VerticalAlignment="Center" Margin="0,2,16,2">
+                <app:FilterBox x:Name="PointsFilterBox" Filter="{Binding PointsFilter}" Target="{Binding ElementName=PointsGrid}" Placeholder="Filter points"
+                               Width="200" Margin="0,0,12,0" VerticalAlignment="Center"
+                               ToolTipText="Narrow the list by name, description, type or object (av 3). Every word must match; the Show box applies too. Esc clears."
+                               Visibility="{Binding ShowList, Converter={StaticResource BoolToVis}}" />
                 <TextBlock Text="Show" VerticalAlignment="Center" Margin="0,0,6,0" />
                 <ComboBox ItemsSource="{Binding PointFilters}" SelectedItem="{Binding SelectedPointFilter}" DisplayMemberPath="Label"
                           MinWidth="170" AutomationProperties.Name="Show which points"
                           ToolTip="Narrow the list to the points that need attention. Live values keep it up to date." />
-                <TextBlock Text="{Binding PointFilterStatus}" VerticalAlignment="Center" Margin="10,0,0,0" Opacity="0.75" />
-                <ToggleButton Content="Folders" IsChecked="{Binding ShowTree}" Padding="10,4" Margin="10,0,0,0"
-                              Visibility="{Binding HasStructure, Converter={StaticResource BoolToVis}}" AutomationProperties.Name="Show folders"
-                              ToolTip="Show the points in this device's own folders (its Structured Views) instead of one flat list." />
               </WrapPanel>
               <!-- Live values: keep this list up to date by itself -->
               <WrapPanel VerticalAlignment="Center" Margin="0,2">
+                <!-- Folders sits with the live controls: next to the filter box and Show it pushed the header to three lines on a small screen -->
+                <ToggleButton Content="Folders" IsChecked="{Binding ShowTree}" Padding="10,4" Margin="0,0,10,0"
+                              Visibility="{Binding HasStructure, Converter={StaticResource BoolToVis}}" AutomationProperties.Name="Show folders"
+                              ToolTip="Show the points in this device's own folders (its Structured Views) instead of one flat list." />
                 <ToggleButton Content="Live values" IsChecked="{Binding IsLive}" IsEnabled="{Binding CanUseLive}" Padding="10,4"
                               AutomationProperties.Name="Live values"
                               ToolTip="Keep this list up to date, so you can watch values change and see overrides appear. Needs a live connection." />
@@ -507,7 +529,7 @@
                 </HierarchicalDataTemplate>
               </TreeView.ItemTemplate>
             </TreeView>
-            <DataGrid ItemsSource="{Binding Objects}" SelectedItem="{Binding SelectedObject}"
+            <DataGrid x:Name="PointsGrid" ItemsSource="{Binding Objects}" SelectedItem="{Binding SelectedObject}"
                       Visibility="{Binding ShowList, Converter={StaticResource BoolToVis}}"
                       AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" BorderThickness="0"
                       HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeight="30" ColumnHeaderHeight="34"
@@ -884,8 +906,14 @@
 
           <!-- Properties of the point: takes whatever room is left, and scrolls itself -->
           <DockPanel Grid.Row="1" Margin="14,4,14,0">
-            <TextBlock DockPanel.Dock="Top" Text="{Binding PropertiesHeader}" Style="{DynamicResource BodyStrongTextBlockStyle}" Margin="0,0,0,4"
-                       TextTrimming="CharacterEllipsis" />
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+              <app:FilterBox DockPanel.Dock="Right" Filter="{Binding PropertiesFilter}" Target="{Binding ElementName=PropertiesGrid}"
+                             Placeholder="Filter properties" Width="170" Margin="8,0,0,0"
+                             ToolTipText="Narrow the properties by name, e.g. limit or cov. Every word must match. Esc clears."
+                             Visibility="{Binding Properties.Count, Converter={StaticResource CountToVis}}" />
+              <TextBlock Text="{Binding PropertiesHeader}" Style="{DynamicResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"
+                         TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding PropertiesHeader}" />
+            </DockPanel>
             <!-- Change the selected property (a setting, not an override): hidden in read-only mode -->
             <Border x:Name="PropertyEditor" DockPanel.Dock="Bottom" Margin="0,6,0,0" Padding="10,8" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1"
                     CornerRadius="6" Visibility="{Binding ShowPropertyEditor, Converter={StaticResource BoolToVis}}">
@@ -900,7 +928,7 @@
                 <TextBlock Text="{Binding PropertyEditHint}" TextWrapping="Wrap" Opacity="0.75" Margin="0,4,0,0" />
               </StackPanel>
             </Border>
-            <DataGrid ItemsSource="{Binding Properties}" SelectedItem="{Binding SelectedProperty}" SelectionMode="Single"
+            <DataGrid x:Name="PropertiesGrid" ItemsSource="{Binding Properties}" SelectedItem="{Binding SelectedProperty}" SelectionMode="Single"
                       AutoGenerateColumns="False" IsReadOnly="True" MinHeight="90"
                       HeadersVisibility="None" GridLinesVisibility="Horizontal" RowHeight="28" AutomationProperties.Name="Properties">
               <DataGrid.Columns>

@@ -25,10 +25,14 @@ public sealed partial class CompareViewModel : ObservableObject
         _getProps = getProps;
         _selectedA = first ?? (devices.Count > 0 ? devices[0] : null);
         _selectedB = devices.FirstOrDefault(d => !ReferenceEquals(d, _selectedA));
+        Filter = new(Rows, r => [r.Object, r.NameA, r.NameB, r.ValueA, r.ValueB, r.KindText]);
     }
 
     public IReadOnlyList<DeviceRow> Devices { get; }
     public ObservableCollection<PointCompareRow> Rows { get; } = [];
+
+    /// <summary>The filter box over the point list (object, name, both values, result); on top of Differences only and Set aside live inputs.</summary>
+    public ListFilter<PointCompareRow> Filter { get; }
     public ObservableCollection<PropertyCompareRow> PropertyRows { get; } = [];
 
     [ObservableProperty]

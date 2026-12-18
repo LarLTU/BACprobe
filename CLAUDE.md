@@ -95,7 +95,7 @@ State text: `Browsing/StateText` (pure) labels multi-state values with State_Tex
 
 Live trend (temporary): `Trends/LiveTrend` keeps one point's samples in memory (PC clock, capped at a day of 1 s samples, "no answer" gaps recorded); `LiveTrendSampler` reads through its own copy of the point via `RefreshValuesAsync`, so it never touches the main window's summaries. App: "Trend live..." next to the properties heading opens `LiveTrendWindow` (one point per window, interval 1-60 s, pause, clear, export with `pcClock: true`). Polling only, no COV. Closing the window stops the requests and discards the samples.
 
-Problem points: `Browsing/PointHealth` (pure) decodes Status_Flags (`BacnetBitString.ConvertToInt()` gives `BacnetStatusFlags`) and Reliability, and words each problem with a likely cause and next step. Summaries and live polls read Status_Flags (COV notifications carry it too); Reliability is read only for points in fault (`FillReliabilityAsync`; 0 = asked, no reason given). `ObjectSummary.HasProblem`/`ProblemText`/`ProblemTooltip`. Find filters `is:fault|alarm|oos|problem|overridden` (combinable, plurals accepted). App: Status column, Show filter above the object list, footer counts problems. The filter uses WPF live filtering on `ObjectRow.HasProblem`/`IsOverridden` (a row moves in or out alone, no `Refresh()`, so selection and scroll stay); `ObjectRow.Refresh` returns whether `PointFlags` (pure snapshot of those two) changed, and a live update recounts only then or for the selected point. A new filter test must only use what those two properties show. Export: Status column. Job files schema 4 (`status_flags`, `reliability`). Simulator `--faults`: AI 2 open loop at -40, AI 1 in alarm, BV 1 out of service.
+Problem points: `Browsing/PointHealth` (pure) decodes Status_Flags (`BacnetBitString.ConvertToInt()` gives `BacnetStatusFlags`) and Reliability, and words each problem with a likely cause and next step. Summaries and live polls read Status_Flags (COV notifications carry it too); Reliability is read only for points in fault (`FillReliabilityAsync`; 0 = asked, no reason given). `ObjectSummary.HasProblem`/`ProblemText`/`ProblemTooltip`. Find filters `is:fault|alarm|oos|problem|overridden` (combinable, plurals accepted). App: Status column, Show filter above the object list, footer counts problems. The filter uses WPF live filtering on `ObjectRow.HasProblem`/`IsOverridden` (a row moves in or out alone, no `Refresh()`, so selection and scroll stay); `ObjectRow.Refresh` returns whether `PointFlags` (pure snapshot of those two) changed, and a live update recounts only then or for the selected point. A new filter test must only use what those two properties show. The filter box above the list (see "Filter boxes") is applied together with it (`PointsFilter.SetAlso`), and its "n of m" replaces the old `PointFilterStatus`. Export: Status column. Job files schema 4 (`status_flags`, `reliability`). Simulator `--faults`: AI 2 open loop at -40, AI 1 in alarm, BV 1 out of service.
 
 BBMD check: `Bbmd/BvlcTables` encodes Read-BDT/Read-FDT and decodes the acks by hand (10-byte entries; NAK = BVLC-Result 0x0020/0x0040); `BbmdTableReader` uses its own UDP socket on the adapter (port 0), so no scan or BACnet connection is needed; `BbmdCheck` (pure) judges: no answer, refused (not a BBMD), empty / only itself, not listing itself, duplicates, one-hop masks, two BBMDs on this PC's subnet, and each peer's own table (one-way = Problem, differing lists, silent or refusing peers). App: "Check BBMD..." next to the BBMD box; CLI `bacprobe bbmd <ip[:port]>`. Simulator: its BBMD answers both reads; `--bbmd-peer` adds a mismatched second BBMD on the next port.
 
@@ -336,3 +336,40 @@ scaling on a real console session, not on real hardware):
   Owned tool windows and prompts are UIA DESCENDANTS of the main window, not children of the desktop. The Windows 11 file dialog's name box
   ignores UIA ValuePattern and WM_SETTEXT; posted WM_CHAR to its Edit works for Open, and the Save dialog's suggested name can be accepted
   with WM_COMMAND IDOK. Popups with StaysOpen=False close when the next command runs: open and check them in one script.
+  Main-window menus DO open by UIA: `ExpandCollapsePattern.Expand()` on "Tools" (or "View", then "Theme"), then Invoke the item.
+  The main window's MinHeight (600) is above 580 DIP: to size it like a 1366x768 laptop at 125% on a big monitor, start the app with
+  `DOTNET_STARTUP_HOOKS` pointing at a scratch assembly whose `StartupHook.Initialize` registers a `Window.Loaded` class handler that lowers
+  MinWidth/MinHeight (what `WindowFit` does on the small screen); PrintWindow(PW_RENDERFULLCONTENT) captures a window even when covered.
+  Other threads may run their own simulators and BACprobe.App at the same time: they share `%LOCALAPPDATA%\BACprobe` (settings.json, write-log.txt),
+  so restore by removing your own lines, and stop only your own process ids.
+
+Filter boxes (Dec 2026; checked in the app against `simulate --first 5001 --devices 12 --faults --dup --differ --objects 120 --router "7101:3,7102:2"`
+by UI Automation at 1093x580 and 1366x728 DIP (tool windows 1038x547), light and dark; not on real hardware):
+- Matching: `Search/TextFilter` (pure, Core) = Find's word rules (`PointSearch.Tokens`/`Normalize`): every word must appear in one of the row's
+  fields, case-insensitive, "-", "_", ":" and line breaks as spaces (so "av:3" finds "AV 3"), a "quoted phrase" inside ONE field; words may match different fields ("ahu 1001"). No scoring,
+  no `is:` filters (the Show box does those). `CountText` ("12 of 340"), `NoMatches`, `SameAs` (a typed space does not refilter).
+- `App/ListFilter<T>`: one per list, over the list's DEFAULT collection view (so the device grouping and the object list's live filtering stay;
+  a grouped view drops empty groups by itself). The filter runs when the text changes or on `Reapply()`, never because a value changed; rows
+  added later are checked as they arrive; the count follows the view's AND the source's CollectionChanged (the view raises nothing for a row it filters out; posted at Background, so loading 1000 rows counts once).
+  Each list names only text that does not change by itself (never live values), so a live update cannot move a row in or out.
+  `App/FilterBox` (UserControl, the one look): placeholder, the count and a clear (x) inside the box (the Fluent TextBox's own delete button,
+  shown on focus at the same spot, is collapsed in code from LayoutUpdated, subscribed only while Loaded: two crosses otherwise), "No matches. Clear the filter" (link) under it when the text
+  hides every row, `Target` scrolls the selected row back into view after a refilter. Esc in a box with text clears it and goes no further;
+  `EscapeToClose` clears a tool window's non-empty filter before closing it (from anywhere in the window), so the second Esc closes.
+  The text is never saved; it stays while the app runs (across devices, points and rescans), like the Show box.
+- Where: devices pane (number, name, address, vendor, model; re-applied as each device's details arrive during a scan; hidden until there are
+  devices), points (object "AV 3", "av:3", type, name, description; not the value; hidden in the Folders view; Folders moved to the live-values
+  group so the header stays two lines at 1093), properties (name only: the Present_Value and Priority_Array rows are REPLACED on live updates,
+  and a replaced row is re-checked), write-log drawer (the line), network check drop-down (title and detail; outside its scroll area),
+  Watch list (device, object, name; Chart with one or no rows selected charts what the filter shows), Alarms (device, point, name, state;
+  the list is rebuilt on every read), Compare points (object, both names, both values, result). Skipped: Compare's property grid (one
+  point's ~30 properties under a filtered list), Find (it is a search), Lessons (14 items), BBMD check tables, MS/TP monitor (has a MAC filter),
+  the Alarms "could not check" list.
+- Selection: a refilter keeps the selected row while it still matches. The device list binds SelectedItem one way plus
+  `OnDeviceSelectionChanged`: a device the filter hides stays selected (its points and card stay), and the list selects it again when the
+  filter shows it (`ReselectHiddenDevice`). Because the list's own selection then cannot see that device leave, `Devices.CollectionChanged` drops a selected device that is no longer
+  in `Devices` (rescan, Open job). A point or other row the filter hides is unselected. Go to point (Find, Alarms, Who-Has) keeps the device
+  filter (a hidden device can be selected), and `RevealPoint` clears the points text, then the Show box, when they hide the point; picking a
+  point in the folder tree does the same (before, a point the Show box hid could not be picked there at all). "No matches. Clear the filter" shows
+  only when clearing the text would bring rows back; when the Show box hides everything it is "0 of n".
+

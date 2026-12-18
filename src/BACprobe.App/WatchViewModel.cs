@@ -67,9 +67,13 @@ public sealed partial class WatchViewModel : ObservableObject, IDisposable
         _saved = saved;
         _options = options;
         _changed = changed;
+        Filter = new(Rows, r => [r.Device, r.ObjectId, r.Name]);
     }
 
     public ObservableCollection<WatchRow> Rows { get; } = [];
+
+    /// <summary>The filter box over the list: device, object and name (never the live value).</summary>
+    public ListFilter<WatchRow> Filter { get; }
     public ObservableCollection<string> DeviceStatuses { get; } = [];
 
     [ObservableProperty] private string _status = "";

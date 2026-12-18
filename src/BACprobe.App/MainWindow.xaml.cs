@@ -88,6 +88,25 @@ public partial class MainWindow : Window
                 : LogicalTreeHelper.GetParent(d);
     }
 
+    /// <summary>
+    /// The device list's selection, by hand instead of a two-way binding: when the device filter hides the selected device, the list
+    /// drops its selection, but the device stays selected (its points and details stay on screen, as in a file explorer with a filter);
+    /// a click on another device, or the device leaving the list (a new scan), still changes it. When the filter shows the device
+    /// again, the list selects it again (<see cref="ReselectHiddenDevice"/>).
+    /// </summary>
+    private void OnDeviceSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm) return;
+        if (DeviceList.SelectedItem is DeviceRow row) vm.SelectedDevice = row;
+        else if (vm.SelectedDevice is { } current && !vm.Devices.Contains(current)) vm.SelectedDevice = null;
+    }
+
+    private void ReselectHiddenDevice()
+    {
+        if (DataContext is MainViewModel { SelectedDevice: { } device } && DeviceList.SelectedItem is null && DeviceList.Items.Contains(device))
+            DeviceList.SetCurrentValue(System.Windows.Controls.Primitives.Selector.SelectedItemProperty, device); // keeps the binding
+    }
+
     private void OnOpenLogFolder(object sender, RoutedEventArgs e)
     {
         var folder = Path.GetDirectoryName(WriteLog.DefaultPath)!;
@@ -130,6 +149,7 @@ public partial class MainWindow : Window
             devices.GroupDescriptions.Add(new PropertyGroupDescription(nameof(DeviceRow.NetworkLabel)));
             devices.SortDescriptions.Add(new SortDescription(nameof(DeviceRow.NetworkSort), ListSortDirection.Ascending));
             devices.SortDescriptions.Add(new SortDescription(nameof(DeviceRow.Instance), ListSortDirection.Ascending));
+            ((System.Collections.Specialized.INotifyCollectionChanged)DeviceList.Items).CollectionChanged += (_, _) => ReselectHiddenDevice();
 
             // Every confirmation goes through PromptWindow, so they all look and read the same.
             vm.ConfirmWrite = request =>

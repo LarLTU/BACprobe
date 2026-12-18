@@ -436,13 +436,7 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(ShowOutOfServicePanel));
         RefreshReleaseChoices();
 
-        // Which rows the filtered list shows is kept up to date by live filtering (OnSelectedPointFilterChanged); only the count here.
-        if (SelectedPointFilter?.Test is { } test)
-        {
-            var shown = Objects.Count(o => test(o.Summary));
-            PointFilterStatus = shown == 0 && Objects.Count > 0 ? $"None of the {Objects.Count} points" : $"{shown} of {Objects.Count}";
-        }
-        else PointFilterStatus = "";
+        // Which rows the filtered list shows, and its "n of m", are kept up to date by live filtering and PointsFilter.
     }
 
     /// <summary>

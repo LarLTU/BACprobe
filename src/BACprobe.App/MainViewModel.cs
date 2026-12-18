@@ -139,7 +139,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     ];
 
     [ObservableProperty] private PointFilterChoice? _selectedPointFilter;
-    [ObservableProperty] private string _pointFilterStatus = "";
+
+    // The filter boxes (see FilterBox / ListFilter). Each looks only at text that does not change by itself (names, numbers,
+    // addresses; never live values), so a live update never re-runs a filter or moves a row in or out. Not saved between sessions.
+    public ListFilter<DeviceRow> DeviceFilter { get; }
+    public ListFilter<ObjectRow> PointsFilter { get; }
+    public ListFilter<PropertyRow> PropertiesFilter { get; }
+    public ListFilter<string> WriteLogFilter { get; }
+    public ListFilter<FindingRow> FindingsFilter { get; }
+
+    /// <summary>
+    /// A point is about to be selected from elsewhere (Go to point, the folder tree): a filter that hides it would make the list
+    /// drop the selection again, so it is cleared first (the text box, then the Show box).
+    /// </summary>
+    private void RevealPoint(ObjectRow row)
+    {
+        if (!PointsFilter.MatchesText(row)) PointsFilter.Clear();
+        if (SelectedPointFilter?.Test is { } test && !test(row.Summary)) SelectedPointFilter = PointFilters[0];
+    }
 
     partial void OnSelectedPointFilterChanged(PointFilterChoice? value)
     {
@@ -153,7 +170,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             live.LiveFilteringProperties.Add(nameof(ObjectRow.IsOverridden));
             live.IsLiveFiltering = true;
         }
-        view.Filter = value?.Test is { } test ? o => o is ObjectRow r && test(r.Summary) : null;
+        PointsFilter.SetAlso(value?.Test is { } test ? r => test(r.Summary) : null); // together with the filter box's text
         UpdateOverrideSummary();
     }
 
@@ -297,6 +314,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public MainViewModel()
     {
         _selectedPointFilter = PointFilters[0];
+        DeviceFilter = new(Devices, d => [d.Instance.ToString(), d.Device.ObjectName, d.Address, d.Device.VendorName, d.Device.ModelName]);
+        PointsFilter = new(Objects, o => [o.Id, BacnetNames.ObjectLabel(o.Summary.Id), o.Type, o.Summary.Name, o.Summary.Description]);
+        PropertiesFilter = new(Properties, p => [p.Name]);
+        WriteLogFilter = new(WriteLogLines, l => [l]);
+        FindingsFilter = new(NetworkFindings, f => [f.Title, f.Detail]);
+        // The device list keeps a device the filter hides selected (MainWindow.OnDeviceSelectionChanged), so its own selection cannot
+        // tell when that device leaves the list (a rescan, Open job): drop it here.
+        Devices.CollectionChanged += (_, e) =>
+        {
+            if (e.Action is System.Collections.Specialized.NotifyCollectionChangedAction.Add or System.Collections.Specialized.NotifyCollectionChangedAction.Move) return;
+            if (SelectedDevice is { } d && !Devices.Contains(d)) SelectedDevice = null;
+        };
         _log.Added += e => UiThread.Invoke(() => WriteLogLines.Add(e.Text));
         // Posted, not invoked: the write that hit the broken file has already happened and must not wait for the tech to close this.
         _log.FileFailed += p => UiThread.Post(() =>
@@ -452,6 +481,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         await svc.EnrichAsync(found, progress: new Progress<DiscoveredDevice>(d =>
         {
             rows[d].Refresh();
+            if (DeviceFilter.HasText) DeviceFilter.ReapplySoon(); // the name, vendor and model arrive only now: a row may match the filter now
             if (++detailed < found.Count) Status = $"{found.Count} device(s) found. Read details of {detailed}...";
         }));
         ShowNetworkCheck(svc.CheckNetwork(), found, svc.BuildNetworkMap(found, scanWasFiltered));
