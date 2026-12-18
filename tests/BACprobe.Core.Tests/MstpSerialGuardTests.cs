@@ -142,4 +142,97 @@ public class MstpSerialGuardTests
         await Task.Delay(300);
         Assert.Equal(reads, plug.Reads);
     }
+
+    private static byte[] Frame(MstpFrameType type, byte to, byte from) => MstpCrc.Encode((byte)type, to, from, []);
+
+    private static byte[] ReadAll(IBacnetSerialTransport port, int timeoutMs = 50)
+    {
+        var got = new List<byte>();
+        var buf = new byte[64];
+        int n;
+        while ((n = port.Read(buf, 0, buf.Length, timeoutMs)) > 0) got.AddRange(buf.AsSpan(0, n).ToArray());
+        return [.. got];
+    }
+
+    [Fact]
+    public void An_echo_of_our_own_frame_is_removed()
+    {
+        var (mine, theirs) = LoopbackSerial.Pair(echoOnA: true);
+        var guard = new MstpSerialGuard(mine, "COM7");
+        var token = Frame(MstpFrameType.Token, 2, 5);
+        guard.Write(token, 0, token.Length);
+        var reply = Frame(MstpFrameType.Token, 5, 2);
+        theirs.Write(reply, 0, reply.Length);
+
+        Assert.Equal(reply, ReadAll(guard));
+        Assert.Equal(1, guard.EchoesRemoved);
+        Assert.Equal(token, ReadAll(theirs)); // the other end still got it
+    }
+
+    [Fact]
+    public void Two_frames_sent_before_reading_both_come_back_and_are_both_removed()
+    {
+        // The library sends a frame that needs no reply and then passes the token, all before it reads again.
+        var (mine, theirs) = LoopbackSerial.Pair(echoOnA: true);
+        var guard = new MstpSerialGuard(mine, "COM7");
+        var data = MstpCrc.Encode((byte)MstpFrameType.BacnetDataNotExpectingReply, 255, 5, [1, 0, 0x10, 0x00]);
+        var token = Frame(MstpFrameType.Token, 2, 5);
+        guard.Write(data, 0, data.Length);
+        guard.Write(token, 0, token.Length);
+        var reply = Frame(MstpFrameType.Token, 5, 2);
+        theirs.Write(reply, 0, reply.Length);
+
+        Assert.Equal(reply, ReadAll(guard));
+        Assert.Equal(2, guard.EchoesRemoved);
+    }
+
+    [Fact]
+    public void Without_an_echo_a_frame_that_starts_like_ours_arrives_whole()
+    {
+        // No echo: the next bytes are another node's frame, which starts 55 FF 00 like our token. Nothing may be lost.
+        var (mine, theirs) = LoopbackSerial.Pair();
+        var guard = new MstpSerialGuard(mine, "COM7");
+        var token = Frame(MstpFrameType.Token, 2, 5);
+        guard.Write(token, 0, token.Length);
+        var other = Frame(MstpFrameType.Token, 3, 2);
+        theirs.Write(other, 0, other.Length);
+
+        Assert.Equal(other, ReadAll(guard));
+        Assert.Equal(0, guard.EchoesRemoved);
+    }
+
+    [Fact]
+    public void Bytes_held_back_as_a_possible_echo_are_passed_on_when_the_rest_never_comes()
+    {
+        var (mine, theirs) = LoopbackSerial.Pair();
+        var guard = new MstpSerialGuard(mine, "COM7");
+        var token = Frame(MstpFrameType.Token, 2, 5);
+        guard.Write(token, 0, token.Length);
+        theirs.Write([0x55, 0xFF], 0, 2); // the start of a frame, then silence
+
+        Assert.Equal([0x55, 0xFF], ReadAll(guard));
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task A_ring_forms_through_an_adapter_that_echoes()
+    {
+        // Without the guard this ring never forms: the library takes its own echoed token and polls for frames from others.
+        var (wireA, wireB) = LoopbackSerial.Pair(echoOnA: true);
+        var guard = new MstpSerialGuard(wireA, "COM9");
+        using var bacprobeSide = new BacnetMstpProtocolTransport(guard, sourceAddress: 5, maxMaster: MstpJoinPlanner.MaxMasterFor(5, 1), maxInfoFrames: 1);
+        using var deviceSide = new BacnetMstpProtocolTransport(wireB, sourceAddress: 1, maxMaster: 127, maxInfoFrames: 1);
+        using var device = new BacnetClient(deviceSide, 3000, 1);
+        device.OnWhoIs += (sender, _, _, _) => sender.Iam(1001, BacnetSegmentations.SEGMENTATION_NONE);
+        device.Start();
+        using var svc = DiscoveryService.ForTransport(bacprobeSide, timeoutMs: 3000, retries: 1);
+        svc.Start();
+
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        var found = false;
+        while (!found && DateTime.UtcNow < deadline)
+            found = (await svc.WhoIsAsync(-1, -1, TimeSpan.FromSeconds(2))).Any(d => d.InstanceId == 1001);
+        Assert.True(found);
+        Assert.True(guard.EchoesRemoved > 0);
+    }
 }

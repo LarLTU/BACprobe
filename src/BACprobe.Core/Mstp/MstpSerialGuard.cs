@@ -11,6 +11,13 @@ public sealed class MstpLinkLostException(string message) : IOException(message)
 /// and the MS/TP thread spins forever while every request just times out with no explanation. With it, a dead port raises
 /// <see cref="Lost"/> once (with a likely cause and next step) and the library's thread stops.
 /// A deliberate <see cref="Close"/> (leaving the trunk) never counts as lost.
+/// <para>
+/// It also removes the adapter's echo. Some RS-485 adapters keep their receiver on while transmitting, so every frame BACprobe
+/// sends comes straight back. The library would take its own echoed token for "the next station took it", and its own echoed
+/// Poll For Master or request for "an unexpected frame", dropping the token every time. Only exact copies of the frames just
+/// written, arriving first and in order, are removed: the moment the incoming bytes differ, everything held back is passed on
+/// untouched and nothing more is expected, so an adapter that does not echo loses nothing.
+/// </para>
 /// </summary>
 public sealed class MstpSerialGuard(IBacnetSerialTransport inner, string portName) : IBacnetSerialTransport
 {
@@ -20,6 +27,17 @@ public sealed class MstpSerialGuard(IBacnetSerialTransport inner, string portNam
     private volatile bool _closing;
     private string? _lostReason;
     private int _failures;
+
+    // Echo removal. Read and Write are both called only from the library's MS/TP thread, so no lock is needed.
+    // The frames written and not yet heard back, oldest first: the library can send a frame and the token before it reads again.
+    private readonly Queue<byte[]> _echoes = new();
+    private const int MaxEchoes = 8;       // an adapter that does not echo never sends them back: do not keep them for ever
+    private int _echoMatched;              // how much of the oldest one has come back so far
+    private readonly Queue<byte> _ready = new(); // bytes to hand the library
+    private readonly byte[] _scratch = new byte[1024];
+
+    /// <summary>Frames of BACprobe's own that came back from the adapter and were removed.</summary>
+    public int EchoesRemoved { get; private set; }
 
     /// <summary>Raised once, on the library's MS/TP thread, when the adapter stops working. The text has a likely cause and next step.</summary>
     public event Action<string>? Lost;
@@ -34,7 +52,7 @@ public sealed class MstpSerialGuard(IBacnetSerialTransport inner, string portNam
         get
         {
             if (IsLost) return 0;
-            try { return inner.BytesToRead; }
+            try { return _ready.Count + inner.BytesToRead; }
             catch (Exception ex) when (IsPortError(ex)) { return 0; }
         }
     }
@@ -44,6 +62,52 @@ public sealed class MstpSerialGuard(IBacnetSerialTransport inner, string portNam
     public int Read(byte[] buffer, int offset, int length, int timeoutMs)
     {
         ThrowIfLost();
+        var deadline = Environment.TickCount64 + Math.Max(0, timeoutMs);
+        while (true)
+        {
+            if (_ready.Count > 0)
+            {
+                var n = 0;
+                while (n < length && _ready.Count > 0) buffer[offset + n++] = _ready.Dequeue();
+                return n;
+            }
+            var rx = ReadPort(_scratch, 0, _scratch.Length, (int)Math.Max(0, deadline - Environment.TickCount64));
+            if (rx == -BacnetMstpProtocolTransport.ETIMEDOUT)
+            {
+                if (_echoMatched > 0) { NotAnEcho(); continue; } // the rest never came: it was the start of someone else's frame
+                return rx;
+            }
+            if (rx <= 0) return rx;
+            for (var i = 0; i < rx; i++) Accept(_scratch[i]);
+            if (_ready.Count == 0 && Environment.TickCount64 >= deadline) return -BacnetMstpProtocolTransport.ETIMEDOUT; // it was all our echo
+        }
+    }
+
+    private void Accept(byte b)
+    {
+        if (_echoes.TryPeek(out var echo))
+        {
+            if (b == echo[_echoMatched])
+            {
+                if (++_echoMatched == echo.Length) { _echoes.Dequeue(); _echoMatched = 0; EchoesRemoved++; } // our own frame came back: drop it
+                return;
+            }
+            NotAnEcho();
+        }
+        _ready.Enqueue(b);
+    }
+
+    /// <summary>The bytes held back as a possible echo were not one: pass them on as received, and expect no more echoes.</summary>
+    private void NotAnEcho()
+    {
+        if (_echoes.TryPeek(out var echo))
+            for (var i = 0; i < _echoMatched; i++) _ready.Enqueue(echo[i]);
+        _echoes.Clear();
+        _echoMatched = 0;
+    }
+
+    private int ReadPort(byte[] buffer, int offset, int length, int timeoutMs)
+    {
         int rx;
         try { rx = inner.Read(buffer, offset, length, timeoutMs); }
         catch (Exception ex) when (IsPortError(ex)) { throw Fail(ex.Message); }
@@ -64,6 +128,8 @@ public sealed class MstpSerialGuard(IBacnetSerialTransport inner, string portNam
         ThrowIfLost();
         try { inner.Write(buffer, offset, length); }
         catch (Exception ex) when (IsPortError(ex)) { throw Fail(ex.Message); }
+        if (_echoes.Count == MaxEchoes) NotAnEcho(); // none came back: this adapter does not echo
+        _echoes.Enqueue(buffer.AsSpan(offset, length).ToArray());
     }
 
     public void Close()

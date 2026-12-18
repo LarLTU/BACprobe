@@ -5,7 +5,10 @@ using BACprobe.Core.Discovery;
 
 namespace BACprobe.Core.Tests;
 
-/// <summary>One end of an in-memory RS-485 wire: what one end writes the other end reads. No echo, like a normal adapter.</summary>
+/// <summary>
+/// One end of an in-memory RS-485 wire: what one end writes the other end reads. No echo by default, like most adapters;
+/// <see cref="Echo"/> makes this end also hear what it sends, like an adapter whose receiver stays on while it transmits.
+/// </summary>
 internal sealed class LoopbackSerial : IBacnetSerialTransport
 {
     private readonly BlockingCollection<byte> _incoming = [];
@@ -20,6 +23,17 @@ internal sealed class LoopbackSerial : IBacnetSerialTransport
         return (a, b);
     }
 
+    public bool Echo { get; init; }
+
+    public static (LoopbackSerial A, LoopbackSerial B) Pair(bool echoOnA)
+    {
+        var a = new LoopbackSerial { Echo = echoOnA };
+        var b = new LoopbackSerial();
+        a._peer = b;
+        b._peer = a;
+        return (a, b);
+    }
+
     public int BytesToRead => _incoming.Count;
     public void Dispose() { }
     public void Open() { }
@@ -27,7 +41,11 @@ internal sealed class LoopbackSerial : IBacnetSerialTransport
 
     public void Write(byte[] buffer, int offset, int length)
     {
-        for (var i = 0; i < length; i++) _peer!._incoming.Add(buffer[offset + i]);
+        for (var i = 0; i < length; i++)
+        {
+            if (Echo) _incoming.Add(buffer[offset + i]);
+            _peer!._incoming.Add(buffer[offset + i]);
+        }
     }
 
     public int Read(byte[] buffer, int offset, int length, int timeoutMs)
