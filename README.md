@@ -85,7 +85,8 @@ dotnet run --project src/BACprobe.Cli -- discover
 | `job save --out site.bacprobe --all` / `job show site.bacprobe` / `job note` | Save and browse a site visit; add notes to it |
 | `clock --device <n> [--utc]` | Set a device's clock to this PC's time, then read it back |
 | `restart --device <n> (--warm \| --cold) [--confirm-device <n>]` | Restart a device. You type its number to confirm; scripts pass `--confirm-device <n>`, which must match (`--yes` does not skip it) |
-| `mute` / `unmute --device <n> [--minutes 10] [--confirm-device <n>]` | Stop a device talking for 1-60 minutes, and undo it. Muting needs the device number, like `restart` |
+| `mute --device <n> [--minutes 10] [--initiation] [--confirm-device <n>]` | Stop a device talking for 1-60 minutes. Needs the device number, like `restart` |
+| `unmute --device <n> [--address <ip[:port]>]` | Undo a mute (a muted device does not answer Who-Is, so give the address `mute` printed) |
 | `mstp-monitor --port COM3 [--baud 38400\|auto]` | Listen to an MS/TP trunk without transmitting: masters, token loop, damaged frames, findings; `--pcap` for Wireshark |
 | `mstp-discover --port COM3 [--baud auto] [--mac n]` | Join an MS/TP trunk as a master (transmits; listens first and refuses when unsafe) and list its devices |
 | `lesson [<name>]` | Short plain-English lessons (BBMDs, the MS/TP token, priorities...) |

@@ -40,6 +40,10 @@ internal static partial class Program
         if (opts.TryGetValue("confirm-device", out var given))
         {
             if (string.Equals(given?.Trim(), expected, StringComparison.Ordinal)) return null;
+            if (string.IsNullOrWhiteSpace(given))
+                return Fail($"--confirm-device needs the device number after it, here {expected}. Nothing was sent.\n" +
+                            "  Likely cause: the number was left out, or another option came straight after it.\n" +
+                            $"  Next step:    add it: --confirm-device {expected}.");
             return Fail($"--confirm-device {given} does not match device {expected}, the device this command reached. Nothing was sent.\n" +
                         "  Likely cause: --device and --confirm-device name different devices (a typo, or a script pointed at the wrong one).\n" +
                         $"  Next step:    check which device you mean; to go ahead with device {expected}, use --confirm-device {expected}.");
