@@ -240,5 +240,6 @@ App window fixes (Dec 2026 review; checked in the app against `simulate --first 
   Compare's closing was not driven by UI Automation (it is only on the Tools menu, which UIA could not open in that session).
 - Every export command catches any exception (`Core/Export/ExportFailure.Explain`: likely cause and next step by kind; `App/ExportErrors` adds a
   `crash-*.txt` details file when it is not a file problem). MS/TP capture/pcap saves still catch IO errors only.
-- Known noise: every rescan can leave a `crash-*.txt` "background task" (SocketException 995, an abandoned UDP receive inside the BACnet library
-  when the old connection is disposed). Logged and observed, the app keeps running; most likely older than these fixes (not checked on main).
+- Known noise, older than these fixes: rescans leave `crash-*.txt` "background task" entries (SocketException 995 from a UDP ReceiveFrom that was
+  aborted when the old connection was disposed; nobody observes that task, so the finalizer reports it). Logged and observed, the app keeps
+  running. Same on main (d7aa6ff): 6 scans 30 s apart gave 8 entries on main and 6 on this branch, timing set by the GC. Not fixed yet.
