@@ -5,6 +5,9 @@ namespace BACprobe.Core.Browsing;
 /// <summary>One thing wrong with a point, in plain English, with the likely cause and what to do next.</summary>
 public sealed record PointProblem(string Text, string Cause, string NextStep);
 
+/// <summary>The kinds of problem a point can show, worst first (the Status column takes the colour of the worst).</summary>
+public enum PointProblemKind { Fault, Alarm, OutOfService }
+
 /// <summary>
 /// Reads a point's health from Status_Flags (in alarm, fault, overridden, out of service) and Reliability (why it is in
 /// fault: open loop, shorted loop...), and says what is wrong in words a tech can act on. Pure, so it can be tested.
@@ -46,6 +49,13 @@ public static class PointHealth
     /// <summary>A fault: the flag is set, or the device names a reliability problem without setting it.</summary>
     public static bool IsFault(BacnetStatusFlags? flags, uint? reliability) =>
         flags?.HasFlag(BacnetStatusFlags.STATUS_FLAG_FAULT) == true || reliability is > 0;
+
+    /// <summary>The worst problem the point has (fault, then alarm, then out of service); null for a healthy point.</summary>
+    public static PointProblemKind? Worst(BacnetStatusFlags? flags, uint? reliability) =>
+        IsFault(flags, reliability) ? PointProblemKind.Fault
+        : flags?.HasFlag(BacnetStatusFlags.STATUS_FLAG_IN_ALARM) == true ? PointProblemKind.Alarm
+        : flags?.HasFlag(BacnetStatusFlags.STATUS_FLAG_OUT_OF_SERVICE) == true ? PointProblemKind.OutOfService
+        : null;
 
     /// <summary>Everything wrong with the point, worst first: fault, alarm, out of service. Empty for a healthy point.</summary>
     public static IReadOnlyList<PointProblem> Problems(BacnetStatusFlags? flags, uint? reliability)

@@ -1,5 +1,6 @@
 using System.IO.BACnet;
 using BACprobe.Core.Accessibility;
+using BACprobe.Core.Display;
 
 namespace BACprobe.Core.Browsing;
 
@@ -16,10 +17,20 @@ public sealed class StructureNode
     public bool IsView => Id.type == BacnetObjectTypes.OBJECT_STRUCTURED_VIEW;
     public List<StructureNode> Children { get; } = [];
 
-    /// <summary>For the tree: "Zone Temp  ·  AI 1  ·  69.4 °F", or a folder name with its count.</summary>
+    /// <summary>
+    /// For the tree: "Zone Temp  ·  AI 1  ·  69.4 °F", then "overridden" and the point's problems in words ("Fault: open loop"), since
+    /// the tree's colour alone would not say them; or a folder name with its count.
+    /// </summary>
     public string Text => IsView ? $"{Label} ({Children.Count})"
-        : Point is { } p ? $"{Label}  ·  {BacnetNames.ObjectTypeShort(Id.type)} {Id.instance}" + (p.ValueText.Length > 0 ? $"  ·  {p.ValueText}" : "")
+        : Point is { } p ? string.Join("  ·  ", new[]
+            {
+                Label, $"{BacnetNames.ObjectTypeShort(Id.type)} {Id.instance}", p.ValueText,
+                p.IsOverridden ? "overridden" : "", p.ProblemText,
+            }.Where(s => s.Length > 0))
         : Label;
+
+    /// <summary>The colour of <see cref="Text"/>: the point's override, else its worst problem; none for folders.</summary>
+    public Meaning Meaning => Point is { } p ? Meanings.ForPoint(p) : Meaning.None;
 
     /// <summary>
     /// What screen readers say for the tree item: "Folder Floor 1, 12 items", a point like the point list ("AI 1, Zone Temp, 69.4 °F,
