@@ -41,12 +41,19 @@ public partial class MainWindow
                         else vm.CopyDeviceAddressCommand.Execute(null);
                     }), gesture));
                     break;
+                case ShortcutScope.PointList when s.Action == ShortcutAction.SelectAllPoints:
+                    // The grid has Ctrl+A of its own; bound here too so the key is the table's, and the folder tree can say why not.
+                    PointsGrid.InputBindings.Add(new KeyBinding(new RelayCommand(() => PointsGrid.SelectAll()), gesture));
+                    PointTree.InputBindings.Add(new KeyBinding(new RelayCommand(() =>
+                        vm.Status = "The folders view picks one point at a time. Switch Folders off to select several points (Ctrl+A, Ctrl+click, Shift+click)."),
+                        gesture));
+                    break;
                 case ShortcutScope.PointList:
                     var value = s.Action == ShortcutAction.CopyPointValue;
                     var copy = new RelayCommand(() =>
                     {
                         // In the folders, a folder is not a point: the point picked before it is still "selected" for the detail pane.
-                        if (vm.SelectedObject is null || (PointTree.IsKeyboardFocusWithin && PointTree.SelectedItem is StructureNode { Point: null }))
+                        if (vm.PickedPoints.Count == 0 || (PointTree.IsKeyboardFocusWithin && PointTree.SelectedItem is StructureNode { Point: null }))
                             vm.Status = $"Pick a point first, then press {Keys(s.Action)} to copy its {(value ? "value" : "name")}.";
                         else (value ? vm.CopyObjectValueCommand : vm.CopyObjectNameCommand).Execute(null);
                     });
@@ -147,7 +154,7 @@ public partial class MainWindow
         for (var i = 0; i < 3; i++)
         {
             pane = (pane + step + 3) % 3;
-            if (pane != 2 || vm.ShowPointDetail || vm.ShowDeviceCard) break;
+            if (pane != 2 || vm.ShowPointDetail || vm.IsMultiSelection || vm.ShowDeviceCard) break;
         }
         FocusPane(pane, vm);
     }
@@ -173,7 +180,7 @@ public partial class MainWindow
                 FocusGridRow(PointsGrid);
                 break;
             default:
-                var content = vm.ShowPointDetail ? PointScroll : vm.ShowDeviceCard ? DeviceCardScroll : null;
+                var content = vm.ShowPointDetail ? PointScroll : vm.IsMultiSelection ? MultiCardScroll : vm.ShowDeviceCard ? DeviceCardScroll : null;
                 if (content is null)
                 {
                     vm.Status = "Pick a device or a point first: the right-hand pane shows it.";
@@ -277,7 +284,9 @@ public partial class MainWindow
             }
             return;
         }
-        vm.Status = vm.SelectedObject is null
+        vm.Status = vm.IsMultiSelection
+            ? $"Several points are selected, and an override goes to one point at a time. Click the one point to override, then press {Keys(ShortcutAction.OverrideValueBox)}."
+            : vm.SelectedObject is null
             ? $"Pick a point first: {Keys(ShortcutAction.OverrideValueBox)} goes to its override value."
             : !vm.HasLiveConnection
                 ? $"A saved job is open, so nothing can be written: it is offline. Press {Keys(ShortcutAction.Scan)} to scan, then pick the point again."

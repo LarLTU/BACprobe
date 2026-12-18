@@ -412,6 +412,25 @@ Keyboard shortcuts (Dec 2026; checked in the app against `simulate --first 6001 
   Other threads may run their own simulators and BACprobe.App at the same time: they share `%LOCALAPPDATA%\BACprobe` (settings.json, write-log.txt),
   so restore by removing your own lines, and stop only your own process ids.
 
+Multi-select (Dec 2026; checked in the app against `simulate --first 7301 --devices 3 --faults --objects 40` by UI Automation at 1093x580 DIP
+(chart window 1038x547), light and dark, read-only on and off; not on real hardware): the point grid is `SelectionMode="Extended"` (Ctrl/Shift+click,
+Shift+arrows, Ctrl+A). Its selection is synced by hand (`MainWindow.OnPointSelectionChanged` -> `MainViewModel.SetPointSelection`, rows in list
+order), NOT a SelectedItem binding: with several selected `SelectedObject` is null, and a binding would push that null back and clear the grid.
+`SelectedObject` is the row only when exactly one is selected, so one-point behaviour is unchanged. Code that picks a point (Go to point, the folder
+tree) calls `SelectPoint(row)`, which raises `PointSelectionRequested`; the window sets the grid's SelectedItem (clears the other rows), so Go to
+point always ends on exactly one point. Rows a filter hides (Show box, filter box, live filtering) leave the grid's selection and so the view
+model's: an action never applies to a point the tech cannot see. Live updates do not touch the selection. Switching Folders on with several
+selected unselects them (the TreeView is single-select; Ctrl+A in the tree says why). With 2+ selected the detail pane shows the multi-point card
+(`MainViewModel.Selection.cs`, `MultiCardScroll`): count, device, how many are overridden / have a problem / are watched (recounted on live flag
+changes and watch changes), and Watch (`WatchList.PlanBulk`/`ApplyBulk`: add the missing ones, all or nothing under the 200 cap; remove all
+when every one is on it; Ctrl+D the same), Chart (live only, points with a present value, at most `MultiTrend.MaxSeries`; reads them through
+its own `WatchViewModel`/`WatchSession`, owned and disposed by the `MultiTrendViewModel`), Export (only those rows, `<device>-selected-points`),
+and Copy: as a table (`Browsing/PointTable`: tab-separated header + Object, Name, Value at full precision, Units, Override, Status; tabs/line
+breaks flattened, formula guard as CSV), names, values, object IDs (`QuickCopy.ObjectIdText`, AV:3) and one Wireshark filter ORing the objects
+(`QuickCopy.WiresharkFilterForObjects`). The right-click items and Ctrl+C / Ctrl+Shift+C apply to every selected row. NO bulk writes: no
+override form, priority panel, properties, Out of service, Change box or Note with several selected; F2 says why. Not built (an option for
+Larry): "Release my overrides on the selected points". Ctrl+A is `ShortcutAction.SelectAllPoints` (PointList scope; never a main-window key).
+
 Filter boxes (Dec 2026; checked in the app against `simulate --first 5001 --devices 12 --faults --dup --differ --objects 120 --router "7101:3,7102:2"`
 by UI Automation at 1093x580 and 1366x728 DIP (tool windows 1038x547), light and dark; not on real hardware):
 - Matching: `Search/TextFilter` (pure, Core) = Find's word rules (`PointSearch.Tokens`/`Normalize`): every word must appear in one of the row's

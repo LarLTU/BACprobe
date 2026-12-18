@@ -541,17 +541,26 @@
                 </HierarchicalDataTemplate>
               </TreeView.ItemTemplate>
             </TreeView>
-            <DataGrid x:Name="PointsGrid" ItemsSource="{Binding Objects}" SelectedItem="{Binding SelectedObject}"
+            <!-- Several points can be picked (Ctrl+click, Shift+click, Shift+arrows, Ctrl+A) to watch, chart, copy or export together.
+                 The selection is kept in step by hand (OnPointSelectionChanged), not by a SelectedItem binding: with several picked the
+                 view model's SelectedObject is null, and pushing that back into the grid would clear the whole selection. -->
+            <DataGrid x:Name="PointsGrid" ItemsSource="{Binding Objects}" SelectionChanged="OnPointSelectionChanged"
                       Visibility="{Binding ShowList, Converter={StaticResource BoolToVis}}"
-                      AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" BorderThickness="0"
+                      AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" BorderThickness="0"
                       HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeight="30" ColumnHeaderHeight="34"
                       AutomationProperties.Name="Points">
               <DataGrid.ContextMenu>
+                <!-- Each item works on every selected point (one per line), or on the one point -->
                 <ContextMenu>
                   <MenuItem Header="Copy object ID" Command="{Binding CopyObjectIdCommand}" />
                   <MenuItem Header="Copy point name" Command="{Binding CopyObjectNameCommand}" InputGestureText="{app:Gesture CopyPointName}" />
                   <MenuItem Header="Copy value" Command="{Binding CopyObjectValueCommand}" InputGestureText="{app:Gesture CopyPointValue}" />
                   <MenuItem Header="Copy Wireshark filter" Command="{Binding CopyObjectFilterCommand}" />
+                  <MenuItem Header="Copy as a table (for Excel)" Command="{Binding CopyPointTableCommand}" />
+                  <Separator />
+                  <!-- Aimed at the grid itself: by default the command would go to whatever has the focus (a filter box's text) -->
+                  <MenuItem Header="Select all points" Command="{x:Static ApplicationCommands.SelectAll}" InputGestureText="{app:Gesture SelectAllPoints}"
+                            CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 </ContextMenu>
               </DataGrid.ContextMenu>
               <DataGrid.Columns>
@@ -725,6 +734,50 @@
                             AutomationProperties.Name="Un-mute device" ToolTip="Let the device talk on the network again." />
                   </WrapPanel>
                 </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- Several points: what can be done with all of them at once. Reads and local actions only; no write form, priority panel
+               or properties here, so nothing can look as if it applied to the whole selection. -->
+          <ScrollViewer x:Name="MultiCardScroll" Grid.Row="0" Grid.RowSpan="3" VerticalScrollBarVisibility="Auto"
+                        Visibility="{Binding IsMultiSelection, Converter={StaticResource BoolToVis}}" AutomationProperties.Name="Selected points">
+            <StackPanel Margin="14,12">
+              <TextBlock Text="{Binding SelectionTitle}" Style="{DynamicResource SubtitleTextBlockStyle}" AutomationProperties.AutomationId="SelectionTitle" />
+              <TextBlock Text="{Binding SelectedDevice.Label}" Opacity="0.75" Margin="0,2,0,8" TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectedDevice.Label}" />
+              <TextBlock Text="{Binding SelectionOverriddenText}" Foreground="{DynamicResource OverrideBrush}" FontWeight="SemiBold" TextWrapping="Wrap"
+                         Visibility="{Binding SelectionOverriddenText, Converter={StaticResource TextToVis}}" />
+              <TextBlock Text="{Binding SelectionProblemText}" Foreground="{DynamicResource FaultBrush}" FontWeight="SemiBold" TextWrapping="Wrap"
+                         Visibility="{Binding SelectionProblemText, Converter={StaticResource TextToVis}}" />
+              <TextBlock Text="{Binding SelectionWatchText}" Opacity="0.75" TextWrapping="Wrap" AutomationProperties.AutomationId="SelectionWatchText" />
+
+              <WrapPanel Margin="0,12,0,0">
+                <Button Content="{Binding WatchManyText}" Padding="12,4" Margin="0,0,6,6" Command="{Binding WatchSelectedCommand}"
+                        AutomationProperties.Name="Watch the selected points"
+                        ToolTip="{app:Tip WatchPoint, Text='Adds the selected points that are not on the watch list yet, or takes them all off when every one is on it. Saved with the job.'}" />
+                <Button Content="Chart..." Padding="12,4" Margin="0,0,6,6" Command="{Binding ChartSelectedCommand}" AutomationProperties.Name="Chart the selected points"
+                        ToolTip="Chart up to 8 of the selected points together while the window is open (read live). Nothing is saved on the controller." />
+                <Button Content="Export..." Padding="12,4" Margin="0,0,6,6" Command="{Binding ExportPointsCommand}" AutomationProperties.Name="Export the selected points"
+                        ToolTip="Save only the selected points as Excel, CSV or EDE, with the values the list shows now." />
+              </WrapPanel>
+
+              <TextBlock Text="Copy" Style="{DynamicResource BodyStrongTextBlockStyle}" Margin="0,8,0,4" />
+              <WrapPanel>
+                <Button Content="As a table" Padding="12,4" Margin="0,0,6,6" Command="{Binding CopyPointTableCommand}" AutomationProperties.Name="Copy as a table"
+                        ToolTip="Object, name, value, units, override and status, tab-separated with a header row: pastes into Excel as columns." />
+                <Button Content="Names" Padding="12,4" Margin="0,0,6,6" Command="{Binding CopyObjectNameCommand}" AutomationProperties.Name="Copy the names"
+                        ToolTip="{app:Tip CopyPointName, Text='Every selected point name, one per line.'}" />
+                <Button Content="Values" Padding="12,4" Margin="0,0,6,6" Command="{Binding CopyObjectValueCommand}" AutomationProperties.Name="Copy the values"
+                        ToolTip="{app:Tip CopyPointValue, Text='Every selected value as the list shows it, one per line.'}" />
+                <Button Content="Object IDs" Padding="12,4" Margin="0,0,6,6" Command="{Binding CopyObjectIdCommand}" AutomationProperties.Name="Copy the object IDs"
+                        ToolTip="AV:3 style, one per line: what the bacprobe command line takes." />
+                <Button Content="Wireshark filter" Padding="12,4" Margin="0,0,6,6" Command="{Binding CopyObjectFilterCommand}" AutomationProperties.Name="Copy a Wireshark filter"
+                        ToolTip="One display filter for this device's traffic about any of the selected points." />
+              </WrapPanel>
+
+              <Border Margin="0,12,0,0" Padding="10,8" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1" CornerRadius="6">
+                <TextBlock TextWrapping="Wrap" Opacity="0.85"
+                           Text="Overrides, Out of service and settings change one point at a time, so nothing here writes to a device. Click one point to see it, override it or change it." />
               </Border>
             </StackPanel>
           </ScrollViewer>

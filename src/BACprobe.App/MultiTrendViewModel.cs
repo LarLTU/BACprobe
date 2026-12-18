@@ -18,19 +18,30 @@ public sealed partial class LegendItem(Brush color, string title) : ObservableOb
 }
 
 /// <summary>
-/// Several watched points on one chart. It samples the watch list's own rows (kept current by COV or polling), so it adds no network
-/// traffic. In memory only: closing the window (or the watch list) discards it; Export keeps it.
+/// Several points on one chart. It samples watch rows (kept current by COV or polling): the watch list's own, so it adds no network
+/// traffic, or, for points selected in the main window, a watch session of their own that it owns and stops when it closes.
+/// In memory only: closing the window (or the watch list) discards it; Export keeps it.
 /// </summary>
 public sealed partial class MultiTrendViewModel : ObservableObject, IDisposable
 {
     private readonly IReadOnlyList<WatchRow> _rows;
     private readonly Func<string, string?> _pickCsv;
     private readonly DispatcherTimer _timer = new();
+    private readonly string _what;
+    private readonly string _source;
+    private readonly IDisposable? _owned;
 
-    public MultiTrendViewModel(IReadOnlyList<WatchRow> rows, Func<string, string?> pickCsv)
+    /// <param name="what">The title's words for the points ("watched point(s)").</param>
+    /// <param name="source">Where the samples come from, for the status line ("the watch list").</param>
+    /// <param name="owned">Stopped with the chart: the watch session that keeps these rows current, when the chart has its own.</param>
+    public MultiTrendViewModel(IReadOnlyList<WatchRow> rows, Func<string, string?> pickCsv, string what = "watched point(s)",
+        string source = "the watch list", IDisposable? owned = null)
     {
         _rows = rows;
         _pickCsv = pickCsv;
+        _what = what;
+        _source = source;
+        _owned = owned;
         Trend = new MultiTrend([.. rows.Select(r => new ChartSeries($"{r.Name} ({r.Entry.Device})", r.Summary?.Units ?? "", r.Entry.Point.type,
             r.Summary?.StateNames))]);
         for (var i = 0; i < rows.Count; i++)
@@ -56,7 +67,7 @@ public sealed partial class MultiTrendViewModel : ObservableObject, IDisposable
     /// <summary>Samples taken so far (closing the window discards them).</summary>
     public int SampleCount => Trend.Series.Count == 0 ? 0 : Trend.Series[0].Trend.Count;
 
-    public string Title => $"Chart - {_rows.Count} watched point(s)";
+    public string Title => $"Chart - {_rows.Count} {_what}";
     public string Explanation => Trend.SharedAxis
         ? "All these points have the same units, so they share one scale."
         : "These points have different units, so each line is drawn across its own range (0-100 %). Hover to read the real values.";
@@ -77,7 +88,7 @@ public sealed partial class MultiTrendViewModel : ObservableObject, IDisposable
         Trend.Sample(now, [.. _rows.Select(r => r.Summary?.PresentValue)]);
         for (var i = 0; i < _rows.Count; i++) Legend[i].Now = _rows[i].Value;
         var count = Trend.Series[0].Trend.Count;
-        Status = $"Sampling the watch list every {IntervalSeconds} s: {count} sample(s) since {now.AddSeconds(-(count - 1) * IntervalSeconds):HH:mm:ss}. Times are this PC's clock.";
+        Status = $"Sampling {_source} every {IntervalSeconds} s: {count} sample(s) since {now.AddSeconds(-(count - 1) * IntervalSeconds):HH:mm:ss}. Times are this PC's clock.";
         Sampled?.Invoke();
     }
 
@@ -102,5 +113,9 @@ public sealed partial class MultiTrendViewModel : ObservableObject, IDisposable
         catch (Exception ex) { Status = ExportErrors.Explain(ex, path); }
     }
 
-    public void Dispose() => _timer.Stop();
+    public void Dispose()
+    {
+        _timer.Stop();
+        _owned?.Dispose();
+    }
 }

@@ -18,6 +18,9 @@ It has not yet been run against real controllers. Expect rough edges, and please
 - **Find a point** (Ctrl+F) - type words and see every matching point on every device: `zone temp`, `"supply fan"`, `damper is:overridden`. All words must match the name, description, type, units, value or device name, with name matches first. Double-click a result to jump to it. Works from a saved job offline too.
 - **Object browser** - object list with names, values and units; every property of an object. Vendor-specific
   properties and object types are shown as "vendor-specific" with raw values, never hidden.
+- **Several points at once** - Ctrl+click, Shift+click or Ctrl+A in the point list, then add them to the watch list (or take them off), chart up to 8 together,
+  export just those points, or copy them: as a table that pastes into Excel as columns, or their names, values, object IDs or one Wireshark filter.
+  Overrides, Out of service and settings still change one point at a time: with several selected there is no write form at all.
 - **Live values** - switch on "Live values" and the point list keeps itself up to date, so you can watch a damper move, see a write take effect, or catch someone else's override appear. It asks the device to push changes (COV) and polls only the points or devices that refuse; changed values flash blue. Subscriptions are renewed automatically, and a slow safety poll catches anything missed.
 - **Override indicator** - points held at manual-operator priority (8) or higher show in orange with the priority, whoever set the override.
 - **Trend logs** - select a trend log and open it to see its recorded history as a chart (with hover read-out) and a table, for the latest 100, 500, 2000 or all records. Shows what the log records, how often, and whether it is switched off or has overwritten old data. Save the records to Excel (real dates and numbers, so Excel can chart them) or CSV.
@@ -25,7 +28,7 @@ It has not yet been run against real controllers. Expect rough edges, and please
   a write log, and a prompt before you disconnect that lists the overrides you left in place and offers to release them.
 - **Keyboard shortcuts** - F5 scan, Ctrl+O / Ctrl+S jobs, Ctrl+E export, Ctrl+F find, Ctrl+Shift+A alarms, Ctrl+Shift+D watch list,
   Ctrl+D watch this point, Ctrl+L live values, Ctrl+K check device, Ctrl+Shift+F the filter box, Ctrl+1/2/3 or F6 to move between the panes, F2 to the override value, Ctrl+C / Ctrl+Shift+C
-  to copy a point's name / value, Ctrl+Shift+R read-only on, F1 lessons, Esc or Ctrl+W to close a tool window. Help > Keyboard shortcuts
+  to copy a point's name / value (every selected point's, one per line), Ctrl+A to select every point, Ctrl+Shift+R read-only on, F1 lessons, Esc or Ctrl+W to close a tool window. Help > Keyboard shortcuts
   lists them all. No shortcut writes: Ctrl+Enter in the override box only opens the confirmation, which starts with Cancel focused.
 - **BBMD foreign-device registration** - reach devices on other subnets; renews automatically and explains refusals and timeouts.
 - **Export** - CSV, Excel (.xlsx) and EDE point lists. Text that came from devices is neutralised so a point named `=...` cannot run as a spreadsheet formula.

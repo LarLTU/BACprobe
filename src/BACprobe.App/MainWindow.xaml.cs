@@ -117,6 +117,43 @@ public partial class MainWindow : Window
         else if (vm.SelectedDevice is { } current && !vm.Devices.Contains(current)) vm.SelectedDevice = null;
     }
 
+    // Set while this window changes the point grid's selection itself (Go to point, Folders), so that change is not reported back.
+    private bool _syncingPoints;
+
+    /// <summary>
+    /// The point grid's selection, by hand instead of a SelectedItem binding: the view model is told every selected row, in the
+    /// order the list shows them (it picks SelectedObject only when there is exactly one). Rows a filter hides drop out of the
+    /// grid's selection on their own, and so out of the view model's.
+    /// </summary>
+    private void OnPointSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_syncingPoints || DataContext is not MainViewModel vm) return;
+        vm.SetPointSelection(SelectedPointsInListOrder());
+    }
+
+    private List<ObjectRow> SelectedPointsInListOrder()
+    {
+        var picked = PointsGrid.SelectedItems;
+        if (picked.Count <= 1) return [.. picked.OfType<ObjectRow>()];
+        var set = picked.OfType<ObjectRow>().ToHashSet();
+        return [.. PointsGrid.Items.OfType<ObjectRow>().Where(set.Contains)];
+    }
+
+    /// <summary>The view model picked one point (Go to point, the folder tree): the grid selects exactly that row.</summary>
+    private void SelectOnlyPoint(ObjectRow row)
+    {
+        if (PointsGrid.SelectedItems.Count == 1 && ReferenceEquals(PointsGrid.SelectedItem, row)) return;
+        _syncingPoints = true;
+        try
+        {
+            // Clear first: when the row is already the grid's SelectedItem (the first of several), setting it again changes nothing
+            // and the other rows would stay selected under one point's detail pane.
+            PointsGrid.UnselectAll();
+            PointsGrid.SelectedItem = row;
+        }
+        finally { _syncingPoints = false; }
+    }
+
     private void ReselectHiddenDevice()
     {
         if (DataContext is MainViewModel { SelectedDevice: { } device } && DeviceList.SelectedItem is null && DeviceList.Items.Contains(device))
@@ -166,6 +203,13 @@ public partial class MainWindow : Window
             devices.SortDescriptions.Add(new SortDescription(nameof(DeviceRow.NetworkSort), ListSortDirection.Ascending));
             devices.SortDescriptions.Add(new SortDescription(nameof(DeviceRow.Instance), ListSortDirection.Ascending));
             ((System.Collections.Specialized.INotifyCollectionChanged)DeviceList.Items).CollectionChanged += (_, _) => ReselectHiddenDevice();
+            vm.PointSelectionRequested += SelectOnlyPoint;
+            // The folder tree picks one point at a time: switching Folders on with several points selected drops the selection
+            // rather than leave a card for points the tree cannot show as selected.
+            vm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(MainViewModel.ShowTree) && vm.ShowTree && PointsGrid.SelectedItems.Count > 1) PointsGrid.UnselectAll();
+            };
 
             // Every confirmation goes through PromptWindow, so they all look and read the same.
             vm.ConfirmWrite = request =>
@@ -313,6 +357,8 @@ public partial class MainWindow : Window
             vm.ShowLiveTrend = trend => new LiveTrendWindow(trend) { Owner = this }.Show();
             vm.ShowBbmdCheck = check => new BbmdCheckWindow(check) { Owner = this }.Show();
             vm.ShowWatch = watch => new WatchWindow(watch) { Owner = this }.Show();
+            vm.ShowChart = chart => new MultiTrendWindow(chart) { Owner = this }.Show();
+            vm.PickChartFile = suggested => FileDialogs.Save(FileDialogs.ActiveOwner(this), "Export chart", suggested, "CSV (*.csv)|*.csv", ".csv");
             vm.ShowCompare = compare => new CompareWindow(compare) { Owner = this }.Show();
             vm.ShowDeviceCheck = check => new DeviceCheckWindow(check) { Owner = this }.Show();
             vm.ShowAlarms = alarms => new AlarmsWindow(alarms) { Owner = this }.Show();

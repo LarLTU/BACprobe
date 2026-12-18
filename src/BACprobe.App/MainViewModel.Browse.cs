@@ -38,7 +38,7 @@ public sealed partial class MainViewModel
         if (node?.Point is null) return;
         if (Objects.FirstOrDefault(o => o.Summary.Id.Equals(node.Id)) is not { } row) return;
         RevealPoint(row); // the list behind the tree must not drop a point a filter hides
-        SelectedObject = row;
+        SelectPoint(row);
     }
 
     private async Task LoadStructureAsync(DeviceBrowser browser, IReadOnlyList<BacnetObjectId> ids, IReadOnlyList<ObjectSummary> summaries,
@@ -195,7 +195,7 @@ public sealed partial class MainViewModel
     partial void OnSelectedObjectChanged(ObjectRow? value)
     {
         WatchSelectedCommand.NotifyCanExecuteChanged();
-        Note.Target(SelectedDevice, SelectedObject);
+        RetargetNote();
         // A value typed for one point must never carry over to the next.
         WriteValueText = "";
         SelectedStateChoice = null;

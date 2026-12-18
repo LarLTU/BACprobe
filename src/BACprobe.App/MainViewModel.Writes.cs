@@ -435,6 +435,7 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(ReadOnlyReleaseText));
         OnPropertyChanged(nameof(ShowOutOfServicePanel));
         RefreshReleaseChoices();
+        UpdateSelectionSummary(); // the multi-point card's counts follow live override and problem changes
 
         // Which rows the filtered list shows, and its "n of m", are kept up to date by live filtering and PointsFilter.
     }

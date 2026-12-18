@@ -85,7 +85,8 @@ public sealed partial class MainViewModel
         }
         // A point the filter box or the Show filter hides cannot be selected in the grid: clear them instead of selecting nothing.
         RevealPoint(row);
-        SelectedObject = row;
+        SelectPoint(row); // exactly this one, even when several were selected
+
     }
 
 
@@ -117,7 +118,7 @@ public sealed partial class MainViewModel
         ShowTrend(new TrendViewModel(_svc.OpenTrendLogs(device.Device), SelectedObject.Summary.Id, name, device.Instance, PickTrendFile));
     }
     // Quick-copy (right-click a device or point): things a tech pastes into a ticket, a chat or Wireshark.
-    private void CopyText(string? text, string what)
+    private void CopyText(string? text, string what, bool showText = true)
     {
         if (string.IsNullOrEmpty(text))
         {
@@ -127,7 +128,7 @@ public sealed partial class MainViewModel
         try
         {
             Clipboard.SetText(text);
-            Status = $"Copied {what}: {text}";
+            Status = showText ? $"Copied {what}: {text}" : $"Copied {what}.";
         }
         catch (Exception ex)
         {
@@ -141,19 +142,40 @@ public sealed partial class MainViewModel
     private void CopyDeviceFilter() =>
         CopyText(SelectedDevice is { } d ? QuickCopy.WiresharkFilterForAddress(d.Address) : null, "a Wireshark filter for the device");
 
+    // The point copies work on every selected point (one per line), or the one selected point as before.
     [RelayCommand]
     private void CopyObjectId() =>
-        CopyText(SelectedObject is { } o ? $"{BacnetNames.ObjectTypeShort(o.Summary.Id.type)}:{o.Summary.Id.instance}" : null, "the object ID");
-
-    [RelayCommand] private void CopyObjectName() => CopyText(SelectedObject?.Summary.Name, "the point name");
-
-    [RelayCommand] private void CopyObjectValue() => CopyText(SelectedObject?.Value, "the value");
+        CopyMany(PointTable.Lines(PickedPoints.Select(o => QuickCopy.ObjectIdText(o.Summary.Id))), PickedPoints.Count, "object ID");
 
     [RelayCommand]
-    private void CopyObjectFilter() =>
-        CopyText(SelectedDevice is { } d && SelectedObject is { } o
-            ? QuickCopy.WiresharkFilterForObject(d.Address, (uint)o.Summary.Id.type, o.Summary.Id.instance) : null,
-            "a Wireshark filter for the point");
+    private void CopyObjectName()
+    {
+        if (PickedPoints.Count == 0) Status = NothingPicked;
+        else if (PickedPoints.Count == 1) CopyText(SelectedObject?.Summary.Name, "the point name");
+        else CopyMany(PointTable.Lines(PickedPoints.Select(o => o.Summary.Name ?? o.Summary.Label)), PickedPoints.Count, "point name");
+    }
+
+    [RelayCommand]
+    private void CopyObjectValue()
+    {
+        if (PickedPoints.Count == 0) Status = NothingPicked;
+        else if (PickedPoints.Count == 1) CopyText(SelectedObject?.Value, "the value");
+        else CopyMany(PointTable.Lines(PickedPoints.Select(o => o.Value)), PickedPoints.Count, "value");
+    }
+
+    [RelayCommand]
+    private void CopyObjectFilter()
+    {
+        if (PickedPoints.Count == 0)
+        {
+            Status = NothingPicked;
+            return;
+        }
+        CopyText(SelectedDevice is { } d && PickedPoints.Count > 0
+            ? QuickCopy.WiresharkFilterForObjects(d.Address, PickedPoints.Select(o => ((uint)o.Summary.Id.type, o.Summary.Id.instance))) : null,
+            PickedPoints.Count > 1 ? $"a Wireshark filter for the {PickedPoints.Count} points" : "a Wireshark filter for the point",
+            showText: PickedPoints.Count == 1); // several points make a filter too long for the status bar
+    }
 
 
     /// <summary>Set by the window: opens the BBMD check.</summary>
@@ -166,12 +188,20 @@ public sealed partial class MainViewModel
     /// <summary>Set by the window: opens the watch list.</summary>
     public Action<WatchViewModel> ShowWatch { get; set; } = _ => { };
 
-    private bool CanWatchSelected() => SelectedDevice is not null && SelectedObject is not null;
+    private bool CanWatchSelected() => SelectedDevice is not null && (SelectedObject is not null || IsMultiSelection);
 
-    /// <summary>Put the selected point on the watch list (or take it off if it is already there).</summary>
+    /// <summary>
+    /// Put the selected point on the watch list (or take it off if it is already there). With several selected: add the ones not on
+    /// it yet, or take them all off when every one is on it.
+    /// </summary>
     [RelayCommand(CanExecute = nameof(CanWatchSelected))]
     private void WatchSelected()
     {
+        if (SelectedDevice is { } many && IsMultiSelection)
+        {
+            WatchMany(many);
+            return;
+        }
         if (SelectedDevice is not { } d || SelectedObject is not { } o) return;
         var id = o.Summary.Id;
         var label = o.Summary.Name ?? o.Summary.Label;
@@ -184,7 +214,7 @@ public sealed partial class MainViewModel
             Status = $"Added {label} on device {d.Instance} to the watch list ({Watch.Count} point(s)). Open Watch list... to see them live.";
         else
             Status = $"The watch list is full ({WatchList.MaxEntries} points). Remove some first.";
-        OnPropertyChanged(nameof(WatchButtonText));
+        WatchChanged();
     }
 
     [RelayCommand]
@@ -193,7 +223,7 @@ public sealed partial class MainViewModel
         ShowWatch(new WatchViewModel(Watch, _svc, Devices.ToDictionary(r => r.Instance, r => r.Device), Devices.ToDictionary(r => r.Instance, r => r.Name),
             saved: (device, id) => _pointCache.TryGetValue(device, out var saved) ? saved.Objects.FirstOrDefault(s => s.Id == id) : null,
             new LiveOptions(TimeSpan.FromSeconds(LiveIntervalSeconds), UseCov),
-            changed: () => OnPropertyChanged(nameof(WatchButtonText))));
+            changed: WatchChanged));
     }
 
     /// <summary>Set by the window: opens "Check this device".</summary>

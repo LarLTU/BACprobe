@@ -189,7 +189,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(ConnectMstpCommand), nameof(ExportSelectedCommand), nameof(ExportAllCommand),
-        nameof(LeaveMstpCommand), nameof(OpenJobCommand), nameof(OpenRecentJobCommand), nameof(SaveJobCommand), nameof(MakeReportCommand))]
+        nameof(LeaveMstpCommand), nameof(OpenJobCommand), nameof(OpenRecentJobCommand), nameof(SaveJobCommand), nameof(MakeReportCommand),
+        nameof(ExportPointsCommand))]
     private bool _isExporting;
 
     [ObservableProperty] private PriorityChoice _selectedPriority = PriorityChoice.Default;
@@ -212,8 +213,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(ShowDeviceCard), nameof(ShowPointDetail))]
     private ObjectRow? _selectedObject;
 
-    /// <summary>The right-hand pane shows the device's details while no point is selected, and the point once one is.</summary>
-    public bool ShowDeviceCard => SelectedDevice is not null && SelectedObject is null;
+    /// <summary>
+    /// The right-hand pane shows the device's details while no point is selected, the point once one is, and a short card for
+    /// several (see MainViewModel.Selection.cs): never one point's override form or settings for a whole selection.
+    /// </summary>
+    public bool ShowDeviceCard => SelectedDevice is not null && SelectedObject is null && !IsMultiSelection;
     public bool ShowPointDetail => SelectedObject is not null;
     [ObservableProperty] private string _propertiesHeader = "Properties";
     // Result of the last export or job save: a visible confirmation with quick access to the file.
@@ -505,7 +509,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnSelectedDeviceChanged(DeviceRow? value)
     {
         WatchSelectedCommand.NotifyCanExecuteChanged();
-        Note.Target(SelectedDevice, SelectedObject);
+        RetargetNote();
         _objectsLoad = LoadObjectsAsync(value);
     }
 
