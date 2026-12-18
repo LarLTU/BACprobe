@@ -392,7 +392,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         PreflightState = failures > 0 ? PreflightSeverity.Fail : warnings > 0 ? PreflightSeverity.Warning : PreflightSeverity.Pass;
         PreflightSummary = failures > 0 ? $"✖ Can't scan: {failures} problem(s)"
             : warnings > 0 ? $"⚠ Ready, {warnings} warning(s)" : "✔ Ready";
-        Status = PreflightPassed ? "Ready. Click Scan to find devices." : "Fix the red items in the pre-flight list, then click Re-check.";
+        Status = PreflightPassed ? "Ready. Click Scan to find devices." : "Fix the red ✖ items in the pre-flight list, then click Re-check.";
     }
 
     // Connected to an MS/TP trunk, Scan asks that trunk again, so it needs no IP adapter.

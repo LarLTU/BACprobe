@@ -1,5 +1,7 @@
+using System.ComponentModel;
 using System.IO.BACnet;
 using BACprobe.Core.Accessibility;
+using BACprobe.Core.Display;
 
 namespace BACprobe.Core.Browsing;
 
@@ -7,8 +9,19 @@ namespace BACprobe.Core.Browsing;
 public sealed record SubordinateRef(BacnetObjectId Point, uint? Device = null);
 
 /// <summary>A node in the device's own folder tree: a view (folder), a point, or a point on another device.</summary>
-public sealed class StructureNode
+public sealed class StructureNode : INotifyPropertyChanged
 {
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>
+    /// The point's summary changed in place (a live update, a write read back): its text, colour and name are worked out again.
+    /// Without this the tree kept saying "Out of service" after the point was put back in service.
+    /// </summary>
+    public void Refresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+
+    /// <summary>This node and every node below it.</summary>
+    public IEnumerable<StructureNode> SelfAndDescendants() => Children.SelectMany(c => c.SelfAndDescendants()).Prepend(this);
+
     public required BacnetObjectId Id { get; init; }
     public required string Label { get; init; }
     public ObjectSummary? Point { get; init; }
@@ -16,10 +29,20 @@ public sealed class StructureNode
     public bool IsView => Id.type == BacnetObjectTypes.OBJECT_STRUCTURED_VIEW;
     public List<StructureNode> Children { get; } = [];
 
-    /// <summary>For the tree: "Zone Temp  ·  AI 1  ·  69.4 °F", or a folder name with its count.</summary>
+    /// <summary>
+    /// For the tree: "Zone Temp  ·  AI 1  ·  69.4 °F", then "overridden" and the point's problems in words ("Fault: open loop"), since
+    /// the tree's colour alone would not say them; or a folder name with its count.
+    /// </summary>
     public string Text => IsView ? $"{Label} ({Children.Count})"
-        : Point is { } p ? $"{Label}  ·  {BacnetNames.ObjectTypeShort(Id.type)} {Id.instance}" + (p.ValueText.Length > 0 ? $"  ·  {p.ValueText}" : "")
+        : Point is { } p ? string.Join("  ·  ", new[]
+            {
+                Label, $"{BacnetNames.ObjectTypeShort(Id.type)} {Id.instance}", p.ValueText,
+                p.IsOverridden ? "overridden" : "", p.ProblemText,
+            }.Where(s => s.Length > 0))
         : Label;
+
+    /// <summary>The colour of <see cref="Text"/>: the point's worst problem, else its override (<see cref="Meanings.ForPoint"/>); none for folders.</summary>
+    public Meaning Meaning => Point is { } p ? Meanings.ForPoint(p) : Meaning.None;
 
     /// <summary>
     /// What screen readers say for the tree item: "Folder Floor 1, 12 items", a point like the point list ("AI 1, Zone Temp, 69.4 °F,

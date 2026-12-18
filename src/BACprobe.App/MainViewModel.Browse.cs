@@ -51,9 +51,25 @@ public sealed partial class MainViewModel
             var tree = StructureTree.Build(summaries, await browser.ReadStructuredViewsAsync(ids, ct));
             if (ct.IsCancellationRequested) return;
             foreach (var node in tree) Structure.Add(node);
+            // A point can sit in several views: every node showing it is refreshed with its row (RefreshTreeNodes).
+            IEqualityComparer<ObjectSummary> sameSummary = ReferenceEqualityComparer.Instance;
+            _treeNodes = tree.SelectMany(n => n.SelfAndDescendants())
+                .Where(n => n.Point is not null)
+                .GroupBy(n => n.Point!, sameSummary)
+                .ToDictionary(g => g.Key, g => g.ToList(), sameSummary);
             OnPropertyChanged(nameof(HasStructure));
         }
         catch (Exception) when (!ct.IsCancellationRequested) { /* the flat list still has every point */ }
+    }
+
+    // The folder tree's nodes by the summary they show; null while there is no tree.
+    private Dictionary<ObjectSummary, List<StructureNode>>? _treeNodes;
+
+    /// <summary>The folder tree's nodes for a point whose summary just changed in place: their text and colour follow it.</summary>
+    private void RefreshTreeNodes(ObjectSummary point)
+    {
+        if (_treeNodes?.TryGetValue(point, out var nodes) == true)
+            foreach (var n in nodes) n.Refresh();
     }
 
     // Whose objects the list holds once they have all been added (null while loading, or after a failed load), and the load
@@ -68,6 +84,7 @@ public sealed partial class MainViewModel
         _objectsDevice = null;
         Objects.Clear();
         Structure.Clear();
+        _treeNodes = null;
         OnPropertyChanged(nameof(HasStructure));
         UpdateOverrideSummary();
         Properties.Clear();
@@ -145,6 +162,7 @@ public sealed partial class MainViewModel
         {
             if (cts.IsCancellationRequested || !rows.TryGetValue(summary, out var row)) return;
             var flagsChanged = row.Refresh(summary);
+            RefreshTreeNodes(summary);
             row.MarkChanged();
             var selected = ReferenceEquals(SelectedObject, row);
             if (selected) UpdateOpenProperties(summary);

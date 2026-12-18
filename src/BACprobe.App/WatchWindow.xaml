@@ -36,8 +36,10 @@
         <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="*" MinWidth="140">
           <DataGridTextColumn.ElementStyle>
             <Style TargetType="TextBlock">
-              <Setter Property="Foreground" Value="{DynamicResource FaultBrush}" />
+              <!-- A failed read is red; else the worst problem's colour, else the override's (the words say which, problem first) -->
+              <Setter Property="app:MeaningColour.Of" Value="{Binding StatusMeaning}" />
               <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+              <Setter Property="ToolTip" Value="{Binding Status}" />
             </Style>
           </DataGridTextColumn.ElementStyle>
         </DataGridTextColumn>

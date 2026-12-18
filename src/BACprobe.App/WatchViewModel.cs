@@ -4,6 +4,7 @@ using System.IO.BACnet;
 using System.Windows;
 using BACprobe.Core.Browsing;
 using BACprobe.Core.Discovery;
+using BACprobe.Core.Display;
 using BACprobe.Core.Live;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -33,7 +34,20 @@ public sealed partial class WatchRow : ObservableObject
 
     public string Name => Summary?.Name ?? Entry.Label;
     public string Value => Summary is null ? "-" : Summary.ValueText;
-    public string Status => Problem.Length > 0 ? Problem : Summary is null ? "" : Summary.IsOverridden ? Summary.OverrideText : Summary.HasProblem ? Summary.ProblemText : "";
+    /// <summary>
+    /// A read that failed; else the point's problems, then its override ("Fault: open loop; P8 Manual Operator"). The problem comes first
+    /// because it decides the colour, and a narrow column cuts the end off (the whole text is the cell's tooltip).
+    /// </summary>
+    public string Status => Problem.Length > 0 ? Problem : Summary is null ? ""
+        : string.Join("; ", new[] { Summary.ProblemText, Summary.IsOverridden ? Summary.OverrideText : "" }.Where(t => t.Length > 0));
+
+    /// <summary>
+    /// The colour of <see cref="Status"/>: a read that failed is a fault; a problem's colour wins over an override's, since a fault behind
+    /// an override is the one that needs looking at (the words name both).
+    /// </summary>
+    public Meaning StatusMeaning => Problem.Length > 0 ? Meaning.Fault
+        : Summary is null ? Meaning.None
+        : Meanings.ForPoint(Summary);
 
     /// <summary>
     /// What screen readers say for the row: "AV 3, Zone Setpoint, 72.5 °F, overridden at priority 8 (Manual Operator), device 1001 - AHU-1",
@@ -53,6 +67,7 @@ public sealed partial class WatchRow : ObservableObject
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(Value));
         OnPropertyChanged(nameof(Status));
+        OnPropertyChanged(nameof(StatusMeaning));
         OnPropertyChanged(nameof(AccessibleName));
     }
 }

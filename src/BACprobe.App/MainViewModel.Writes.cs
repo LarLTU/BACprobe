@@ -226,6 +226,7 @@ public sealed partial class MainViewModel
             var fresh = (await _svc.OpenDevice(deviceRow.Device).ReadSummariesAsync([obj.Id]))[0];
             obj.UpdateFrom(fresh);
             row.Refresh(obj);
+            RefreshTreeNodes(obj);
             UpdateOverrideSummary();
             await LoadPropertiesAsync(row);
         }
@@ -312,6 +313,7 @@ public sealed partial class MainViewModel
             var fresh = (await _svc.OpenDevice(deviceRow.Device).ReadSummariesAsync([obj.Id]))[0];
             obj.UpdateFrom(fresh); // in place: Find and Live hold this same object
             row.Refresh(obj);
+            RefreshTreeNodes(obj);
             UpdateOverrideSummary();
             await LoadPropertiesAsync(row);
         }
@@ -420,7 +422,7 @@ public sealed partial class MainViewModel
 
     /// <summary>
     /// The footer: overrides this session made (the ones BACprobe will offer to release) plus any point on the
-    /// device being viewed that is overridden by anyone, so the footer never disagrees with the orange rows.
+    /// device being viewed that is overridden by anyone, so the footer never disagrees with the override-coloured rows.
     /// </summary>
     private void UpdateOverrideSummary()
     {

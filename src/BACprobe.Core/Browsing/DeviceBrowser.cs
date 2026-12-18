@@ -88,6 +88,9 @@ public sealed class ObjectSummary
     /// <summary>In fault, in alarm or out of service: something a tech should look at.</summary>
     public bool HasProblem => IsFault || IsInAlarm || IsOutOfService;
 
+    /// <summary>The worst of <see cref="HasProblem"/>'s problems (it decides the Status column's colour); null for a healthy point.</summary>
+    public PointProblemKind? WorstProblem => PointHealth.Worst(StatusFlags, Reliability);
+
     /// <summary>For the Status column: "Fault: open loop; Out of service". Empty for a healthy point.</summary>
     public string ProblemText => PointHealth.Summary(StatusFlags, Reliability);
 

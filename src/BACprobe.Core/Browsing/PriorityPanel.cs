@@ -37,7 +37,7 @@ public sealed record PriorityPanelLine(int First, int Last, PrioritySlotRow? Slo
             var text = s.IsOccupied ? $"{s.Number} {s.Name} = {AccessibleText.Clean(s.ValueText)}" : $"{s.Number} {s.Name}: empty"; // e.g. ours, released elsewhere
             if (s.InControl) text += ", in control";
             if (s.IsMine) text += ", written by you";
-            if (s.IsOccupied && s.IsLifeSafety) text += ", life-safety slot"; // the panel marks these with a colour only
+            if (s.IsOccupied && s.IsLifeSafety) text += ", life-safety slot"; // the panel shows these with a ⚠ and the alarm colour
             return text;
         }
     }

@@ -34,6 +34,32 @@ public class PointFlagsTests
     }
 
     [Fact]
+    public void An_alarm_turning_into_a_fault_changes_them_though_the_point_had_a_problem_all_along()
+    {
+        var p = Point();
+        p.UpdateFrom(new ObjectSummary { Id = p.Id, StatusFlags = BacnetStatusFlags.STATUS_FLAG_IN_ALARM });
+        var alarm = PointFlags.Of(p);
+        p.UpdateFrom(new ObjectSummary { Id = p.Id, StatusFlags = BacnetStatusFlags.STATUS_FLAG_IN_ALARM | BacnetStatusFlags.STATUS_FLAG_FAULT });
+        var fault = PointFlags.Of(p);
+        Assert.True(alarm.HasProblem && fault.HasProblem);
+        Assert.NotEqual(alarm, fault);
+        Assert.Equal(PointProblemKind.Fault, fault.WorstProblem);
+    }
+
+    [Fact]
+    public void A_second_problem_changes_them_though_the_worst_stays_the_same()
+    {
+        // The multi-point card counts each kind ("1 in fault, 1 out of service"), so this must recount.
+        var p = Point();
+        p.UpdateFrom(new ObjectSummary { Id = p.Id, StatusFlags = BacnetStatusFlags.STATUS_FLAG_FAULT });
+        var fault = PointFlags.Of(p);
+        p.UpdateFrom(new ObjectSummary { Id = p.Id, StatusFlags = BacnetStatusFlags.STATUS_FLAG_FAULT | BacnetStatusFlags.STATUS_FLAG_OUT_OF_SERVICE });
+        var both = PointFlags.Of(p);
+        Assert.Equal(fault.WorstProblem, both.WorstProblem);
+        Assert.NotEqual(fault, both);
+    }
+
+    [Fact]
     public void An_override_appearing_or_released_changes_them()
     {
         var p = Point();
