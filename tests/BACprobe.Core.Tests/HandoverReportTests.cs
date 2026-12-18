@@ -129,6 +129,8 @@ public class HandoverReportTests
         Assert.Contains("Made from a saved job", html);
         Assert.Contains("10.0.0.0/24", html);
         Assert.Contains("Belt slipping", html);
+        Assert.Contains("Overridden points, as saved", html);
+        Assert.DoesNotContain("someone else", html);
     }
 
     [Fact]

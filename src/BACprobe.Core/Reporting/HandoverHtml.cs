@@ -65,7 +65,9 @@ public static class HandoverHtml
                 l.CurrentValue ?? "-",
             ]));
         }
-        h.Append("<h3>Overridden by someone else, or before this visit</h3>\n");
+        // From a saved job nobody knows who wrote a slot, so the heading must not say "someone else".
+        h.Append(leftKnown ? "<h3>Overridden by someone else, or before this visit</h3>\n"
+                           : "<h3>Overridden points, as saved</h3>\n");
         if (r.OverriddenByOthers.Count == 0)
             h.Append("<p>").Append(AnyPointsRead(input) ? "None found at priority 8 (Manual Operator) or higher." : "Not known: no points were read.").Append("</p>\n");
         else
@@ -314,8 +316,9 @@ public static class HandoverHtml
         .flag { border: 2px solid var(--bad); border-radius: 8px; padding: 2px 14px 12px; margin-top: 22px; }
         .flag h2 { color: var(--bad); border-bottom-color: var(--bad); }
         table { width: 100%; border-collapse: collapse; margin: 6px 0 4px; font-size: 13px; }
-        th, td { text-align: left; vertical-align: top; padding: 5px 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-        th { background: var(--head); font-weight: 600; }
+        th, td { text-align: left; vertical-align: top; padding: 5px 8px; border-bottom: 1px solid var(--line); overflow-wrap: break-word; }
+        td:last-child { overflow-wrap: anywhere; }
+        th { background: var(--head); font-weight: 600; overflow-wrap: normal; }
         td.sev.problem, td.res.failed { color: var(--bad); font-weight: 600; }
         td.sev.warning, td.res.blocked { color: var(--warn); font-weight: 600; }
         td.res.ok { color: var(--good); }
