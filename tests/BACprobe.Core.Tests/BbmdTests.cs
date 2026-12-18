@@ -82,9 +82,13 @@ public class ForeignDeviceRegistrationTests
         public IPAddress ReplyFrom = Target.Address;
         public List<(int, int)> WhoIs { get; } = [];
 
+        /// <summary>What went on the wire, in order: "register" or "delete".</summary>
+        public List<string> Wire { get; } = [];
+
         public bool SendRegister(IPEndPoint bbmd, short ttlSeconds)
         {
             Sent++;
+            lock (Wire) Wire.Add("register");
             if (CanSend && Reply is { } r) Task.Run(() => ResultReceived?.Invoke(new IPEndPoint(ReplyFrom, 47808), r));
             return CanSend;
         }
@@ -98,6 +102,7 @@ public class ForeignDeviceRegistrationTests
         public bool SendDeleteEntry(IPEndPoint bbmd, IPEndPoint entry)
         {
             Deletes.Add((bbmd, entry));
+            lock (Wire) Wire.Add("delete");
             if (CanSend && DeleteReply is { } r) Task.Run(() => ResultReceived?.Invoke(new IPEndPoint(ReplyFrom, 47808), r));
             return CanSend;
         }
@@ -149,6 +154,31 @@ public class ForeignDeviceRegistrationTests
             await reg.RegisterAsync(Quick);
             Assert.Equal(BbmdUnregisterResult.NotSent, reg.Unregister(Quick)); // socket already gone: nothing to send from
         }
+    }
+
+    [Fact]
+    public async Task A_renewal_waiting_for_its_retry_never_registers_again_after_the_delete()
+    {
+        // The socket stays open after Unregister when the connection moves to another BBMD (and for the 0.5 s wait on close), so a
+        // renewal between its two tries must not send a registration after the delete: that would put the entry straight back.
+        var link = new FakeLink { Reply = BacnetBvlcResults.BVLC_RESULT_SUCCESSFUL_COMPLETION };
+        using var reg = new ForeignDeviceRegistration(link, Target)
+        {
+            RenewEvery = TimeSpan.FromMilliseconds(10),
+            RenewReplyTimeout = TimeSpan.FromMilliseconds(150),
+        };
+        await reg.RegisterAsync(Quick);
+        link.Reply = null; // the BBMD goes quiet: the renewal's first try waits, then it tries again
+        await Task.Delay(60);
+        Assert.True(link.Sent >= 2); // the renewal is under way
+
+        Assert.Equal(BbmdUnregisterResult.Deleted, reg.Unregister(TimeSpan.FromSeconds(1)));
+        await Task.Delay(400); // well past when the second try would have gone
+
+        List<string> wire;
+        lock (link.Wire) wire = [.. link.Wire];
+        Assert.Equal("delete", wire[^1]);
+        Assert.Single(wire, w => w == "delete");
     }
 
     [Fact]

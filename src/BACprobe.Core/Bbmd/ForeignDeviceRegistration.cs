@@ -134,7 +134,7 @@ public sealed class ForeignDeviceRegistration : IDisposable
         Set(state, Describe(state, wait, attempts));
         if (state == BbmdState.Registered)
         {
-            _everRegistered = true;
+            lock (_lock) _everRegistered = true;
             ScheduleRenewal(RenewEvery);
         }
         return state;
@@ -162,11 +162,17 @@ public sealed class ForeignDeviceRegistration : IDisposable
         lock (_lock) _pendingDelete = tcs;
         try
         {
-            if (_link.LocalEndPoint is not { } me) return BbmdUnregisterResult.NotSent;
-            bool sent;
-            try { sent = _link.SendDeleteEntry(Target.EndPoint, me); }
-            catch (Exception) { sent = false; }
-            if (!sent) return BbmdUnregisterResult.NotSent;
+            bool sent = false;
+            if (_link.LocalEndPoint is { } me)
+            {
+                try { sent = _link.SendDeleteEntry(Target.EndPoint, me); }
+                catch (Exception) { sent = false; }
+            }
+            if (!sent)
+            {
+                Set(BbmdState.NotRegistered, $"Stopped renewing with BBMD {Target}; it drops this PC after the {Target.TtlSeconds}s time-to-live.");
+                return BbmdUnregisterResult.NotSent;
+            }
             var result = tcs.Task.Wait(wait) ? tcs.Task.Result : BbmdUnregisterResult.NoAnswer;
             Set(BbmdState.NotRegistered, result == BbmdUnregisterResult.Deleted
                 ? $"Removed from BBMD {Target}'s foreign device table."
@@ -184,16 +190,18 @@ public sealed class ForeignDeviceRegistration : IDisposable
     private async Task<BbmdState> SendAndWaitAsync(TimeSpan wait, CancellationToken ct)
     {
         var tcs = new TaskCompletionSource<BbmdState>(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (_lock) _pending = tcs;
-
         bool sent;
-        try { sent = _link.SendRegister(Target.EndPoint, (short)Target.TtlSeconds); }
-        catch (Exception) { sent = false; }
-        if (!sent)
+        // Sent under the lock, after checking _disposed: Unregister sets _disposed under the same lock before it sends the delete, so
+        // a renewal (or its retry) can never put a registration on the wire AFTER the delete, which would re-create the entry.
+        lock (_lock)
         {
-            lock (_lock) _pending = null;
-            return BbmdState.SendFailed;
+            if (_disposed) return BbmdState.SendFailed;
+            _pending = tcs;
+            try { sent = _link.SendRegister(Target.EndPoint, (short)Target.TtlSeconds); }
+            catch (Exception) { sent = false; }
+            if (!sent) _pending = null;
         }
+        if (!sent) return BbmdState.SendFailed;
 
         try
         {
@@ -222,8 +230,9 @@ public sealed class ForeignDeviceRegistration : IDisposable
         }
         switch (result)
         {
-            // While a delete is waiting, no new registration is sent, so a success is the delete's (a renewal already on the wire
-            // could answer first; its success then counts as the delete's, which only matters for the status text).
+            // While a delete is waiting, no new registration is sent (SendAndWaitAsync checks _disposed under the lock), so a success
+            // is the delete's (a renewal sent just before it could answer first; its success then counts as the delete's, which only
+            // matters for the status text: the BBMD handles the delete after it, so the entry still goes).
             case BacnetBvlcResults.BVLC_RESULT_SUCCESSFUL_COMPLETION when pendingDelete is not null:
                 pendingDelete.TrySetResult(BbmdUnregisterResult.Deleted);
                 break;
