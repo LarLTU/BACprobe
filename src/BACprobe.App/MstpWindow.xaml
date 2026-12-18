@@ -53,9 +53,10 @@
     <!-- Who is on the trunk, and what looks wrong -->
     <Grid Grid.Row="4">
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="1.7*" />
+        <!-- The node columns keep their width (MinWidth = Width) and scroll sideways on a small screen instead of shrinking to a few letters -->
+        <ColumnDefinition Width="2*" MinWidth="420" />
         <ColumnDefinition Width="12" />
-        <ColumnDefinition Width="1*" />
+        <ColumnDefinition Width="1*" MinWidth="260" />
       </Grid.ColumnDefinitions>
 
       <DockPanel>
@@ -63,15 +64,15 @@
         <DataGrid x:Name="NodeGrid" ItemsSource="{Binding Nodes}" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
                   HeadersVisibility="Column" GridLinesVisibility="Horizontal" MouseDoubleClick="NodeGrid_DoubleClick">
           <DataGrid.Columns>
-            <DataGridTextColumn Header="MAC" Binding="{Binding Mac}" Width="60" />
-            <DataGridTextColumn Header="Role" Binding="{Binding Role}" Width="80" />
-            <DataGridTextColumn Header="Frames" Binding="{Binding FramesSent}" Width="80" />
-            <DataGridTextColumn Header="Token in" Binding="{Binding TokensReceived}" Width="85" />
-            <DataGridTextColumn Header="Missed" Binding="{Binding TokenNotTaken}" Width="80" />
-            <DataGridTextColumn Header="Polls" Binding="{Binding PollsSent}" Width="70" />
-            <DataGridTextColumn Header="Data" Binding="{Binding DataFrames}" Width="70" />
-            <DataGridTextColumn Header="Bad turns" Binding="{Binding BadTurns}" Width="95" />
-            <DataGridTextColumn Header="Token loop" Binding="{Binding AverageLoop}" Width="100" />
+            <DataGridTextColumn Header="MAC" Binding="{Binding Mac}" Width="60" MinWidth="60" />
+            <DataGridTextColumn Header="Role" Binding="{Binding Role}" Width="80" MinWidth="80" />
+            <DataGridTextColumn Header="Frames" Binding="{Binding FramesSent}" Width="80" MinWidth="80" />
+            <DataGridTextColumn Header="Token in" Binding="{Binding TokensReceived}" Width="85" MinWidth="85" />
+            <DataGridTextColumn Header="Missed" Binding="{Binding TokenNotTaken}" Width="80" MinWidth="80" />
+            <DataGridTextColumn Header="Polls" Binding="{Binding PollsSent}" Width="70" MinWidth="70" />
+            <DataGridTextColumn Header="Data" Binding="{Binding DataFrames}" Width="70" MinWidth="70" />
+            <DataGridTextColumn Header="Bad turns" Binding="{Binding BadTurns}" Width="95" MinWidth="95" />
+            <DataGridTextColumn Header="Token loop" Binding="{Binding AverageLoop}" Width="100" MinWidth="100" />
             <DataGridTextColumn Header="Pickup avg / max" Binding="{Binding Pickup}" Width="*" MinWidth="130" />
           </DataGrid.Columns>
         </DataGrid>
