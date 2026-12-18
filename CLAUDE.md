@@ -180,10 +180,13 @@ window headers).
 1093×580, 1366×728 and 1536×824 DIP, and every tool window and prompt at 1038×547 (what `WindowFit` gives them on the small screen), light and dark, read-only on/off,
 long point and job names, live values on. How it fits: the toolbar is a DockPanel whose right group (Read-only, Job) is laid out FIRST, and the rest is an `OverflowPanel`
 (shrinks the `Shrink` child, the adapter box, to its MinWidth, then hides children by `HidePriority`: MS/TP 4, Watch 3, Alarms 2, Find 1, and shows the `IsMoreButton`
-"More ▾" drop-down with the same commands; `OnClosePopup` closes a drop-down when a button inside it is clicked). The points header is a WrapPanel of two groups. Pane
+"More ▾" drop-down listing only the hidden ones (`OverflowedToVisibilityConverter` on each twin's Visibility); width freed by hiding goes back to the adapter box;
+`OnClosePopup` closes a drop-down when a button inside it is clicked, and More's drop-down closes when More itself is hidden). The points header is a WrapPanel of two groups. Pane
 columns are proportional (2* : 5* : 3.5*, MinWidth 160/340/320). Object-list fixed columns have MinWidth = Width (a DataGrid otherwise squeezes pixel-width columns to
 a few pixels when short of room) and the list scrolls sideways. The point detail is one ScrollViewer whose Grid height is `FillHeightConverter` = max(viewport,
-top part + 240), so the properties fill the rest when there is room and the whole pane scrolls when not; the occupied priority slots are listed under the value
+top part + 262: 240 for the properties plus the margins ActualHeight leaves out), so the properties fill the rest when there is room and the whole pane scrolls
+when not. A newly picked point starts at the top of the pane, and `OnPointScrollWheel` lets the wheel scroll the properties list until its end, then the pane
+(a DataGrid otherwise swallows every wheel turn). The occupied priority slots are listed under the value
 (`ObjectRow.OverrideTooltip`). Prompts scroll their text above fixed buttons. Learned: a top-level Fluent `MenuItem` is 48+ DIPs tall whatever its Padding/Height (setting
 Height collapses its header to 0), so a toolbar drop-down is a Button + Popup, not a Menu; a ComboBox with an explicit Width is clipped, not shrunk, when a panel gives it
 less (use MaxWidth/MinWidth); never put an implicit `Style TargetType="Button"` in local resources, it drops the Fluent look. Checking without a monitor: this PC's session is
