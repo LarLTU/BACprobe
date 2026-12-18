@@ -173,7 +173,8 @@ public sealed partial class MainViewModel
         }
         CopyText(SelectedDevice is { } d && PickedPoints.Count > 0
             ? QuickCopy.WiresharkFilterForObjects(d.Address, PickedPoints.Select(o => ((uint)o.Summary.Id.type, o.Summary.Id.instance))) : null,
-            PickedPoints.Count > 1 ? $"a Wireshark filter for the {PickedPoints.Count} points" : "a Wireshark filter for the point");
+            PickedPoints.Count > 1 ? $"a Wireshark filter for the {PickedPoints.Count} points" : "a Wireshark filter for the point",
+            showText: PickedPoints.Count == 1); // several points make a filter too long for the status bar
     }
 
 

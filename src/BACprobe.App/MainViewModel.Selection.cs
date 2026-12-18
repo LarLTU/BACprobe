@@ -182,10 +182,20 @@ public sealed partial class MainViewModel
             new Dictionary<uint, string> { [d.Instance] = d.Name }, saved: (_, _) => null,
             new LiveOptions(TimeSpan.FromSeconds(LiveIntervalSeconds), UseCov), changed: () => { });
         Status = $"Reading {chartable.Count} point(s) for the chart...";
-        await source.StartAsync();
-        if (!ReferenceEquals(svc, _svc))
+        // A scan, an MS/TP rescan (same connection, new device list), Open job or closing the window while the points are read:
+        // stop reading at once and open no chart for a selection that is gone.
+        var reset = false;
+        void OnReset()
         {
-            source.Dispose(); // the connection was replaced while reading: the chart would read through a closed one
+            reset = true;
+            source.Dispose();
+        }
+        ConnectionReset += OnReset;
+        try { await source.StartAsync(); }
+        finally { ConnectionReset -= OnReset; }
+        if (reset || _disposed || !ReferenceEquals(svc, _svc))
+        {
+            source.Dispose();
             return;
         }
         if (source.Rows.All(r => r.Summary is null))
@@ -196,7 +206,12 @@ public sealed partial class MainViewModel
             Status = $"Could not read the selected points for the chart. {why}";
             return;
         }
-        ShowChart(new MultiTrendViewModel([.. source.Rows], PickChartFile, what: "selected point(s)", source: "the selected points", owned: source));
+        try { ShowChart(new MultiTrendViewModel([.. source.Rows], PickChartFile, what: "selected point(s)", source: "the selected points", owned: source)); }
+        catch
+        {
+            source.Dispose(); // no window took it over, so nothing else would stop its reads
+            throw;
+        }
         var left = points.Count - chartable.Count;
         Status = $"Charting {chartable.Count} point(s) of {d.DisplayName}." +
                  (left > 0 ? $" {left} selected point(s) without a value to chart (trend logs, schedules, the device object) were left out." : "");

@@ -136,6 +136,8 @@ public class MultiSelectTests
         Assert.Equal("\"\"\"Zone 1\"", PointTable.Cell("\"Zone 1"));
         Assert.Equal("\"say \"\"hi\"\"\"", PointTable.Cell("say \"hi\""));
         Assert.Equal("Zone 1", PointTable.Cell("Zone 1"));
+        // A quoted formula ("=1+1" with the quotes) comes back as quoted text starting with a quote, never as "=1+1" to run.
+        Assert.Equal("\"\"\"=1+1\"\"\"", PointTable.Cell("\"=1+1\""));
         Assert.Equal("x\r\ny", PointTable.Lines(["x", "y"]));
     }
 

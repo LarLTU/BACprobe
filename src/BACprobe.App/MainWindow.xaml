@@ -558,7 +558,9 @@
                   <MenuItem Header="Copy Wireshark filter" Command="{Binding CopyObjectFilterCommand}" />
                   <MenuItem Header="Copy as a table (for Excel)" Command="{Binding CopyPointTableCommand}" />
                   <Separator />
-                  <MenuItem Header="Select all points" Command="{x:Static ApplicationCommands.SelectAll}" InputGestureText="{app:Gesture SelectAllPoints}" />
+                  <!-- Aimed at the grid itself: by default the command would go to whatever has the focus (a filter box's text) -->
+                  <MenuItem Header="Select all points" Command="{x:Static ApplicationCommands.SelectAll}" InputGestureText="{app:Gesture SelectAllPoints}"
+                            CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 </ContextMenu>
               </DataGrid.ContextMenu>
               <DataGrid.Columns>
