@@ -30,10 +30,14 @@ public sealed class LiveTrend(BacnetObjectTypes type, IReadOnlyList<string?>? st
         get { lock (_lock) return [.. _records]; }
     }
 
-    /// <summary>The numeric samples, for the chart: on/off as 1/0, multi-state as the state number.</summary>
+    /// <summary>
+    /// The numeric samples, for the chart: on/off as 1/0, multi-state as the state number. A value that is not a number (NaN or
+    /// infinity from the device) is a NaN here, which the chart draws as a gap (<see cref="TrendStats.Runs"/>). A missed reading
+    /// is left out.
+    /// </summary>
     public IReadOnlyList<(DateTime Time, double Value)> Series
     {
-        get { lock (_lock) return [.. _records.Where(r => r is { IsValue: true, Number: not null }).Select(r => (r.Time, r.Number!.Value))]; }
+        get { lock (_lock) return [.. _records.Where(r => r.IsValue).Select(r => (r.Time, r.Number ?? double.NaN))]; }
     }
 
     /// <summary>Record the point's present value as read (e.g. "72.4", "Active", "3"). Shown with its state name when it has one.

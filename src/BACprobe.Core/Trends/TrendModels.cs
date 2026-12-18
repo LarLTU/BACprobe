@@ -207,10 +207,11 @@ public static class TrendStats
 {
     public sealed record Summary(int Count, double Min, double Max, double Average, DateTime First, DateTime Last);
 
-    /// <summary>Min, max and average of the numeric values; null if there are none.</summary>
+    /// <summary>Min, max and average of the numeric values; null if there are none. NaN and infinity (a device's "no reading")
+    /// are left out: one of them would make every figure NaN.</summary>
     public static Summary? Summarize(IEnumerable<TrendRecord> records)
     {
-        var vals = records.Where(r => r.IsValue && r.Number.HasValue).ToList();
+        var vals = records.Where(r => r.IsValue && r.Number is { } n && double.IsFinite(n)).ToList();
         if (vals.Count == 0) return null;
         var nums = vals.Select(r => r.Number!.Value).ToList();
         return new Summary(vals.Count, nums.Min(), nums.Max(), nums.Average(), vals.Min(r => r.Time), vals.Max(r => r.Time));
@@ -232,6 +233,40 @@ public static class TrendStats
         for (var t = Math.Ceiling(min / step) * step; t <= max + step * 1e-9 && ticks.Count < 50; t += step)
             ticks.Add(Math.Round(t, 10)); // no 70.00000000000001
         return ticks;
+    }
+
+    /// <summary>
+    /// The stretches of a series a chart can draw: split at every value that is not a finite number. A REAL can be NaN or
+    /// infinite (many controllers log NaN for a failed sensor); such a value is a gap in the line, never part of the scale.
+    /// Runs keep their order; empty runs are dropped.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<(DateTime Time, double Value)>> Runs(IReadOnlyList<(DateTime Time, double Value)> points)
+    {
+        var runs = new List<IReadOnlyList<(DateTime, double)>>();
+        var current = new List<(DateTime, double)>();
+        foreach (var p in points)
+        {
+            if (double.IsFinite(p.Value))
+            {
+                current.Add(p);
+                continue;
+            }
+            if (current.Count > 0) runs.Add(current);
+            current = [];
+        }
+        if (current.Count > 0) runs.Add(current);
+        return runs;
+    }
+
+    /// <summary>
+    /// <see cref="Runs"/>, each reduced for drawing so that together they have about <paramref name="maxPoints"/> points
+    /// (each run's share by its length, at least a few each, so a short stretch between two gaps still shows).
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<(DateTime Time, double Value)>> DrawableRuns(IReadOnlyList<(DateTime Time, double Value)> points, int maxPoints)
+    {
+        var runs = Runs(points);
+        var total = runs.Sum(r => r.Count);
+        return [.. runs.Select(r => Downsample(r, Math.Max(4, (int)((long)maxPoints * r.Count / Math.Max(1, total)))))];
     }
 
     /// <summary>

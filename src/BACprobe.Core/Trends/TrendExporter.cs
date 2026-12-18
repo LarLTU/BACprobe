@@ -59,8 +59,9 @@ public static class TrendExporter
             sheet.Cell(row, 1).SetValue(r.Time);
             sheet.Cell(row, 1).Style.DateFormat.Format = "yyyy-mm-dd hh:mm:ss";
             // A real number, so Excel can chart it; read back from the exact text, since a float widened to double would show as 72.40000152587891.
-            if (r.IsValue && r.Number is { } n)
-                sheet.Cell(row, 2).SetValue(double.TryParse(r.ExactText, NumberStyles.Float, CultureInfo.InvariantCulture, out var exact) ? exact : n);
+            // NaN and infinity cannot be an Excel number (ClosedXML throws): they go in as text, like any other "not a number".
+            if (r.IsValue && r.Number is { } n && double.IsFinite(n))
+                sheet.Cell(row, 2).SetValue(double.TryParse(r.ExactText, NumberStyles.Float, CultureInfo.InvariantCulture, out var exact) && double.IsFinite(exact) ? exact : n);
             else if (r.IsValue) sheet.Cell(row, 2).SetValue(CsvWriter.StripControl(r.Text));
             if (r.IsValue && !string.IsNullOrEmpty(info?.Units)) sheet.Cell(row, 3).SetValue(CsvWriter.StripControl(info!.Units!));
             if (!r.IsValue) sheet.Cell(row, 4).SetValue(CsvWriter.StripControl(r.Text));
