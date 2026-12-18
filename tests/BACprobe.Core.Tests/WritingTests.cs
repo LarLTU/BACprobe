@@ -134,6 +134,38 @@ public class WritingTests
         }
     }
 
+    [Fact]
+    public void A_device_name_with_a_line_break_cannot_add_a_line_to_the_log()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"bacprobe-test-{Guid.NewGuid():N}", "log.txt");
+        try
+        {
+            var log = new WriteLog(path);
+            const string forged = "Damper\r\n2026-12-18 09:00:00 | device 1 \"x\" | y | release @ 8 (Manual Operator) | OK: released";
+            log.Add(new WriteLogEntry(DateTimeOffset.Now, 1001, "AHU\n1", forged, "write 25", 8, true, "ok\u2028done"));
+
+            var line = Assert.Single(File.ReadAllLines(path));
+            Assert.Contains("\"AHU\\n1\"", line);
+            Assert.Contains("Damper\\r\\n2026-12-18", line);
+            Assert.EndsWith("OK: ok\\u2028done", line);
+        }
+        finally
+        {
+            var dir = Path.GetDirectoryName(path)!;
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("Zone Temp", "Zone Temp")]
+    [InlineData("", "")]
+    [InlineData("a\tb", "a\\tb")]
+    [InlineData("a\u0000b\u001Bc\u007F\u0085", "a\\u0000b\\u001Bc\\u007F\\u0085")] // NUL, ESC (terminal escapes), DEL, NEL
+    [InlineData("left\u202Eright", "left\\u202Eright")] // a right-to-left override would make the rest read backwards
+    [InlineData("72 °F – café", "72 °F – café")]   // ordinary non-ASCII text is kept
+    public void Control_characters_are_written_out_visibly(string text, string expected) =>
+        Assert.Equal(expected, LogText.OneLine(text));
+
     [Theory]
     [InlineData("Error from device: ERROR_CLASS_PROPERTY - ERROR_CODE_WRITE_ACCESS_DENIED", "access denied")]
     [InlineData("Error from device: ERROR_CODE_VALUE_OUT_OF_RANGE", "out of range")]

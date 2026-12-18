@@ -238,9 +238,46 @@ public sealed record OutOfServiceRequest(
 public sealed record WriteLogEntry(DateTimeOffset Time, uint DeviceInstance, string DeviceName, string Point,
     string Action, int Priority, bool Success, string Result)
 {
-    /// <summary>Priority 0 marks an action that has no priority (Out_Of_Service).</summary>
+    /// <summary>
+    /// One line of the log. Priority 0 marks an action that has no priority (Out_Of_Service). Names and messages can come from a
+    /// device (untrusted), so control characters are written out visibly (<see cref="LogText.OneLine"/>): a point named
+    /// "x\n2026-01-01 ... | OK" must not be able to add a line of its own.
+    /// </summary>
     public string Text =>
-        $"{Time:yyyy-MM-dd HH:mm:ss} | device {DeviceInstance} \"{DeviceName}\" | {Point} | {Action}{(Priority == 0 ? "" : $" @ {Priority} ({BacnetNames.PriorityName(Priority)})")} | {(Success ? "OK" : "FAILED")}: {Result}";
+        $"{Time:yyyy-MM-dd HH:mm:ss} | device {DeviceInstance} \"{LogText.OneLine(DeviceName)}\" | {LogText.OneLine(Point)} | {LogText.OneLine(Action)}{(Priority == 0 ? "" : $" @ {Priority} ({BacnetNames.PriorityName(Priority)})")} | {(Success ? "OK" : "FAILED")}: {LogText.OneLine(Result)}";
+}
+
+/// <summary>Keeping text from devices on one log line. Pure.</summary>
+public static class LogText
+{
+    /// <summary>
+    /// The text with every character that could break or disguise a line written out visibly: CR, LF and tab as \r \n \t, other
+    /// control characters, the Unicode line and paragraph separators and the bidirectional overrides (which can make a line read
+    /// differently from what it says) as \uXXXX. Everything else is left as it is.
+    /// </summary>
+    public static string OneLine(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return text ?? "";
+        if (!text.Any(NeedsEscape)) return text;
+        var sb = new System.Text.StringBuilder(text.Length + 8);
+        foreach (var c in text)
+        {
+            if (!NeedsEscape(c)) { sb.Append(c); continue; }
+            sb.Append(c switch
+            {
+                '\n' => "\\n",
+                '\r' => "\\r",
+                '\t' => "\\t",
+                _ => $"\\u{(int)c:X4}",
+            });
+        }
+        return sb.ToString();
+    }
+
+    private static bool NeedsEscape(char c) =>
+        char.IsControl(c) // C0, DEL and C1 (including NEL, U+0085)
+        || c is '\u2028' or '\u2029' // line and paragraph separators
+        || c is '\u200E' or '\u200F' || c is >= '\u202A' and <= '\u202E' || c is >= '\u2066' and <= '\u2069'; // bidi marks and overrides
 }
 
 /// <summary>Every write attempt, success or failure. Optionally mirrored to a local text file (no cloud, no telemetry).</summary>
