@@ -170,4 +170,40 @@ public partial class FilterBox : UserControl
         }
         return cleared;
     }
+
+    /// <summary>The first filter box the tech can see under <paramref name="root"/>, in reading order; null when there is none.</summary>
+    public static FilterBox? FirstVisibleIn(DependencyObject? root)
+    {
+        if (root is null) return null;
+        var stack = new Stack<DependencyObject>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            var d = stack.Pop();
+            if (d is FilterBox { IsVisible: true } box) return box;
+            for (var i = VisualTreeHelper.GetChildrenCount(d) - 1; i >= 0; i--) stack.Push(VisualTreeHelper.GetChild(d, i));
+        }
+        return null;
+    }
+
+    /// <summary>Put the cursor in the box with its text selected, so typing replaces the old filter.</summary>
+    public void FocusText()
+    {
+        Box.Focus();
+        Box.SelectAll();
+    }
+
+    /// <summary>
+    /// The filter key (Ctrl+Shift+F, from <see cref="Core.Shortcuts.ShortcutTable"/>) in a tool window: its filter box (each has at most one).
+    /// The main window picks the box of the pane being used itself (MainWindow.Shortcuts.cs), so it is skipped here.
+    /// </summary>
+    public static void RegisterShortcut() =>
+        EventManager.RegisterClassHandler(typeof(Window), KeyDownEvent, new KeyEventHandler((sender, e) =>
+        {
+            if (e.Handled || sender is MainWindow || sender is not Window window
+                || !ShortcutKeys.Matches(e, Core.Shortcuts.ShortcutAction.FilterList)) return;
+            if (FirstVisibleIn(window) is not { } box) return;
+            e.Handled = true;
+            box.FocusText();
+        }));
 }

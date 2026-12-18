@@ -1,0 +1,45 @@
+<Window x:Class="BACprobe.App.ShortcutsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Keyboard shortcuts" Icon="Assets/app.ico" Width="760" Height="640" MinWidth="520" MinHeight="320"
+        WindowStartupLocation="CenterOwner">
+  <!-- Built from the Core ShortcutTable, the same list the key bindings, menus and tooltips use, so it cannot drift from them -->
+  <DockPanel Margin="20,16,20,16">
+    <TextBlock DockPanel.Dock="Top" Text="Keyboard shortcuts" Style="{DynamicResource SubtitleTextBlockStyle}" />
+    <TextBlock x:Name="SafetyText" DockPanel.Dock="Top" Margin="0,4,0,12" TextWrapping="Wrap" Opacity="0.8" />
+    <Button DockPanel.Dock="Bottom" Content="Close" Padding="20,5" Margin="0,12,0,0" HorizontalAlignment="Right" Click="OnClose" />
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+      <ItemsControl x:Name="Groups" AutomationProperties.Name="Keyboard shortcuts" Focusable="False">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <StackPanel Margin="0,0,0,14">
+              <TextBlock Text="{Binding Group}" Style="{DynamicResource BodyStrongTextBlockStyle}" Margin="0,0,0,4" />
+              <ItemsControl ItemsSource="{Binding Entries}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid Margin="0,3" AutomationProperties.Name="{Binding Automation}">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="130" />
+                        <ColumnDefinition Width="*" />
+                      </Grid.ColumnDefinitions>
+                      <Border HorizontalAlignment="Left" VerticalAlignment="Top" Padding="6,1" CornerRadius="3" BorderThickness="1"
+                              BorderBrush="{DynamicResource PanelBorderBrush}" Background="{DynamicResource PaneHeaderBrush}">
+                        <TextBlock Text="{Binding Keys}" FontFamily="Consolas" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                        <TextBlock TextWrapping="Wrap">
+                          <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="{Binding WhereSuffix, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </TextBlock>
+                        <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Opacity="0.8" />
+                      </StackPanel>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

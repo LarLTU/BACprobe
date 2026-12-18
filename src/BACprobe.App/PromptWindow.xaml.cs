@@ -49,6 +49,30 @@ public partial class PromptWindow : Window
                 e.Handled = true;
                 Close();
             };
+        // A key held down where the prompt was opened from (Ctrl+Enter in the override box, Enter on Write...) repeats into the
+        // prompt: it must never press a button there. So Enter and Space do nothing until a key that was already down when the
+        // prompt opened has been let go, nor when repeating or with a modifier held (a second Ctrl+Enter in a hurry). WPF's own
+        // IsRepeat only compares with the previous key-down, so it is not relied on alone. A deliberate press of Enter or Space
+        // on the focused button still works; write confirmations open with Cancel focused.
+        var held = new HashSet<System.Windows.Input.Key>();
+        foreach (var k in (System.Windows.Input.Key[])[System.Windows.Input.Key.Enter, System.Windows.Input.Key.Space])
+            if (System.Windows.Input.Keyboard.IsKeyDown(k)) held.Add(k);
+        // A key let go before the prompt was active never sends its key-up here: forget it once it is up (on activation, or the next key).
+        void ForgetReleased() => held.RemoveWhere(System.Windows.Input.Keyboard.IsKeyUp);
+        Activated += (_, _) => ForgetReleased();
+        PreviewKeyDown += (_, e) =>
+        {
+            if (!held.Contains(e.Key)) ForgetReleased();
+            // Only on a button: Space and Enter in the type-to-confirm and password boxes are typing.
+            if (e.Key is not (System.Windows.Input.Key.Enter or System.Windows.Input.Key.Space)
+                || System.Windows.Input.Keyboard.FocusedElement is not System.Windows.Controls.Primitives.ButtonBase) return;
+            if (held.Contains(e.Key) || e.IsRepeat || System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.None) e.Handled = true;
+        };
+        PreviewKeyUp += (_, e) =>
+        {
+            // The release of a key pressed before the prompt: Space clicks a button on key-up, so it must not count as a press here.
+            if (held.Remove(e.Key) && System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.Primitives.ButtonBase) e.Handled = true;
+        };
         _expected = content.TypeToConfirm;
         if (_expected is not null && ButtonPanel.Children.Count > 0) ButtonPanel.Children[0].IsEnabled = false; // until the number is typed
         Loaded += (_, _) =>
