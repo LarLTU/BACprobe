@@ -49,6 +49,12 @@ public partial class MainWindow : Window
         if (sender is FrameworkElement { Tag: string name } && FindName(name) is System.Windows.Controls.Primitives.Popup popup) popup.IsOpen = true;
     }
 
+    /// <summary>A button clicked inside a drop-down (named in the sender's Tag): close it, so it does not stay over the window the button opens.</summary>
+    private void OnClosePopup(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string name } && FindName(name) is System.Windows.Controls.Primitives.Popup popup) popup.IsOpen = false;
+    }
+
     private void OnOpenLogFolder(object sender, RoutedEventArgs e)
     {
         var folder = Path.GetDirectoryName(WriteLog.DefaultPath)!;
