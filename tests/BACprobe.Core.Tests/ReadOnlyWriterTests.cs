@@ -162,4 +162,19 @@ public class ReadOnlyWriterTests
         Assert.False(writer.IsBusy);
         Assert.True(writer.WhenIdleAsync().IsCompleted);
     }
+
+    [Fact]
+    public async Task Putting_back_in_service_or_unmuting_something_this_session_did_not_do_is_refused()
+    {
+        var (writer, log, _, cleanup) = Make();
+        using var _ = cleanup;
+
+        var inService = await writer.SetOutOfServiceAsync(new OutOfServiceRequest(Device(), "AHU-1", Ao1, "Damper", TurnOn: false));
+        var unmute = await writer.RunDeviceActionAsync(new DeviceActionRequest(Device(), "AHU-1", DeviceActionKind.Unmute));
+
+        Assert.False(inService.Success);
+        Assert.False(unmute.Success);
+        Assert.All(log.Entries, e => Assert.Contains("not", e.Result));
+        Assert.Contains("did not leave that in place", inService.Message);
+    }
 }

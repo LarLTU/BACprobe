@@ -69,7 +69,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Set by the window: some overrides could not be released; true to continue anyway.</summary>
     public Func<int, bool> ConfirmContinueAfterFailedRelease { get; set; } = _ => false;
 
-    public IReadOnlyList<PriorityChoice> PriorityChoices { get; } = PriorityChoice.All;
+    /// <summary>The priority picker: everyday slots only, unless the tech ticks "Show life-safety priorities".</summary>
+    public IReadOnlyList<PriorityChoice> PriorityChoices => PriorityChoice.Visible(ShowAdvancedPriorities);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PriorityChoices))]
+    private bool _showAdvancedPriorities;
+
+    // The picker's list is swapped when life-safety slots are shown or hidden; a ComboBox can push null back while it does.
+    partial void OnSelectedPriorityChanged(PriorityChoice value)
+    {
+        if (value is null) SelectedPriority = PriorityChoice.Default;
+    }
+
+    partial void OnShowAdvancedPrioritiesChanged(bool value)
+    {
+        // Hiding them again must not leave a hidden life-safety slot selected.
+        if (!value && SelectedPriority.Advanced) SelectedPriority = PriorityChoice.Default;
+    }
 
     /// <summary>True when this session has left overrides on a device that we can still talk to.</summary>
     public bool HasOverrides => _writer is not null && _overrides.Active.Count > 0;

@@ -152,9 +152,10 @@ public class OverrideTests
     [Theory]
     [InlineData(1, true)]
     [InlineData(5, true)]
-    [InlineData(6, false)]
+    [InlineData(6, true)]
+    [InlineData(7, false)]
     [InlineData(8, false)]
-    public void Only_life_safety_and_critical_priorities_get_a_warning(int priority, bool warns)
+    public void Only_reserved_priorities_get_a_warning(int priority, bool warns)
     {
         var req = new WriteRequest(Dev(), "D", Ao1, "P", Real(1), "1", priority);
         Assert.Equal(warns, req.Warning is not null);
@@ -211,5 +212,21 @@ public class OverrideTests
         Assert.Contains(req.Facts, f => f.Label == "Afterwards");
         Assert.Contains("Afterwards: 50", req.ConfirmationText());
         Assert.Null(req.Warning);
+    }
+
+    [Fact]
+    public void Priority_6_is_warned_about_minimum_on_off_timers()
+    {
+        var req = new WriteRequest(Dev(), "D", Ao1, "P", Real(1), "1", 6);
+        Assert.Contains("minimum on/off", req.Warning);
+        Assert.Contains("WARNING: Priority 6", req.ConfirmationText());
+    }
+
+    [Fact]
+    public void Life_safety_priorities_are_hidden_unless_asked_for()
+    {
+        Assert.Equal([8, 16, 10], PriorityChoice.Visible(false).Select(c => c.Number));
+        Assert.Equal([8, 16, 10, 6, 5, 2, 1], PriorityChoice.Visible(true).Select(c => c.Number));
+        Assert.Same(PriorityChoice.Default, PriorityChoice.Visible(false)[0]);
     }
 }

@@ -679,6 +679,9 @@
                             DisplayMemberPath="Label" AutomationProperties.Name="Write priority" />
                 </DockPanel>
                 <TextBlock Text="{Binding SelectedPriority.Hint}" TextWrapping="Wrap" Opacity="0.75" Margin="64,4,0,0" />
+                <CheckBox Content="Show life-safety priorities (1, 2, 5, 6)" IsChecked="{Binding ShowAdvancedPriorities}" Margin="64,4,0,0"
+                          AutomationProperties.Name="Show life-safety priorities"
+                          ToolTip="Priorities 1, 2, 5 and 6 belong to life-safety systems, equipment protection and minimum on/off timers. A technician override normally uses 8 (Manual Operator)." />
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                   <Button Content="Write..." Padding="16,4" Command="{Binding WriteSelectedCommand}" Style="{DynamicResource AccentButtonStyle}" />
                   <Button Content="{Binding ReleaseMineText}" Padding="16,4" Margin="8,0,0,0" Command="{Binding ReleaseSelectedCommand}"

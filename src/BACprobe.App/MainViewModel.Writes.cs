@@ -111,7 +111,12 @@ public sealed partial class MainViewModel
     [NotifyPropertyChangedFor(nameof(OutOfServiceButtonText), nameof(ShowOutOfServicePanel))]
     private bool _isPointOutOfService;
 
-    public bool ShowOutOfServicePanel => CanSetOutOfService && (!ReadOnlyMode || IsPointOutOfService);
+    /// <summary>Read-only: "Put back in service" only for a point this session took out (someone else may have done it on purpose).</summary>
+    public bool ShowOutOfServicePanel => CanSetOutOfService && (!ReadOnlyMode || (IsPointOutOfService && MyOutOfServiceOnSelected));
+
+    private bool MyOutOfServiceOnSelected =>
+        SelectedDevice is { } d && SelectedObject is { } o &&
+        _overrides.Active.Any(t => t.IsOutOfService && t.Device.InstanceId == d.Device.InstanceId && t.Point.Equals(o.Summary.Id));
     public string OutOfServiceButtonText => IsPointOutOfService ? "Put back in service..." : "Take out of service...";
 
     partial void OnReadOnlyModeChanged(bool value)
@@ -130,9 +135,10 @@ public sealed partial class MainViewModel
         var row = SelectedObject;
         var deviceRow = SelectedDevice;
         if (_writer is null || _svc is null || row is null || deviceRow is null) return;
-        if (ReadOnlyMode && !IsPointOutOfService) // putting a point back in service is cleanup, allowed in read-only mode
+        // Putting a point back in service is cleanup, allowed in read-only mode, but only for a point this session took out.
+        if (ReadOnlyMode && (!IsPointOutOfService || !MyOutOfServiceOnSelected))
         {
-            Status = "Read-only mode is on, so nothing was changed. Untick Read-only at the top to make changes.";
+            Status = "Read-only mode is on, so nothing was changed. Switch Read-only off in the toolbar to make changes.";
             return;
         }
 
@@ -361,6 +367,7 @@ public sealed partial class MainViewModel
         OverrideSummary = parts.Count == 0 ? "No overrides or problems." : string.Join("  |  ", parts);
         OnPropertyChanged(nameof(ShowReadOnlyRelease));
         OnPropertyChanged(nameof(ReadOnlyReleaseText));
+        OnPropertyChanged(nameof(ShowOutOfServicePanel));
         RefreshReleaseChoices();
 
         // A point that just went into fault (or got overridden) must join the filtered list, and one that recovered must leave it.

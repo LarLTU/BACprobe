@@ -23,6 +23,9 @@ public sealed record PriorityChoice(int Number, string Name, string Hint, bool A
     ];
 
     public static PriorityChoice Default => All[0];
+
+    /// <summary>The picker's list: the everyday slots, plus the life-safety and critical ones (1, 2, 5, 6) only when asked for.</summary>
+    public static IReadOnlyList<PriorityChoice> Visible(bool showAdvanced) => [.. All.Where(c => showAdvanced || !c.Advanced)];
 }
 
 public static class WriteValueParser
@@ -161,10 +164,17 @@ public sealed record WriteRequest(
         $"This session did not write priority {Priority}. Whoever set it (another operator, a front-end, or the controller's own program) " +
         "loses that command, and may not put it back.";
 
-    /// <summary>Extra warning for life-safety and critical-equipment priorities, or for releasing someone else's command; null otherwise.</summary>
-    public string? Warning => IsReleaseOfOthers ? OthersWarning
-        : !IsRelease && Priority <= 5 ? "This priority is reserved for life-safety or critical equipment. Only continue if you are sure."
-        : null;
+    /// <summary>The warning for writing at a reserved priority (1 to 6); null for everyday ones.</summary>
+    public static string? ReservedWarning(int priority) => priority switch
+    {
+        <= 5 => "This priority is reserved for life-safety or critical equipment. Only continue if you are sure.",
+        6 => "Priority 6 is reserved for minimum on/off timers. A value left here can hold equipment on or off past its normal timing, " +
+             "and the controller's own program cannot override it. Only continue if you know why.",
+        _ => null,
+    };
+
+    /// <summary>Extra warning for reserved priorities, or for releasing someone else's command; null otherwise.</summary>
+    public string? Warning => IsReleaseOfOthers ? OthersWarning : IsRelease ? null : ReservedWarning(Priority);
 
     /// <summary>Plain-English text for the confirmation dialog. Always names the priority.</summary>
     public string ConfirmationText()
@@ -180,9 +190,7 @@ public sealed record WriteRequest(
         }
 
         var current = CurrentValueText is { Length: > 0 } ? $"It is currently {CurrentValueText}.\n\n" : "";
-        var warn = Priority <= 5
-            ? "\n\nWARNING: this priority is reserved for life-safety or critical equipment. Only continue if you are sure."
-            : "";
+        var warn = ReservedWarning(Priority) is { } w ? $"\n\nWARNING: {w}" : "";
         return $"Write {ValueText} to {target} at {PriorityLabel}?\n\n{current}" +
                "This overrides the controller's automatic control of this point until you release it." + warn;
     }

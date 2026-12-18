@@ -168,6 +168,12 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
             LogOutOfService(request, action, false, "blocked: read-only mode");
             return ReadOnlyOutcome;
         }
+        // Putting back in service is cleanup only for a point THIS session took out: someone else may have taken it out on purpose.
+        if (ReadOnly && !tracker.Contains(request.Device.InstanceId, request.Point, TrackedOverride.OutOfServicePriority))
+        {
+            LogOutOfService(request, action, false, "blocked: read-only mode (not taken out of service by this session)");
+            return ReadOnlyNotMineOutcome;
+        }
         var held =new TrackedOverride(request.Device, request.DeviceName, request.Point, request.ObjectName,
             TrackedOverride.OutOfServicePriority, "out of service");
         try
@@ -238,6 +244,11 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
         {
             LogDevice(request, false, "blocked: read-only mode");
             return ReadOnlyOutcome;
+        }
+        if (ReadOnly && !tracker.Contains(device.InstanceId, asPoint, TrackedOverride.MutedPriority))
+        {
+            LogDevice(request, false, "blocked: read-only mode (not muted by this session)");
+            return ReadOnlyNotMineOutcome;
         }
         if (request.Problem is { } problem) return new WriteOutcome(false, problem);
 
