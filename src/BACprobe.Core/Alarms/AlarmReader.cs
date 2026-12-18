@@ -50,14 +50,14 @@ public sealed class AlarmReader(BacnetClient client, bool sharedMedium = false)
         AlarmSource source;
         try
         {
-            var list = await client.GetEventsAsync(device.Address, cancellationToken: ct);
+            var list = await ReadEventInformationAsync(device, ct);
             events = list.Select(e => FromEventInformation(device, e)).ToList();
             source = AlarmSource.EventInformation;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             if (BacnetFailure.IsTimeout(ex)) return new DeviceAlarms(device, [], null, "The device did not answer.", TimedOut: true);
-            // Refused (the library reports any refusal as "Service not available"): look at the points instead.
+            // Refused (or an answer that could not be decoded): look at the points instead.
             try
             {
                 events = await FromStatusFlagsAsync(device, ct);
@@ -84,21 +84,54 @@ public sealed class AlarmReader(BacnetClient client, bool sharedMedium = false)
         return r.Events.FirstOrDefault(x => x.Point.Equals(e.Point));
     }
 
-    private static ActiveEvent FromEventInformation(DiscoveredDevice device, BacnetGetEventInformationData e) => new()
+    /// <summary>A device that keeps saying "more events" without moving on is not followed for ever.</summary>
+    private const int MaxEventPages = 500;
+
+    /// <summary>
+    /// GetEventInformation, page by page (moreEvents), sent and decoded by BACprobe itself so each time stamp is kept as the device's
+    /// bytes (<see cref="EventWire"/>). A refusal throws the device's own answer; an answer that cannot be decoded throws too, so the
+    /// caller falls back to reading the points.
+    /// </summary>
+    private async Task<List<EventSummary>> ReadEventInformationAsync(DiscoveredDevice device, CancellationToken ct)
+    {
+        var all = new List<EventSummary>();
+        BacnetObjectId? last = null;
+        for (var page = 0; page < MaxEventPages; page++)
+        {
+            var answer = await RawConfirmedRequest.SendAsync(client, device.Address, BacnetConfirmedServices.SERVICE_CONFIRMED_GET_EVENT_INFORMATION,
+                EventWire.EventInformationRequest(last), ct);
+            if (!EventWire.TryDecodeEventInformation(answer, out var events, out var more))
+                throw new InvalidDataException("The device's alarm list (GetEventInformation) could not be decoded.");
+            all.AddRange(events);
+            if (!more || events.Count == 0 || (last is { } l && events[^1].Point.Equals(l))) break;
+            last = events[^1].Point;
+        }
+        return all;
+    }
+
+    private static ActiveEvent FromEventInformation(DiscoveredDevice device, EventSummary e) => new()
     {
         Device = device,
-        Point = e.objectIdentifier,
-        State = e.eventState,
-        Acked = EventText.AckedFrom(e.acknowledgedTransitions),
-        TimeStamps = ThreeStamps(e.eventTimeStamps),
-        NotifyType = e.notifyType,
-        Priorities = e.eventPriorities is { Length: > 0 } p ? p : null,
+        Point = e.Point,
+        State = e.State,
+        Acked = EventText.AckedFrom(e.Acked),
+        TimeStamps = ThreeStamps(e.Stamps),
+        StampBytes = ThreeStampBytes(e.Stamps),
+        NotifyType = e.NotifyType,
+        Priorities = e.Priorities.Count > 0 ? e.Priorities : null,
         Source = AlarmSource.EventInformation,
     };
 
     /// <summary>Always three stamps; a missing one counts as "never happened" (all unspecified, as BACnet sends it).</summary>
-    private static BacnetGenericTime[] ThreeStamps(IReadOnlyList<BacnetGenericTime>? stamps) =>
-        [.. Enumerable.Range(0, 3).Select(i => stamps is not null && i < stamps.Count ? stamps[i] : EventText.Never)];
+    private static BacnetGenericTime[] ThreeStamps(IReadOnlyList<WireTimeStamp>? stamps) =>
+        [.. Enumerable.Range(0, 3).Select(i => stamps is not null && i < stamps.Count ? stamps[i].Decoded : EventText.Never)];
+
+    /// <summary>
+    /// The device's bytes for each of the three stamps; null for one it did not send, and for a Null (not a BACnetTimeStamp, so
+    /// echoing it would make the acknowledgement malformed: the "never" stamp is sent instead).
+    /// </summary>
+    private static byte[]?[]? ThreeStampBytes(IReadOnlyList<WireTimeStamp>? stamps) =>
+        stamps is null ? null : [.. Enumerable.Range(0, 3).Select(i => i < stamps.Count && !stamps[i].IsNull ? stamps[i].Bytes : null)];
 
     /// <summary>The fallback: points that say they are in alarm or fault, with their event properties where the device has them.</summary>
     private async Task<List<ActiveEvent>> FromStatusFlagsAsync(DiscoveredDevice device, CancellationToken ct)
@@ -118,20 +151,47 @@ public sealed class AlarmReader(BacnetClient client, bool sharedMedium = false)
             var acked = props.TryGetValue(BacnetPropertyIds.PROP_ACKED_TRANSITIONS, out var a) && a is [{ Value: BacnetBitString bits }]
                 ? EventText.AckedFrom(bits)
                 : [true, true, true]; // no event properties: nothing BACprobe can acknowledge
-            var stamps = props.TryGetValue(BacnetPropertyIds.PROP_EVENT_TIME_STAMPS, out var t)
-                ? t.Where(v => v.Value is BacnetGenericTime).Select(v => (BacnetGenericTime)v.Value).ToList()
-                : null;
+            // The stamps again as the device's own bytes, so an acknowledgement can echo them exactly; the decoded ones are the fallback.
+            var stamps = props.ContainsKey(BacnetPropertyIds.PROP_EVENT_TIME_STAMPS) ? await ReadStampBytesAsync(device, p.Id, ct) : null;
+            props.TryGetValue(BacnetPropertyIds.PROP_EVENT_TIME_STAMPS, out var decoded);
+            var (times, bytes) = ChooseStamps(stamps, decoded);
             events.Add(new ActiveEvent
             {
                 Device = device,
                 Point = p.Id,
                 State = state,
                 Acked = acked,
-                TimeStamps = ThreeStamps(stamps),
+                TimeStamps = times,
+                StampBytes = bytes,
                 Source = AlarmSource.StatusFlags,
             });
         }
         return events;
+    }
+
+    /// <summary>
+    /// The three stamps of a point read in the fallback: the device's own bytes when the raw read worked (<paramref name="raw"/>), else
+    /// what the library decoded, position for position (an element that is not a time stamp, such as a Null, counts as "never" and
+    /// keeps its place, so the next transition's stamp does not slide into its slot). Without bytes the ack re-encodes the decoded stamp.
+    /// </summary>
+    public static (BacnetGenericTime[] Times, byte[]?[]? Bytes) ChooseStamps(IReadOnlyList<WireTimeStamp>? raw, IList<BacnetValue>? decoded)
+    {
+        if (raw is not null) return (ThreeStamps(raw), ThreeStampBytes(raw));
+        return ([.. Enumerable.Range(0, 3).Select(i =>
+            decoded is not null && i < decoded.Count && decoded[i].Value is BacnetGenericTime g ? g : EventText.Never)], null);
+    }
+
+    /// <summary>Event_Time_Stamps read without the library decoding it, so the bytes are the device's; null if that read fails (the decoded ones are used then).</summary>
+    private async Task<List<WireTimeStamp>?> ReadStampBytesAsync(DiscoveredDevice device, BacnetObjectId id, CancellationToken ct)
+    {
+        try
+        {
+            var value = await client.RawEncodedDecodedPropertyConfirmedAsync(device.Address, id, BacnetPropertyIds.PROP_EVENT_TIME_STAMPS,
+                BacnetConfirmedServices.SERVICE_CONFIRMED_READ_PROPERTY, cancellationToken: ct);
+            return value is not null && EventWire.TryReadPropertyStamps(value, out var stamps) ? stamps : null;
+        }
+        // Any failure, a timeout included: the stamps were already read decoded, so an extra read must not cost the whole list.
+        catch (Exception) when (!ct.IsCancellationRequested) { return null; }
     }
 
     /// <summary>Name, value, status and (for limit alarms) the limits of each event's point.</summary>

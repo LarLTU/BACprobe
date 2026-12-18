@@ -238,18 +238,75 @@ public sealed record OutOfServiceRequest(
 public sealed record WriteLogEntry(DateTimeOffset Time, uint DeviceInstance, string DeviceName, string Point,
     string Action, int Priority, bool Success, string Result)
 {
-    /// <summary>Priority 0 marks an action that has no priority (Out_Of_Service).</summary>
+    /// <summary>
+    /// One line of the log. Priority 0 marks an action that has no priority (Out_Of_Service). Names and messages can come from a
+    /// device (untrusted), so control characters are written out visibly (<see cref="LogText.OneLine"/>): a point named
+    /// "x\n2026-01-01 ... | OK" must not be able to add a line of its own.
+    /// </summary>
     public string Text =>
-        $"{Time:yyyy-MM-dd HH:mm:ss} | device {DeviceInstance} \"{DeviceName}\" | {Point} | {Action}{(Priority == 0 ? "" : $" @ {Priority} ({BacnetNames.PriorityName(Priority)})")} | {(Success ? "OK" : "FAILED")}: {Result}";
+        $"{Time:yyyy-MM-dd HH:mm:ss} | device {DeviceInstance} \"{LogText.OneLine(DeviceName)}\" | {LogText.OneLine(Point)} | {LogText.OneLine(Action)}{(Priority == 0 ? "" : $" @ {Priority} ({BacnetNames.PriorityName(Priority)})")} | {(Success ? "OK" : "FAILED")}: {LogText.OneLine(Result)}";
 }
 
-/// <summary>Every write attempt, success or failure. Optionally mirrored to a local text file (no cloud, no telemetry).</summary>
+/// <summary>Keeping text from devices on one log line, inside its own field. Pure.</summary>
+public static class LogText
+{
+    /// <summary>
+    /// The text with every character that could break or disguise a line written out visibly: CR, LF and tab as \r \n \t, other
+    /// control characters, the Unicode line and paragraph separators and the bidirectional overrides (which can make a line read
+    /// differently from what it says) as \uXXXX. The line's own separators are escaped too, so a name cannot fake its fields: | as \|,
+    /// " as \", and \ itself as \\. Everything else is left as it is.
+    /// </summary>
+    public static string OneLine(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return text ?? "";
+        if (!text.Any(NeedsEscape)) return text;
+        var sb = new System.Text.StringBuilder(text.Length + 8);
+        foreach (var c in text)
+        {
+            if (!NeedsEscape(c)) { sb.Append(c); continue; }
+            sb.Append(c switch
+            {
+                '\n' => "\\n",
+                '\r' => "\\r",
+                '\t' => "\\t",
+                '|' => "\\|",
+                '"' => "\\\"",
+                '\\' => "\\\\",
+                _ => $"\\u{(int)c:X4}",
+            });
+        }
+        return sb.ToString();
+    }
+
+    private static bool NeedsEscape(char c) =>
+        c is '|' or '"' or '\\' // the line's field separators, and the escape character itself
+        || char.IsControl(c) // C0, DEL and C1 (including NEL, U+0085)
+        || c is '\u2028' or '\u2029' // line and paragraph separators
+        || c is '\u061C' or '\u200E' or '\u200F' || c is >= '\u202A' and <= '\u202E' || c is >= '\u2066' and <= '\u2069'; // bidi marks and overrides
+}
+
+/// <summary>
+/// Every write attempt, success or failure. Optionally mirrored to a local text file (no cloud, no telemetry).
+/// A file that cannot be written never stops a write (the entry stays in memory): it is reported once through
+/// <see cref="FileFailed"/>, and again only after the file has worked in between.
+/// </summary>
 public sealed class WriteLog(string? filePath = null)
 {
     private readonly List<WriteLogEntry> _entries = [];
     private readonly Lock _lock = new();
 
     public event Action<WriteLogEntry>? Added;
+
+    /// <summary>Raised when the file stops taking entries, with a likely cause and next step. Not raised again for every entry after it.</summary>
+    public event Action<WriteErrorText>? FileFailed;
+
+    /// <summary>Why the last entry could not be saved to the file; null while the file works (or there is none).</summary>
+    public WriteErrorText? FileProblem { get; private set; }
+
+    public string? FilePath => filePath;
+
+    /// <summary>How many entries could not be saved to the file (they are still in <see cref="Entries"/>).</summary>
+    public int UnsavedCount { get; private set; }
 
     public IReadOnlyList<WriteLogEntry> Entries
     {
@@ -261,6 +318,7 @@ public sealed class WriteLog(string? filePath = null)
 
     public void Add(WriteLogEntry entry)
     {
+        WriteErrorText? newProblem = null;
         lock (_lock)
         {
             _entries.Add(entry);
@@ -270,12 +328,46 @@ public sealed class WriteLog(string? filePath = null)
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
                     File.AppendAllText(filePath, entry.Text + Environment.NewLine);
+                    FileProblem = null;
                 }
-                catch (IOException) { /* the in-memory log still has it */ }
-                catch (UnauthorizedAccessException) { }
+                catch (Exception ex) // the write already happened: never let the log turn it into a failure. The in-memory log still has it.
+                {
+                    UnsavedCount++;
+                    var problem = WriteLogErrors.Explain(ex, filePath);
+                    if (FileProblem is null) newProblem = problem;
+                    FileProblem = problem;
+                }
             }
         }
         Added?.Invoke(entry);
+        if (newProblem is not null) FileFailed?.Invoke(newProblem);
+    }
+}
+
+/// <summary>Why the write log file could not be written, with a likely cause and next step. Pure.</summary>
+public static class WriteLogErrors
+{
+    private const int SharingViolation = unchecked((int)0x80070020), LockViolation = unchecked((int)0x80070021);
+    private const int DiskFull = unchecked((int)0x80070070), HandleDiskFull = unchecked((int)0x80070027);
+
+    public static WriteErrorText Explain(Exception ex, string path)
+    {
+        var summary = $"The write log could not be saved to {path} ({ex.Message.TrimEnd('.')}). This did not stop or change anything sent to the device.";
+        return ex switch
+        {
+            UnauthorizedAccessException => new(summary,
+                "Windows will not let BACprobe write there: the file is marked read-only, or the folder's permissions do not allow this Windows user.",
+                $"Clear the read-only setting on {Path.GetFileName(path)} (right-click, Properties), or ask IT about the folder's permissions."),
+            IOException io when io.HResult is SharingViolation or LockViolation => new(summary,
+                "Another program has the file open and locked (Excel does this with a file it has open).",
+                "Close the program that has the write log open; the next entry is saved again."),
+            IOException io when io.HResult is DiskFull or HandleDiskFull => new(summary,
+                "The disk is full.",
+                "Free some space on the drive; the next entry is saved again."),
+            _ => new(summary,
+                "The log folder cannot be written to (it may have been removed, or the drive is not available).",
+                $"Check that {Path.GetDirectoryName(path)} exists and can be written to."),
+        };
     }
 }
 

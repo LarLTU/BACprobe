@@ -93,6 +93,12 @@ public static class Prompts
     public static PromptContent ForDeviceAction(DeviceActionRequest r) =>
         new(r.Title, r.Headline, r.Facts, r.Consequence, r.Warning, r.TypeToConfirm, r.MayNeedPassword);
 
+    /// <summary>The app's notice that the write log file stopped taking entries (shown once, not for every entry).</summary>
+    public static PromptContent ForWriteLogProblem(WriteErrorText p) => new("Write log not saved", "The write log file could not be written",
+        [new("Likely cause", p.Cause), new("Next step", p.NextStep)],
+        p.Summary + " This session's entries are still listed in the write log at the bottom of the window, and Save job keeps them. " +
+        "BACprobe says this again only if the file stops working after it has worked again.");
+
     public static PromptContent ForPropertyWrite(PropertyWriteRequest r) => new("Change a property", r.Headline, r.Facts, r.Consequence, r.Warning);
 
     /// <summary>One confirmation for getting several devices' alarms live (one line per device).</summary>

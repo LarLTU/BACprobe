@@ -42,7 +42,8 @@ internal static partial class Program
     }
 
     /// <summary>
-    /// Clock sync, restart, mute and un-mute: confirm in plain English (restarts and mutes need the device number typed), send, log.
+    /// Clock sync, restart, mute and un-mute: confirm in plain English (restarts and mutes need the device number typed, or
+    /// --confirm-device n, even with --yes), send, log.
     /// </summary>
     private static async Task<int> DeviceActionAsync(Dictionary<string, string?> opts, DeviceActionKind kind)
     {
@@ -68,18 +69,19 @@ internal static partial class Program
         PrintExplanation(Prompts.ForDeviceAction(request));
 
         var exit = request.TypeToConfirm is { } expected
-            ? ConfirmOrExit(opts, $"Type the device number ({expected}) to go ahead, anything else cancels: ", "Cancelled. Nothing was sent.", expected)
+            ? ConfirmDeviceNumber(opts, expected, "Cancelled. Nothing was sent.") // --yes alone is not enough here
             : ConfirmOrExit(opts, "Type y to go ahead, anything else cancels: ", "Cancelled. Nothing was sent.");
         if (exit is { } code) return code;
 
-        var writer = svc.CreateWriter(new WriteLog(WriteLog.DefaultPath), new OverrideTracker(), readOnly: false); // the CLI confirms each command itself
+        var log = OpenWriteLog();
+        var writer = svc.CreateWriter(log, new OverrideTracker(), readOnly: false); // the CLI confirms each command itself
         var outcome = await writer.RunDeviceActionAsync(request);
         if (!outcome.Success) return Fail(outcome.Message);
         Console.WriteLine($"Done: {outcome.Message.TrimEnd('.')}.");
         if (request.IsMute)
             Console.WriteLine($"It un-mutes by itself after {minutes} minutes, or now with:\n  bacprobe unmute --device {device.InstanceId} --address {device.AddressText}" +
                               (password is null ? "" : " --password <password>"));
-        Console.WriteLine($"Logged to {WriteLog.DefaultPath}");
+        Console.WriteLine(LoggedLine(log));
         return 0;
     }
 }

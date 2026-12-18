@@ -12,7 +12,8 @@ namespace BACprobe.Core.Simulation;
 /// BVLC-Result, and Distribute-Broadcast-To-Network is re-broadcast on the local subnet.
 /// It also listens on 47808 and relays broadcasts it hears (such as I-Am from local devices) to every registered
 /// foreign device as Forwarded-NPDU, which is what a real BBMD does. It answers Read-Broadcast-Distribution-Table with the
-/// table it was given (by default just itself) and Read-Foreign-Device-Table with who is registered.
+/// table it was given (by default just itself), Read-Foreign-Device-Table with who is registered, and
+/// Delete-Foreign-Device-Table-Entry by removing that entry (NAK if there is none, or when refusing foreign devices).
 /// </summary>
 public sealed class SimulatedBbmd : IDisposable
 {
@@ -114,6 +115,24 @@ public sealed class SimulatedBbmd : IDisposable
 
             case FnDistribute:
                 Log?.Invoke($"[BBMD] Distribute-Broadcast-To-Network from unregistered {from} -> ignored");
+                break;
+
+            case BvlcTables.FnDeleteFdtEntry:
+                if (_refuse || !BvlcTables.TryParseDeleteFdtEntry(msg, out var entry))
+                {
+                    Log?.Invoke($"[BBMD] Delete-Foreign-Device-Table-Entry from {from} -> NAK ({(_refuse ? "foreign devices refused" : "malformed")})");
+                    SendResult(_control!, from, BvlcTables.DeleteFdtEntryNak);
+                    return;
+                }
+                bool removed;
+                lock (_lock)
+                {
+                    // An entry whose time ran out is gone as far as the table goes (Read-FDT no longer lists it): NAK, as for none.
+                    removed = _foreignDevices.TryGetValue(entry, out var held) && held.Expiry > DateTime.UtcNow;
+                    _foreignDevices.Remove(entry);
+                }
+                Log?.Invoke($"[BBMD] Delete-Foreign-Device-Table-Entry {entry} from {from} -> {(removed ? $"removed ({RegisteredCount} registered)" : "NAK (no such entry)")}");
+                SendResult(_control!, from, removed ? ResultSuccess : BvlcTables.DeleteFdtEntryNak);
                 break;
 
             case BvlcTables.FnReadBdt:

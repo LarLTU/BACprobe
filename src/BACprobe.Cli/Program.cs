@@ -9,7 +9,8 @@ namespace BACprobe.Cli;
 internal static partial class Program
 {
     private const string Usage = """
-        bacprobe - BACnet/IP test harness
+        bacprobe - BACprobe's command line: find, read, check and (carefully) write BACnet devices over BACnet/IP or an MS/TP
+        trunk, plus a simulator for testing without hardware.
 
         Usage:
           bacprobe adapters
@@ -41,8 +42,8 @@ internal static partial class Program
           bacprobe write     --device <instance> --object <type:n> --property <name> --value <v> [--yes]
           bacprobe release   --device <instance> --object <type:n> [--priority 8] [--yes]
           bacprobe clock     --device <instance> [--utc] [--yes]
-          bacprobe restart   --device <instance> (--warm | --cold) [--password <p>] [--yes]
-          bacprobe mute      --device <instance> [--minutes 10] [--initiation] [--password <p>] [--yes]
+          bacprobe restart   --device <instance> (--warm | --cold) [--password <p>] [--confirm-device <instance>]
+          bacprobe mute      --device <instance> [--minutes 10] [--initiation] [--password <p>] [--confirm-device <instance>]
           bacprobe unmute    --device <instance> [--address <ip[:port]>] [--password <p>] [--yes]
 
         --adapter  IPv4 address of the NIC to use (default: the only usable adapter, else you must choose).
@@ -86,13 +87,15 @@ internal static partial class Program
         write      Overrides a point (asks you to confirm in plain English; default priority 8 = Manual Operator).
                    With --property it changes a setting instead (high-limit, description, cov-increment...): no priority, nothing to
                    release, and the old value goes in the write log.
-                   release gives it back. Every write is logged to %LOCALAPPDATA%BACprobewrite-log.txt.
+                   release gives it back. Every write is logged to %LOCALAPPDATA%\BACprobe\write-log.txt.
         clock      Set a device's clock to this PC's time (TimeSynchronization; --utc sends UTC for devices with their own UTC offset),
                    then read it back to check.
         restart    ReinitializeDevice: --warm restarts the program keeping its settings, --cold is like a power cycle. You type the device
                    number to confirm. Some devices need --password.
         mute       DeviceCommunicationControl: the device stops talking on the network for --minutes (1-60, default 10; never "forever"),
                    or with --initiation it still answers but sends nothing on its own. unmute undoes it. You type the device number to confirm.
+        --confirm-device  For restart and mute, the device number typed on the command line instead of at the prompt (scripts). It must
+                   match the device the command reached. --yes does NOT skip this confirmation; it only answers the y/n questions.
         --bbmd     Register as a foreign device with a BBMD so Who-Is reaches other subnets (objects/read/write accept it too).
                    --ttl is how long the BBMD keeps you (default 300 s); BACprobe renews automatically.
         job        Keep a site visit in one file. 'job save' reads the devices and points and stores them (plus any
@@ -169,6 +172,11 @@ internal static partial class Program
         catch (ArgumentException ex)
         {
             return Fail(ex.Message);
+        }
+        catch (Exception ex) when (BACprobe.Core.BacnetFailure.IsTimeout(ex))
+        {
+            // A device that stopped answering somewhere a command did not expect: the same words as every read, not a stack trace.
+            return Fail(ReadFailure(ex));
         }
     }
 

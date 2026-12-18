@@ -1,3 +1,5 @@
+using BACprobe.Core.Writing;
+
 namespace BACprobe.Cli;
 
 internal static partial class Program
@@ -9,6 +11,44 @@ internal static partial class Program
         "  Next step:    run 'bacprobe discover' to list the devices that do answer, or try a longer --wait.";
 
     private static string NoWhoIsAnswer(long instance) => NoWhoIsAnswer($"Device {instance} did not answer Who-Is.");
+
+    /// <summary>
+    /// The write log for one command. If the file cannot be written, that is said at once on stderr with a likely cause and next step;
+    /// the device change is neither blocked nor undone, and the exit code still describes what happened on the device.
+    /// </summary>
+    private static WriteLog OpenWriteLog()
+    {
+        var log = new WriteLog(WriteLog.DefaultPath);
+        log.FileFailed += p => Console.Error.WriteLine($"\nWARNING: {p.Full}\n");
+        return log;
+    }
+
+    /// <summary>"Logged to ...", or that some or all of it was not (the warning above says why).</summary>
+    private static string LoggedLine(WriteLog log) => log.UnsavedCount == 0
+        ? $"Logged to {WriteLog.DefaultPath}"
+        : log.UnsavedCount == log.Entries.Count
+            ? $"NOT logged to {WriteLog.DefaultPath} (see the warning above)."
+            : $"Logged to {WriteLog.DefaultPath}, except {log.UnsavedCount} entr{(log.UnsavedCount == 1 ? "y" : "ies")} (see the warning above).";
+
+    /// <summary>
+    /// For a restart or mute: the device number must be typed, as in the app, and --yes does NOT skip that, so a script cannot restart
+    /// the wrong device by a slip in --device. It is typed at the prompt, or given as --confirm-device n (which must match the device
+    /// the command reached). Null to go ahead, otherwise the exit code (0 cancelled, 1 refused).
+    /// </summary>
+    private static int? ConfirmDeviceNumber(Dictionary<string, string?> opts, string expected, string cancelled)
+    {
+        var decision = DeviceNumberConfirmation.Decide(expected, opts.TryGetValue("confirm-device", out var given), given,
+            opts.ContainsKey("yes"), Console.IsInputRedirected);
+        switch (decision.Check)
+        {
+            case DeviceNumberCheck.GoAhead: return null;
+            case DeviceNumberCheck.Refused: return Fail(decision.Message);
+        }
+        Console.Write($"Type the device number ({expected}) to go ahead, anything else cancels: ");
+        if (DeviceNumberConfirmation.Typed(Console.ReadLine(), expected)) return null;
+        Console.WriteLine(cancelled);
+        return 0;
+    }
 
     private enum Consent { GoAhead, Cancelled, CannotAsk }
 

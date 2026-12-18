@@ -134,6 +134,103 @@ public class WritingTests
         }
     }
 
+    [Fact]
+    public void A_device_name_with_a_line_break_cannot_add_a_line_to_the_log()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"bacprobe-test-{Guid.NewGuid():N}", "log.txt");
+        try
+        {
+            var log = new WriteLog(path);
+            const string forged = "Damper\r\n2026-12-18 09:00:00 | device 1 \"x\" | y | release @ 8 (Manual Operator) | OK: released";
+            log.Add(new WriteLogEntry(DateTimeOffset.Now, 1001, "AHU\n1", forged, "write 25", 8, true, "ok\u2028done"));
+
+            var line = Assert.Single(File.ReadAllLines(path));
+            Assert.Contains("\"AHU\\n1\"", line);
+            Assert.Contains("Damper\\r\\n2026-12-18", line);
+            Assert.EndsWith("OK: ok\\u2028done", line);
+        }
+        finally
+        {
+            var dir = Path.GetDirectoryName(path)!;
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_log_file_that_cannot_be_written_is_reported_once_and_never_stops_the_entry()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"bacprobe-test-{Guid.NewGuid():N}");
+        var path = Path.Combine(dir, "log.txt");
+        Directory.CreateDirectory(path); // a folder where the file should be: Windows refuses to append to it
+        try
+        {
+            var log = new WriteLog(path);
+            var reported = new List<WriteErrorText>();
+            log.FileFailed += reported.Add;
+            WriteLogEntry Entry(string action) => new(DateTimeOffset.Now, 1001, "AHU-1", "Damper (Analog Output 1)", action, 8, true, "ok");
+
+            log.Add(Entry("write 25"));
+            log.Add(Entry("write 30"));
+
+            Assert.Equal(2, log.Entries.Count); // kept in memory: the session list and Save job still have them
+            Assert.Equal(2, log.UnsavedCount);
+            var problem = Assert.Single(reported); // said once, not for every entry
+            Assert.Equal(problem, log.FileProblem); // the latest failure, worded the same
+            Assert.Contains(path, problem.Summary);
+            Assert.Contains("did not stop or change anything sent to the device", problem.Summary);
+            Assert.False(string.IsNullOrWhiteSpace(problem.Cause));
+            Assert.False(string.IsNullOrWhiteSpace(problem.NextStep));
+
+            // The file works again: nothing is said, and a later failure is reported again.
+            Directory.Delete(path);
+            log.Add(Entry("release"));
+            Assert.Null(log.FileProblem);
+            Assert.Single(File.ReadAllLines(path));
+            File.Delete(path);
+            Directory.CreateDirectory(path);
+            log.Add(Entry("write 35"));
+            Assert.Equal(2, reported.Count);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Each_kind_of_log_file_failure_gets_its_own_cause_and_next_step()
+    {
+        const string path = @"C:\Users\x\AppData\Local\BACprobe\write-log.txt";
+        var denied = WriteLogErrors.Explain(new UnauthorizedAccessException("Access denied."), path);
+        Assert.Contains("read-only", denied.Cause);
+        var locked = WriteLogErrors.Explain(new IOException("in use", unchecked((int)0x80070020)), path);
+        Assert.Contains("Another program", locked.Cause);
+        Assert.Contains("Close", locked.NextStep);
+        var full = WriteLogErrors.Explain(new IOException("full", unchecked((int)0x80070070)), path);
+        Assert.Contains("disk is full", full.Cause);
+        var other = WriteLogErrors.Explain(new DirectoryNotFoundException("gone"), path);
+        Assert.Contains(@"C:\Users\x\AppData\Local\BACprobe", other.NextStep);
+        Assert.All(new[] { denied, locked, full, other }, e => Assert.Contains("Likely cause", e.Full));
+
+        var prompt = Prompts.ForWriteLogProblem(locked);
+        Assert.Contains(prompt.Facts, f => f.Label == "Next step");
+        Assert.Contains("Save job", prompt.Body);
+    }
+
+    [Theory]
+    [InlineData("Zone Temp", "Zone Temp")]
+    [InlineData("", "")]
+    [InlineData("a\tb", "a\\tb")]
+    [InlineData("a\u0000b\u001Bc\u007F\u0085", "a\\u0000b\\u001Bc\\u007F\\u0085")] // NUL, ESC (terminal escapes), DEL, NEL
+    [InlineData("left\u202Eright", "left\\u202Eright")] // a right-to-left override would make the rest read backwards
+    [InlineData("a\u061Cb", "a\\u061Cb")]            // the Arabic letter mark is a bidi control too
+    [InlineData("72 °F – café", "72 °F – café")]   // ordinary non-ASCII text is kept
+    [InlineData("AHU | OK", "AHU \\| OK")]         // a field separator cannot start a fake field
+    [InlineData("say \"hi\"", "say \\\"hi\\\"")]    // nor a quote end a quoted one
+    [InlineData("C:\\x\\n", "C:\\\\x\\\\n")]     // a real backslash stays tellable from an escape
+    public void Control_characters_are_written_out_visibly(string text, string expected) =>
+        Assert.Equal(expected, LogText.OneLine(text));
+
     [Theory]
     [InlineData("Error from device: ERROR_CLASS_PROPERTY - ERROR_CODE_WRITE_ACCESS_DENIED", "access denied")]
     [InlineData("Error from device: ERROR_CODE_VALUE_OUT_OF_RANGE", "out of range")]

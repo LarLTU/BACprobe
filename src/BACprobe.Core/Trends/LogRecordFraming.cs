@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.IO.BACnet;
 
 namespace BACprobe.Core.Trends;
@@ -12,11 +11,6 @@ public static class LogRecordFraming
 {
     /// <summary>Where the datum's value sits inside the record: its context tag number and the bytes of its contents.</summary>
     public readonly record struct Datum(int Tag, int Offset, int Length, BacnetStatusFlags? StatusFlags);
-
-    private readonly record struct Tag(int Number, bool Context, bool Opening, bool Closing, int HeaderLength, int ValueLength)
-    {
-        public int Size => HeaderLength + ValueLength;
-    }
 
     /// <summary>Length in bytes of the record at <paramref name="offset"/>, or -1 if the bytes there are not a whole log record.</summary>
     public static int Length(byte[] b, int offset, int end, out Datum datum)
@@ -60,63 +54,7 @@ public static class LogRecordFraming
         return r;
     }
 
-    /// <summary>From an opening tag at <paramref name="pos"/>, the position just past its matching closing tag; -1 if it never closes.</summary>
-    private static int SkipConstructed(byte[] b, int pos, int end)
-    {
-        if (!TryRead(b, pos, end, out var open) || !open.Opening) return -1;
-        var depth = 1;
-        pos += open.HeaderLength;
-        while (pos < end)
-        {
-            if (!TryRead(b, pos, end, out var t)) return -1;
-            pos += t.Size;
-            if (t.Opening) depth++;
-            else if (t.Closing && --depth == 0) return t.Number == open.Number ? pos : -1;
-        }
-        return -1;
-    }
+    private static int SkipConstructed(byte[] b, int pos, int end) => BacnetTags.SkipConstructed(b, pos, end);
 
-    private static bool TryRead(byte[] b, int pos, int end, out Tag tag)
-    {
-        tag = default;
-        if (pos >= end) return false;
-        var first = b[pos];
-        var number = first >> 4;
-        var context = (first & 0x08) != 0;
-        var lvt = first & 0x07;
-        var header = 1;
-        if (number == 0x0F)
-        {
-            if (pos + 1 >= end) return false;
-            number = b[pos + 1];
-            header = 2;
-        }
-        if (context && lvt == 6) { tag = new(number, true, true, false, header, 0); return true; }
-        if (context && lvt == 7) { tag = new(number, true, false, true, header, 0); return true; }
-
-        long length;
-        if (!context && number == (int)BacnetApplicationTags.BACNET_APPLICATION_TAG_BOOLEAN) length = 0; // its value is in the tag itself
-        else if (lvt < 5) length = lvt;
-        else
-        {
-            if (pos + header >= end) return false;
-            var ext = b[pos + header++];
-            if (ext < 254) length = ext;
-            else if (ext == 254)
-            {
-                if (pos + header + 2 > end) return false;
-                length = BinaryPrimitives.ReadUInt16BigEndian(b.AsSpan(pos + header, 2));
-                header += 2;
-            }
-            else
-            {
-                if (pos + header + 4 > end) return false;
-                length = BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(pos + header, 4));
-                header += 4;
-            }
-        }
-        if (pos + header + length > end) return false;
-        tag = new(number, context, false, false, header, (int)length);
-        return true;
-    }
+    private static bool TryRead(byte[] b, int pos, int end, out BacnetTags.Tag tag) => BacnetTags.TryRead(b, pos, end, out tag);
 }

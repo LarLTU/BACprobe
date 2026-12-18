@@ -445,8 +445,9 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
         {
             try
             {
-                await client.AlarmAcknowledgementAsync(e.Device.Address, e.Point, t.StateAcked, request.AckSource, t.Stamp,
-                    new BacnetGenericTime(DateTime.Now, BacnetTimestampTags.TIME_STAMP_DATETIME), cancellationToken: ct);
+                // Encoded by BACprobe, not the library: the event's time stamp goes back as the device's own bytes (EventWire).
+                await RawConfirmedRequest.SendAsync(client, e.Device.Address, BacnetConfirmedServices.SERVICE_CONFIRMED_ACKNOWLEDGE_ALARM,
+                    Alarms.EventWire.AcknowledgeAlarmRequest(e.Point, t.StateAcked, t.WireStamp, request.AckSource, DateTime.Now), ct);
                 LogAck(request, Alarms.AlarmAckRequest.LogAction(t), true, "acknowledged");
                 done++;
             }

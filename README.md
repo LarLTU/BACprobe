@@ -66,17 +66,34 @@ dotnet run --project src/BACprobe.Cli -- discover
 | Command | Purpose |
 |---|---|
 | `adapters` / `preflight` | List network adapters; run the pre-flight checks |
-| `discover [--bbmd <ip>]` | Find devices |
-| `objects --device <n>` | List a device's objects with values |
-| `routers` | List routers and the networks they announce (`discover` also prints the network map) |
-| `find <words> [--device <n> \| --job <file>]` | Search every device (or a saved job) for points |
-| `trend --device <n> --object tl:1 [--last 50 \| --all] [--out file.xlsx]` | Show a trend log and save its records |
-| `watch --device <n> [--object ai:1] [--poll]` | Print a line whenever a value or override changes (COV where supported) |
+| `discover [--low n --high n] [--bbmd <ip>] [--job <file>]` | Find devices, then run the network check (duplicates, device health, changes since a saved job) |
+| `objects --device <n> [--tree]` | List a device's objects with values (`--tree`: in the device's own folders) |
 | `read --device <n> --object ai:1 [--property present-value]` | Read all (or one) property of a point |
 | `write` / `release --device <n> --object ao:1 --value 25 [--priority 8]` | Override a point / give it back (asks to confirm) |
+| `write --device <n> --object ai:1 --property high-limit --value 80` | Change a setting (no priority, nothing to release; warns about settings with side effects) |
+| `watch --device <n> [--object ai:1] [--poll]` | Print a line whenever a value or override changes (COV where supported) |
+| `trend --device <n> --object tl:1 [--last 50 \| --all] [--out file.xlsx]` | Show a trend log and save its records |
+| `find <words> [--device <n> \| --job <file>]` | Search every device (or a saved job) for points; `is:fault`, `is:overridden`... |
+| `who-has ("<point name>" \| ai:1)` | Ask the network which device has a point |
+| `routers` | List routers and the networks they announce (`discover` also prints the network map) |
+| `bbmd <ip[:port]>` | Read a BBMD's broadcast and foreign device tables and flag what looks wrong (read-only) |
+| `compare --device <a> --with <b> [--object av:1]` | Show what differs between two devices, point by point |
+| `alarms [--device <n>]` | List active and unacknowledged alarms, worst first |
+| `alarms --device <n> --ack ai:1` | Acknowledge one point's alarm (asks to confirm; logged like a write) |
+| `alarms --listen [--minutes 10]` | Add BACprobe to the alarm recipient lists, print alarms as they happen, then take it off again |
 | `export (--device <n> \| --all \| --job <file>) [--format csv\|xlsx\|ede]` | Save a point list |
-| `job save --out site.bacprobe --all` / `job show site.bacprobe` | Save and browse a site visit |
-| `simulate [--devices n] [--no-rpm] [--no-cov] [--cov-limit n] [--bbmd]` | Run fake devices (and a fake BBMD) |
+| `job save --out site.bacprobe --all` / `job show site.bacprobe` / `job note` | Save and browse a site visit; add notes to it |
+| `clock --device <n> [--utc]` | Set a device's clock to this PC's time, then read it back |
+| `restart --device <n> (--warm \| --cold) [--confirm-device <n>]` | Restart a device. You type its number to confirm; scripts pass `--confirm-device <n>`, which must match (`--yes` does not skip it) |
+| `mute --device <n> [--minutes 10] [--initiation] [--confirm-device <n>]` | Stop a device talking for 1-60 minutes. Needs the device number, like `restart` |
+| `unmute --device <n> [--address <ip[:port]>]` | Undo a mute (a muted device does not answer Who-Is, so give the address `mute` printed) |
+| `mstp-monitor --port COM3 [--baud 38400\|auto]` | Listen to an MS/TP trunk without transmitting: masters, token loop, damaged frames, findings; `--pcap` for Wireshark |
+| `mstp-discover --port COM3 [--baud auto] [--mac n]` | Join an MS/TP trunk as a master (transmits; listens first and refuses when unsafe) and list its devices |
+| `lesson [<name>]` | Short plain-English lessons (BBMDs, the MS/TP token, priorities...) |
+| `simulate [--devices n] [--first 5001] [--faults] [--bbmd] ...` | Run fake devices (and a fake BBMD) to try everything without hardware |
+
+`objects`, `read`, `write`, `release`, `watch`, `trend`, `compare`, `routers` and `export` also take `--mstp COM3 [--baud ..] [--mac ..]` to work
+through an MS/TP trunk instead of BACnet/IP. Commands that change a device ask you to confirm; `--yes` answers that for scripts, except `restart` and `mute`, which need `--confirm-device <n>`.
 
 Run `bacprobe --help` for every option. Write history is also appended to `%LOCALAPPDATA%\BACprobe\write-log.txt`.
 

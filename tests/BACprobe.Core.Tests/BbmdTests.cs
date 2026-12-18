@@ -82,14 +82,113 @@ public class ForeignDeviceRegistrationTests
         public IPAddress ReplyFrom = Target.Address;
         public List<(int, int)> WhoIs { get; } = [];
 
+        /// <summary>What went on the wire, in order: "register" or "delete".</summary>
+        public List<string> Wire { get; } = [];
+
         public bool SendRegister(IPEndPoint bbmd, short ttlSeconds)
         {
             Sent++;
+            lock (Wire) Wire.Add("register");
             if (CanSend && Reply is { } r) Task.Run(() => ResultReceived?.Invoke(new IPEndPoint(ReplyFrom, 47808), r));
             return CanSend;
         }
 
         public void SendRemoteWhoIs(IPEndPoint bbmd, int low, int high) => WhoIs.Add((low, high));
+
+        public BacnetBvlcResults? DeleteReply = BacnetBvlcResults.BVLC_RESULT_SUCCESSFUL_COMPLETION;
+        public List<(IPEndPoint Bbmd, IPEndPoint Entry)> Deletes { get; } = [];
+        public IPEndPoint? LocalEndPoint { get; set; } = new(IPAddress.Parse("10.1.2.3"), 55123);
+
+        public bool SendDeleteEntry(IPEndPoint bbmd, IPEndPoint entry)
+        {
+            Deletes.Add((bbmd, entry));
+            lock (Wire) Wire.Add("delete");
+            if (CanSend && DeleteReply is { } r) Task.Run(() => ResultReceived?.Invoke(new IPEndPoint(ReplyFrom, 47808), r));
+            return CanSend;
+        }
+    }
+
+    [Fact]
+    public async Task Closing_removes_this_pc_from_the_bbmds_table_and_stops_renewing()
+    {
+        var link = new FakeLink { Reply = BacnetBvlcResults.BVLC_RESULT_SUCCESSFUL_COMPLETION };
+        var reg = new ForeignDeviceRegistration(link, Target) { RenewEvery = TimeSpan.FromMilliseconds(30) };
+        await reg.RegisterAsync(Quick);
+
+        Assert.Equal(BbmdUnregisterResult.Deleted, reg.Unregister(TimeSpan.FromSeconds(2)));
+        var delete = Assert.Single(link.Deletes);
+        Assert.Equal(Target.EndPoint, delete.Bbmd);
+        Assert.Equal(link.LocalEndPoint, delete.Entry); // the address the registration came from, which is what the BBMD lists
+        Assert.False(reg.IsRegistered);
+
+        var sent = link.Sent;
+        await Task.Delay(150);
+        Assert.Equal(sent, link.Sent); // no renewal after it
+        Assert.Equal(BbmdUnregisterResult.NotRegistered, reg.Unregister(Quick)); // only once
+        reg.Dispose();
+    }
+
+    [Fact]
+    public async Task A_bbmd_that_refuses_or_says_nothing_is_not_an_error()
+    {
+        var link = new FakeLink { Reply = BacnetBvlcResults.BVLC_RESULT_SUCCESSFUL_COMPLETION, DeleteReply = BacnetBvlcResults.BVLC_RESULT_DELETE_FOREIGN_DEVICE_TABLE_ENTRY_NAK };
+        using (var reg = new ForeignDeviceRegistration(link, Target))
+        {
+            await reg.RegisterAsync(Quick);
+            Assert.Equal(BbmdUnregisterResult.Refused, reg.Unregister(TimeSpan.FromSeconds(2)));
+            Assert.Contains("time-to-live", reg.Message);
+        }
+
+        link = new FakeLink { Reply = BacnetBvlcResults.BVLC_RESULT_SUCCESSFUL_COMPLETION, DeleteReply = null };
+        using (var reg = new ForeignDeviceRegistration(link, Target))
+        {
+            await reg.RegisterAsync(Quick);
+            var started = DateTime.UtcNow;
+            Assert.Equal(BbmdUnregisterResult.NoAnswer, reg.Unregister(TimeSpan.FromMilliseconds(100)));
+            Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(2)); // a short wait, never a hang on exit
+        }
+
+        link = new FakeLink { Reply = BacnetBvlcResults.BVLC_RESULT_SUCCESSFUL_COMPLETION, LocalEndPoint = null };
+        using (var reg = new ForeignDeviceRegistration(link, Target))
+        {
+            await reg.RegisterAsync(Quick);
+            Assert.Equal(BbmdUnregisterResult.NotSent, reg.Unregister(Quick)); // socket already gone: nothing to send from
+        }
+    }
+
+    [Fact]
+    public async Task A_renewal_waiting_for_its_retry_never_registers_again_after_the_delete()
+    {
+        // The socket stays open after Unregister when the connection moves to another BBMD (and for the 0.5 s wait on close), so a
+        // renewal between its two tries must not send a registration after the delete: that would put the entry straight back.
+        var link = new FakeLink { Reply = BacnetBvlcResults.BVLC_RESULT_SUCCESSFUL_COMPLETION };
+        using var reg = new ForeignDeviceRegistration(link, Target)
+        {
+            RenewEvery = TimeSpan.FromMilliseconds(10),
+            RenewReplyTimeout = TimeSpan.FromMilliseconds(150),
+        };
+        await reg.RegisterAsync(Quick);
+        link.Reply = null; // the BBMD goes quiet: the renewal's first try waits, then it tries again
+        await Task.Delay(60);
+        Assert.True(link.Sent >= 2); // the renewal is under way
+
+        Assert.Equal(BbmdUnregisterResult.Deleted, reg.Unregister(TimeSpan.FromSeconds(1)));
+        await Task.Delay(400); // well past when the second try would have gone
+
+        List<string> wire;
+        lock (link.Wire) wire = [.. link.Wire];
+        Assert.Equal("delete", wire[^1]);
+        Assert.Single(wire, w => w == "delete");
+    }
+
+    [Fact]
+    public async Task Nothing_is_sent_when_the_registration_never_worked()
+    {
+        var link = new FakeLink { Reply = BacnetBvlcResults.BVLC_RESULT_REGISTER_FOREIGN_DEVICE_NAK };
+        using var reg = new ForeignDeviceRegistration(link, Target);
+        await reg.RegisterAsync(Quick);
+        Assert.Equal(BbmdUnregisterResult.NotRegistered, reg.Unregister(Quick));
+        Assert.Empty(link.Deletes);
     }
 
     [Fact]

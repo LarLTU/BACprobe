@@ -1,3 +1,4 @@
+using System.IO.BACnet;
 using System.Net;
 using BACprobe.Core.Bbmd;
 using BACprobe.Core.Discovery;
@@ -39,6 +40,14 @@ public class BbmdCheckTests
     {
         Assert.Equal(new byte[] { 0x81, 0x02, 0x00, 0x04 }, BvlcTables.ReadBdtRequest());
         Assert.Equal(new byte[] { 0x81, 0x06, 0x00, 0x04 }, BvlcTables.ReadFdtRequest());
+        // Delete-Foreign-Device-Table-Entry (J.2.7): X'81' X'08', length 10, then the entry's IPv4 address and port, big-endian.
+        var delete = BvlcTables.DeleteFdtEntryRequest(new IPEndPoint(IPAddress.Parse("192.168.2.117"), 0xBAC5));
+        Assert.Equal(new byte[] { 0x81, 0x08, 0x00, 0x0A, 192, 168, 2, 117, 0xBA, 0xC5 }, delete);
+        Assert.True(BvlcTables.TryParseDeleteFdtEntry(delete, out var entry));
+        Assert.Equal(new IPEndPoint(IPAddress.Parse("192.168.2.117"), 0xBAC5), entry);
+        Assert.False(BvlcTables.TryParseDeleteFdtEntry(delete.AsSpan(..9).ToArray(), out _)); // one byte short
+        Assert.False(BvlcTables.TryParseDeleteFdtEntry(BvlcTables.ReadFdtRequest(), out _));
+        Assert.Equal((ushort)BacnetBvlcResults.BVLC_RESULT_DELETE_FOREIGN_DEVICE_TABLE_ENTRY_NAK, BvlcTables.DeleteFdtEntryNak);
     }
 
     [Fact]

@@ -229,6 +229,19 @@ public partial class MainWindow : Window
                 }
             };
             vm.ShowExplanation = content => PromptWindow.Show(this, content, [new PromptButton("OK", IsCancel: true)]);
+            vm.ShowWriteLogProblem = content =>
+            {
+                // It arrives posted, after the write that hit the file: by then the tech may have closed BACprobe (a release on the way
+                // out), and a closed window cannot own a dialog. The drawer line and status bar already say it, so skip it then.
+                if (_closed) return;
+                try
+                {
+                    // In front of the tool window the write came from (an acknowledgement in the Alarms window), not behind it.
+                    var owner = OwnedWindows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this;
+                    PromptWindow.Show(owner, content, [new PromptButton("OK", IsCancel: true)]);
+                }
+                catch (Exception) { /* a notice must never become a crash; the drawer and status bar still show it */ }
+            };
             vm.AskOverrides = overrides => PromptWindow.Show(this, Prompts.OverridesInPlace(overrides),
                 overrides.Count == 1
                     ? [new PromptButton("Release it"), new PromptButton("Leave it in place"), new PromptButton("Go back", IsCancel: true)]
@@ -351,8 +364,12 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Set once the window has closed: posted notices that arrive after it are skipped (see ShowWriteLogProblem).</summary>
+    private bool _closed;
+
     protected override void OnClosed(EventArgs e)
     {
+        _closed = true;
         (DataContext as IDisposable)?.Dispose();
         base.OnClosed(e);
     }
