@@ -238,6 +238,7 @@ public sealed partial class MainViewModel
             CanWriteSelected = rows.Any(r => r.PropertyId == (uint)BacnetPropertyIds.PROP_PRIORITY_ARRAY);
             IsPointOutOfService = row.Summary.IsOutOfService;
             CanSetOutOfService = rows.Any(r => r.PropertyId == (uint)BacnetPropertyIds.PROP_OUT_OF_SERVICE);
+            RebuildPriorityPanel(); // now with the Relinquish Default, and hidden if the point turned out to have no priority array
             if (rows.Count == 0)
                 Status = $"The device returned no properties for {label}. Likely cause: the object was removed. Next step: select the device again.";
         }
