@@ -96,10 +96,7 @@ public sealed partial class MultiTrendViewModel : ObservableObject, IDisposable
             CsvWriter.WriteFile(path, Trend.CsvLines());
             Status = $"Saved {path}.";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Status = $"Could not save {path}: {ex.Message} Likely cause: the file is open in Excel or the folder is read-only. Next step: close it, or pick another folder.";
-        }
+        catch (Exception ex) { Status = ExportErrors.Explain(ex, path); }
     }
 
     public void Dispose() => _timer.Stop();
