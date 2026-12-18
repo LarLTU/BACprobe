@@ -21,12 +21,20 @@ public static class MstpActive
     {
         var monitor = new MstpMonitor(baud);
         progress?.Report($"Listening on {port} at {baud} baud for {seconds} s before transmitting anything...");
+        string? failed = null;
         using (var capture = new MstpPortCapture(port, monitor))
         {
+            using var lost = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            capture.Failed += message => { failed = message; lost.Cancel(); };
             capture.Start();
-            try { await Task.Delay(TimeSpan.FromSeconds(seconds), ct); }
+            try { await Task.Delay(TimeSpan.FromSeconds(seconds), lost.Token); }
+            catch (OperationCanceledException) when (failed is not null && !ct.IsCancellationRequested) { }
             finally { capture.Stop(); } // frees the port: the library opens it again to join
         }
+        // A survey cut short by an unplugged adapter must not be judged on what it heard before: the adapter is gone.
+        if (failed is not null)
+            throw new IOException($"The adapter on {port} stopped answering during the listen, so the listen was abandoned. Nothing was transmitted. " +
+                                  "Likely cause: it was unplugged or its cable came loose. Next step: plug it back in, check the COM port in Device Manager, and listen again.");
         var survey = monitor.Snapshot();
         int? latencyMs = OperatingSystem.IsWindows()
             ? FtdiLatency.ReadAll().FirstOrDefault(l => string.Equals(l.PortName, port, StringComparison.OrdinalIgnoreCase))?.LatencyMs
@@ -38,13 +46,19 @@ public static class MstpActive
     /// Join the trunk as a master and return a connection that works like the IP one. The caller must already have shown the user the
     /// plan and got a yes. Throws <see cref="MstpJoinRefusedException"/> if the plan says not to join or is too old to trust.
     /// </summary>
-    public static DiscoveryService Join(string port, int baud, MstpJoinPlan plan)
+    /// <param name="linkLost">
+    /// Called once, on the library's MS/TP thread, if the adapter goes away while joined (see <see cref="MstpSerialGuard"/>);
+    /// the text has a likely cause and next step. After it, nothing more reaches the trunk: dispose the connection.
+    /// </param>
+    public static DiscoveryService Join(string port, int baud, MstpJoinPlan plan, Action<string>? linkLost = null)
     {
         if (!plan.CanJoin)
             throw new MstpJoinRefusedException("Not joining: the listen said it is not safe to join this trunk. Likely cause: one of the reasons listed with the plan. " +
                                                "Next step: fix that, listen again, and join only when the plan allows it. Nothing was transmitted.");
         if (plan.IsExpired(DateTimeOffset.UtcNow)) throw new MstpJoinRefusedException(plan.ExpiredText(DateTimeOffset.UtcNow));
-        var transport = SerialTransport.Mstp(port, baud, plan.Mac, plan.MaxMaster, maxInfoFrames: 1);
+        var guard = new MstpSerialGuard(new BacnetSerialPortTransport(port, baud), port);
+        if (linkLost is not null) guard.Lost += linkLost;
+        var transport = new BacnetMstpProtocolTransport(guard, plan.Mac, plan.MaxMaster, maxInfoFrames: 1);
         var svc = DiscoveryService.ForTransport(transport, timeoutMs: 4000, retries: 1); // 4 s: a reply can wait a token loop
         try
         {

@@ -15,6 +15,8 @@ public sealed partial class MainViewModel
     private static readonly TimeSpan MstpDiscoveryWait = TimeSpan.FromSeconds(30);
 
     private MstpConnectChoice? _mstp;
+    private object? _mstpLink;     // this join's identity: a late "adapter lost" from a connection already left is ignored
+    private string? _mstpLostText; // set when the adapter went while joined, until the dead connection has been dropped
 
     public bool IsMstpConnected => _mstp is not null;
 
@@ -35,7 +37,7 @@ public sealed partial class MainViewModel
 
     private bool CanConnectMstp() => !IsScanning && !IsExporting && !IsWriting;
 
-    private bool CanLeaveMstp() => IsMstpConnected && !IsScanning && !IsExporting && !IsWriting;
+    private bool CanLeaveMstp() => IsMstpConnected && _mstpLostText is null && !IsScanning && !IsExporting && !IsWriting;
 
     /// <summary>Listen to a trunk, then (if it is safe and the tech agrees) join it as a master and find the devices on it.</summary>
     [RelayCommand(CanExecute = nameof(CanConnectMstp))]
@@ -66,7 +68,9 @@ public sealed partial class MainViewModel
         try
         {
             // Opening the port and starting the token state machine can take a moment: keep it off the UI thread.
-            var svc = await Task.Run(() => MstpActive.Join(choice.Port, choice.Baud, choice.Plan));
+            var link = _mstpLink = new object();
+            var svc = await Task.Run(() => MstpActive.Join(choice.Port, choice.Baud, choice.Plan,
+                linkLost: message => UiThread.Post(() => OnMstpLinkLost(link, message))));
             _svc = svc;
             _writer = AttachWriter(svc.CreateWriter(_log, _overrides, ReadOnlyMode));
             CanUseLive = true;
@@ -80,7 +84,7 @@ public sealed partial class MainViewModel
         }
         catch (Exception ex)
         {
-            Status = $"Could not join the trunk: {ex.Message} Likely cause: another program has {choice.Port} open, or the adapter was unplugged. " +
+            Status = _mstpLostText ?? $"Could not join the trunk: {ex.Message} Likely cause: another program has {choice.Port} open, or the adapter was unplugged. " +
                      "Next step: close the other program and try again.";
         }
         finally
@@ -99,7 +103,7 @@ public sealed partial class MainViewModel
         try { await DiscoverMstpAsync(svc, low, high); }
         catch (Exception ex)
         {
-            Status = $"Scan failed: {ex.Message} Likely cause: the adapter was unplugged or another program took the port. Next step: Tools > Leave MS/TP trunk, then connect again.";
+            Status = _mstpLostText ?? $"Scan failed: {ex.Message} Likely cause: the adapter was unplugged or another program took the port. Next step: Tools > Leave MS/TP trunk, then connect again.";
         }
         finally
         {
@@ -120,7 +124,38 @@ public sealed partial class MainViewModel
         _svc?.Dispose();
         _svc = null;
         _writer = null;
+        _mstpLink = null;
+        _mstpLostText = null;
         SetMstp(null);
+    }
+
+    /// <summary>
+    /// The adapter went while joined (unplugged, cable loose): say so, and drop the dead connection. The library's MS/TP thread
+    /// has already stopped, so nothing more reaches the trunk.
+    /// </summary>
+    private void OnMstpLinkLost(object link, string message)
+    {
+        if (!ReferenceEquals(_mstpLink, link)) return; // a connection that was already left
+        _mstpLink = null;
+        var left = _overrides.Active.Count;
+        _mstpLostText = message + (left > 0
+            ? $" The {left} override{(left == 1 ? "" : "s")} this session made {(left == 1 ? "is" : "are")} still on the devices: BACprobe keeps them on its list, " +
+              "so connect again and it offers to release them when you leave."
+            : "");
+        StopLive();
+        Status = _mstpLostText;
+        LeaveMstpCommand.NotifyCanExecuteChanged();
+        _ = DropLostMstpAsync(_svc);
+    }
+
+    private async Task DropLostMstpAsync(DiscoveryService? lost)
+    {
+        // A scan, export or write still running on the dead link fails on its own within its timeouts. Let it finish first, so it
+        // is logged and does not trip over a disposed connection.
+        while (IsScanning || IsExporting || IsWriting) await Task.Delay(250);
+        if (_mstpLostText is not { } text || !ReferenceEquals(_svc, lost)) return; // already dropped, or a new connection since
+        BeginNewConnection();
+        Status = text;
     }
 
     private async Task DiscoverMstpAsync(DiscoveryService svc, int low, int high)
@@ -128,12 +163,13 @@ public sealed partial class MainViewModel
         // The ring needs a moment to hand BACprobe its first token: keep asking until something answers or the wait runs out.
         var started = DateTime.UtcNow;
         IReadOnlyList<DiscoveredDevice> found = [];
-        while (found.Count == 0 && DateTime.UtcNow - started < MstpDiscoveryWait)
+        while (found.Count == 0 && DateTime.UtcNow - started < MstpDiscoveryWait && _mstpLostText is null)
         {
             var waited = (int)(DateTime.UtcNow - started).TotalSeconds;
             Status = $"Joined as MAC {_mstp?.Plan.Mac}. Waiting for the token, then asking every device to identify itself ({waited} of {MstpDiscoveryWait.TotalSeconds:0} s)...";
             found = await svc.WhoIsAsync(low, high, TimeSpan.FromSeconds(3));
         }
+        if (_mstpLostText is not null) return; // the adapter went: its message stays on screen
         CanUseLive = true;
         if (found.Count == 0)
         {
