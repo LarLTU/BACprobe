@@ -31,6 +31,13 @@ public sealed partial class MainViewModel
     private void SetMstp(MstpConnectChoice? choice)
     {
         _mstp = choice;
+        if (choice is null)
+        {
+            // Off the trunk (left, lost, a job opened or a new connection): forget this join's state.
+            _mstpLink = null;
+            _mstpLostText = null;
+            _mstpEcho = false;
+        }
         OnPropertyChanged(nameof(IsMstpConnected));
         OnPropertyChanged(nameof(MstpConnectionText));
         ScanCommand.NotifyCanExecuteChanged();
@@ -132,9 +139,6 @@ public sealed partial class MainViewModel
         _svc?.Dispose();
         _svc = null;
         _writer = null;
-        _mstpLink = null;
-        _mstpLostText = null;
-        _mstpEcho = false;
         SetMstp(null);
     }
 
@@ -154,15 +158,15 @@ public sealed partial class MainViewModel
         StopLive();
         Status = _mstpLostText;
         LeaveMstpCommand.NotifyCanExecuteChanged();
-        _ = DropLostMstpAsync(_svc);
+        _ = DropLostMstpAsync();
     }
 
-    private async Task DropLostMstpAsync(DiscoveryService? lost)
+    private async Task DropLostMstpAsync()
     {
         // A scan, export or write still running on the dead link fails on its own within its timeouts. Let it finish first, so it
-        // is logged and does not trip over a disposed connection.
+        // is logged and does not trip over a disposed connection. (The join itself may still be finishing: that is a scan too.)
         while (IsScanning || IsExporting || IsWriting) await Task.Delay(250);
-        if (_mstpLostText is not { } text || !ReferenceEquals(_svc, lost)) return; // already dropped, or a new connection since
+        if (_mstpLostText is not { } text) return; // SetMstp(null) cleared it: already dropped, left, or a job was opened
         BeginNewConnection();
         Status = text;
     }
