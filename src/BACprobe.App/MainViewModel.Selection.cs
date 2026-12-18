@@ -150,6 +150,23 @@ public sealed partial class MainViewModel
     // Set while ChartSelectedAsync reads the points: a second press then says so instead of starting a second read and chart.
     private bool _chartReading;
 
+    /// <summary>
+    /// Ask whether the point-list chart may be replaced, with the chart brought forward first (restored if minimised) so the tech
+    /// sees what would go. False = keep it. Says so only when the chart and the connection are still there afterwards (a reset
+    /// while the question was open closes the chart, and its own status must stay).
+    /// </summary>
+    private bool AskToReplaceChart(ToolWindowKey key, MultiTrendViewModel open, int requested, Core.Discovery.DiscoveryService svc)
+    {
+        BringForward(key);
+        if (ConfirmReplaceChart(open.SampleCount, open.Points.Count, requested)) return true;
+        if (ReferenceEquals(FindOpenTool(key), open) && ReferenceEquals(svc, _svc))
+        {
+            BringForward(key);
+            Status = "Kept the open chart and its samples. Next step: Export in the chart to keep them, then Chart again.";
+        }
+        return false;
+    }
+
     /// <summary>Set by the window: where a chart's samples are saved (CSV).</summary>
     public Func<string, string?> PickChartFile { get; set; } = _ => null;
 
@@ -197,16 +214,17 @@ public sealed partial class MainViewModel
         var deviceKey = Core.Discovery.DeviceKey.Of(d.Device);
         var open = FindOpenTool(key) as MultiTrendViewModel;
         var requested = chartable.Select(p => (deviceKey.ToString(), p.Summary.Id)).ToList();
+        var asked = false;
         switch (ChartReuse.Decide(open?.Points, open?.SampleCount ?? 0, requested))
         {
             case ChartReuseChoice.BringForward:
                 BringForward(key);
                 Status = "Those points are already on the open chart: brought it forward.";
                 return;
-            case ChartReuseChoice.AskFirst when !ConfirmReplaceChart(open!.SampleCount, open.Points.Count, requested.Count):
-                BringForward(key);
-                Status = "Kept the open chart and its samples. Next step: Export in the chart to keep them, then Chart again.";
-                return;
+            case ChartReuseChoice.AskFirst:
+                if (!AskToReplaceChart(key, open!, requested.Count, svc)) return;
+                asked = true;
+                break;
         }
 
         var list = new WatchList();
@@ -232,6 +250,13 @@ public sealed partial class MainViewModel
             _chartReading = false;
         }
         if (reset || _disposed || !ReferenceEquals(svc, _svc))
+        {
+            source.Dispose();
+            return;
+        }
+        // The open chart kept sampling while these points were read: one that had nothing to lose when this press began may have
+        // samples now, so ask before closing it (once is enough).
+        if (!asked && FindOpenTool(key) is MultiTrendViewModel { SampleCount: > 0 } grown && !AskToReplaceChart(key, grown, chartable.Count, svc))
         {
             source.Dispose();
             return;

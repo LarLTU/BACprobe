@@ -16,6 +16,14 @@ public sealed partial class BbmdCheckViewModel(AdapterInfo adapter, BbmdTarget t
     private AdapterInfo _adapter = adapter;
     private BbmdTarget _target = target;
     private (AdapterInfo Adapter, BbmdTarget Target)? _next; // asked for while a check was running
+    private bool _closed;
+
+    /// <summary>The window closed: a BBMD queued for after the running check is dropped.</summary>
+    public void Close()
+    {
+        _closed = true;
+        _next = null;
+    }
 
     public string Title => $"BBMD check - {_target}";
 
@@ -37,7 +45,9 @@ public sealed partial class BbmdCheckViewModel(AdapterInfo adapter, BbmdTarget t
         if (IsBusy)
         {
             _next = Checks(adapter, target) ? null : (adapter, target);
-            if (_next is not null) Status = $"Reading {_target}; {target} is checked next, as soon as that has finished.";
+            Status = _next is null
+                ? $"Reading the tables of {_target}..."
+                : $"Reading {_target}; {target} is checked next, as soon as that has finished.";
             return;
         }
         if (Checks(adapter, target)) return;
@@ -91,6 +101,7 @@ public sealed partial class BbmdCheckViewModel(AdapterInfo adapter, BbmdTarget t
                      "Next step: click Re-check in the main window, then try again.";
         }
         finally { IsBusy = false; }
+        if (_closed) _next = null; // the window closed during the check: nothing more goes on the wire
         if (_next is { } next)
         {
             _next = null;

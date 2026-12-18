@@ -122,7 +122,7 @@ public sealed partial class DeviceCheckViewModel : ObservableObject, IDisposable
         // the device it was opened on (when the boxes were retyped) opens a fresh window instead of this other device's verdict.
         TargetChanged?.Invoke(_device is { } picked && ReferenceEquals(address, picked.Address)
             ? DeviceKey.Of(picked)
-            : new DeviceKey(instance, Address.Trim()));
+            : new DeviceKey(instance, address is null ? "" : AddressInfo.Describe(address))); // as a scan writes it ("ip:47808", "5")
         _cts?.Cancel();
         _cts?.Dispose();
         _cts = new CancellationTokenSource();

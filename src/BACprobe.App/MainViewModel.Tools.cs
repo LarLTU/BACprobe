@@ -235,6 +235,13 @@ public sealed partial class MainViewModel
         // The open window keeps its live session; when points were added or taken off since it read the list, it says so (Refresh).
         var key = ToolWindowKey.ForApp(ToolKind.Watch);
         if (BringForward(key)) return;
+        if (IsScanning)
+        {
+            // The device list is being rebuilt: a window opened now would hold no devices, and stay that way, since a later press
+            // brings it forward instead of building a new one.
+            Status = "The scan is still finding devices. Next step: open the watch list once the scan has finished.";
+            return;
+        }
         ShowWatch(key, new WatchViewModel(Watch, _svc, Devices.ToDictionary(r => r.Instance, r => r.Device),
             names: instance => Devices.FirstOrDefault(r => r.Instance == instance)?.Name,
             saved: (device, id) => _pointCache.TryGetValue(device, out var saved) ? saved.Objects.FirstOrDefault(s => s.Id == id) : null,

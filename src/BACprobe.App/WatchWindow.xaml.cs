@@ -50,12 +50,19 @@ public partial class WatchWindow : Window, IToolWindow, IReusedToolWindow
             case ChartReuseChoice.BringForward:
                 ToolWindows.BringForward(key);
                 return;
-            case ChartReuseChoice.AskFirst when !MultiTrendWindow.AskReplace(open!, openVm!.SampleCount, openVm.Points.Count, requested.Count, current):
+            case ChartReuseChoice.AskFirst when !AskReplace(key, open!, openVm!, requested.Count, current):
                 ToolWindows.BringForward(key);
                 vm.Status = "Kept the open chart and its samples. Next step: Export in the chart to keep them, then Chart again.";
                 return;
         }
         ToolWindows.Show(key, new MultiTrendWindow(new MultiTrendViewModel(rows, PickCsv)) { Owner = this });
+    }
+
+    /// <summary>The open chart is brought forward (restored if minimised) before the question, so the tech sees what would go.</summary>
+    private static bool AskReplace(ToolWindowKey key, Window open, MultiTrendViewModel openVm, int requested, bool current)
+    {
+        ToolWindows.BringForward(key);
+        return MultiTrendWindow.AskReplace(open, openVm.SampleCount, openVm.Points.Count, requested, current);
     }
 
     /// <summary>

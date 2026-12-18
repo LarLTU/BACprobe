@@ -44,15 +44,23 @@ internal static class WindowFit
     /// that is no longer there. Pull it back inside the monitor it is on (or the nearest one), never over to the owner's: a tech who
     /// keeps the alarm list on a second screen keeps it there.
     /// </summary>
-    public static void BringOnScreen(Window w) => KeepOnScreen(w, WorkAreaOf(w));
+    public static void BringOnScreen(Window w)
+    {
+        if (w.WindowState != WindowState.Normal || WorkAreaOf(w) is not { } area) return;
+        // Not Clamp: that caps at 95% and would shrink a window snapped to half the screen every time it is brought forward.
+        var now = new ScreenRect(w.Left, w.Top, w.ActualWidth, w.ActualHeight);
+        var fit = ScreenFit.BringInside(now, area);
+        if (fit.Width != now.Width) w.Width = fit.Width;
+        if (fit.Height != now.Height) w.Height = fit.Height;
+        if (fit.Left != now.Left) w.Left = fit.Left;
+        if (fit.Top != now.Top) w.Top = fit.Top;
+    }
 
     /// <summary>Centring on the owner can still push a window past an edge: pull it back onto its own monitor so the title bar can be grabbed.</summary>
-    private static void KeepOnScreen(Window w) => KeepOnScreen(w, (w.Owner is { } owner ? WorkAreaOf(owner) : null) ?? WorkAreaOf(w));
-
-    private static void KeepOnScreen(Window w, ScreenRect? onto)
+    private static void KeepOnScreen(Window w)
     {
         if (w.WindowState != WindowState.Normal) return;
-        if (onto is not { } area) return;
+        if (((w.Owner is { } owner ? WorkAreaOf(owner) : null) ?? WorkAreaOf(w)) is not { } area) return;
         Clamp(w, area); // the monitor it opened on may be smaller than the one Apply guessed
         w.UpdateLayout();
         var (left, top) = ScreenFit.KeepInside(new ScreenRect(w.Left, w.Top, w.ActualWidth, w.ActualHeight), area);
