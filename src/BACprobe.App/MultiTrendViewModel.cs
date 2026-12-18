@@ -61,6 +61,9 @@ public sealed partial class MultiTrendViewModel : ObservableObject, IDisposable
 
     public MultiTrend Trend { get; }
 
+    /// <summary>The watch rows it samples: a watch-list chart is current only while these are still the watch window's rows.</summary>
+    public IReadOnlyList<WatchRow> Rows => _rows;
+
     /// <summary>Which points this chart shows (device, object): a Chart press for the same points brings this window forward (<see cref="Core.ToolWindows.ChartReuse"/>).</summary>
     public IReadOnlyList<(string Device, System.IO.BACnet.BacnetObjectId Point)> Points { get; }
     public ObservableCollection<LegendItem> Legend { get; } = [];

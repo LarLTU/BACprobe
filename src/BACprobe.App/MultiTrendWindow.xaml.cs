@@ -22,9 +22,9 @@ public partial class MultiTrendWindow : Window, IToolWindow
     /// A Chart press for other points while this opener's chart has samples (<see cref="Core.ToolWindows.ChartReuse"/>): replace it?
     /// Keep is focused and is the Esc answer, so a stray Enter never discards samples. Over the open chart, so the tech sees what goes.
     /// </summary>
-    public static bool AskReplace(Window over, int samples, int openPoints, int requestedPoints)
+    public static bool AskReplace(Window over, int samples, int openPoints, int requestedPoints, bool openIsCurrent = true)
     {
-        var (headline, body) = Core.ToolWindows.ChartReuse.Question(samples, openPoints, requestedPoints);
+        var (headline, body) = Core.ToolWindows.ChartReuse.Question(samples, openPoints, requestedPoints, openIsCurrent);
         return PromptWindow.Show(over, new Core.Writing.PromptContent("Chart", headline, [], body),
             [new PromptButton("Replace the chart"), new PromptButton("Keep the open chart", IsCancel: true)], focusIndex: 1) == 0;
     }

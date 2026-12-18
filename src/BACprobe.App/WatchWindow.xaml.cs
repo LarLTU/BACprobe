@@ -43,12 +43,14 @@ public partial class WatchWindow : Window, IToolWindow, IReusedToolWindow
         var open = ToolWindows.Find(key);
         var openVm = open?.DataContext as MultiTrendViewModel;
         var requested = rows.Select(r => (r.Entry.Device.ToString(System.Globalization.CultureInfo.InvariantCulture), r.Entry.Point)).ToList();
-        switch (ChartReuse.Decide(openVm?.Points, openVm?.SampleCount ?? 0, requested))
+        // Refresh, Remove and Clear rebuild the rows; a chart still sampling the old ones gets no new values, so it is not reused.
+        var current = openVm is null || openVm.Rows.All(r => vm.Rows.Contains(r));
+        switch (ChartReuse.Decide(openVm?.Points, openVm?.SampleCount ?? 0, requested, current))
         {
             case ChartReuseChoice.BringForward:
                 ToolWindows.BringForward(key);
                 return;
-            case ChartReuseChoice.AskFirst when !MultiTrendWindow.AskReplace(open!, openVm!.SampleCount, openVm.Points.Count, requested.Count):
+            case ChartReuseChoice.AskFirst when !MultiTrendWindow.AskReplace(open!, openVm!.SampleCount, openVm.Points.Count, requested.Count, current):
                 ToolWindows.BringForward(key);
                 vm.Status = "Kept the open chart and its samples. Next step: Export in the chart to keep them, then Chart again.";
                 return;

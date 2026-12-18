@@ -212,7 +212,7 @@ public sealed partial class MainViewModel
         var list = new WatchList();
         foreach (var p in chartable) list.Add(d.Instance, p.Summary.Id, p.Summary.Name ?? p.Summary.Label);
         var source = new WatchViewModel(list, svc, new Dictionary<uint, Core.Discovery.DiscoveredDevice> { [d.Instance] = d.Device },
-            new Dictionary<uint, string> { [d.Instance] = d.Name }, saved: (_, _) => null,
+            names: _ => d.Name, saved: (_, _) => null,
             new LiveOptions(TimeSpan.FromSeconds(LiveIntervalSeconds), UseCov), changed: () => { });
         Status = $"Reading {chartable.Count} point(s) for the chart...";
         _chartReading = true;

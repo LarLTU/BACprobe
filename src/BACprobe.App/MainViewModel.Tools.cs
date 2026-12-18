@@ -235,7 +235,8 @@ public sealed partial class MainViewModel
         // The open window keeps its live session; when points were added or taken off since it read the list, it says so (Refresh).
         var key = ToolWindowKey.ForApp(ToolKind.Watch);
         if (BringForward(key)) return;
-        ShowWatch(key, new WatchViewModel(Watch, _svc, Devices.ToDictionary(r => r.Instance, r => r.Device), Devices.ToDictionary(r => r.Instance, r => r.Name),
+        ShowWatch(key, new WatchViewModel(Watch, _svc, Devices.ToDictionary(r => r.Instance, r => r.Device),
+            names: instance => Devices.FirstOrDefault(r => r.Instance == instance)?.Name,
             saved: (device, id) => _pointCache.TryGetValue(device, out var saved) ? saved.Objects.FirstOrDefault(s => s.Id == id) : null,
             new LiveOptions(TimeSpan.FromSeconds(LiveIntervalSeconds), UseCov),
             changed: WatchChanged));

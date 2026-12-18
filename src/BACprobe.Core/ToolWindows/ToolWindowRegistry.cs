@@ -1,46 +1,53 @@
 namespace BACprobe.Core.ToolWindows;
 
 /// <summary>
-/// The tool windows open now, by key: the part of "single-instance windows" that needs no WPF. The app adds a window when it opens
-/// one, forgets it when it closes (its Closed event), asks <see cref="Find"/> before building a new one, and takes the
-/// connection-bound ones out when the connection is replaced. Not thread-safe: the app uses it on the UI thread only.
+/// The tool windows open now, each under the key it answers to: the part of "single-instance windows" that needs no WPF. The app adds
+/// a window when it opens one, forgets it when it closes (its Closed event), asks <see cref="Find"/> before building a new one, and
+/// takes the connection-bound ones out when the connection is replaced. Not thread-safe: the app uses it on the UI thread only.
+/// Every open window is kept until it closes, even one whose key a newer window took over (<see cref="Add"/>), so a reset still
+/// closes it.
 /// </summary>
 public sealed class ToolWindowRegistry<T> where T : class
 {
-    private readonly Dictionary<ToolWindowKey, T> _open = [];
+    // Every open window with its key, oldest first. When two share a key the newest answers to it.
+    private readonly List<(ToolWindowKey Key, T Window)> _open = [];
 
+    /// <summary>Open windows tracked (including any whose key a newer window took over).</summary>
     public int Count => _open.Count;
 
-    /// <summary>The window open for this key, or null when there is none (never opened, closed, or forgotten on a reset).</summary>
-    public T? Find(ToolWindowKey key) => _open.GetValueOrDefault(key);
-
-    /// <summary>The key a window is open under, or null when it is not (or no longer) listed.</summary>
-    public ToolWindowKey? KeyOf(T window)
+    /// <summary>The window a press for this key brings forward, or null when there is none (never opened, closed, or taken on a reset).</summary>
+    public T? Find(ToolWindowKey key)
     {
-        foreach (var (k, w) in _open)
-            if (ReferenceEquals(w, window)) return k;
+        for (var i = _open.Count - 1; i >= 0; i--)
+            if (_open[i].Key == key) return _open[i].Window;
         return null;
     }
 
+    /// <summary>The key a window is tracked under, or null when it is not (or no longer) tracked.</summary>
+    public ToolWindowKey? KeyOf(T window)
+    {
+        var i = IndexOf(window);
+        return i < 0 ? null : _open[i].Key;
+    }
+
     /// <summary>
-    /// List a window under its key. A window that was already listed under that key is replaced (the caller closes it: a chart
-    /// opened for other points); the same window is never listed twice.
+    /// Track a window under a key, or move a tracked one to a new key (a device check retyped to another device). A window already
+    /// under that key stops answering to it but stays tracked until it closes (the caller closes a chart it replaces).
     /// </summary>
     public void Add(ToolWindowKey key, T window)
     {
         ArgumentNullException.ThrowIfNull(window);
-        if (KeyOf(window) is { } old) _open.Remove(old);
-        _open[key] = window;
+        var i = IndexOf(window);
+        if (i >= 0) _open.RemoveAt(i);
+        _open.Add((key, window));
     }
 
-    /// <summary>
-    /// A window closed: forget it. Only when it is still the one listed: a replacement may have been listed under the same key before
-    /// the old one's Closed event arrived, and that must stay. False when it was not listed (already forgotten on a reset).
-    /// </summary>
+    /// <summary>A window closed: forget it. False when it was not tracked (already taken on a reset, or closed twice).</summary>
     public bool Forget(T window)
     {
-        if (KeyOf(window) is not { } key) return false;
-        _open.Remove(key);
+        var i = IndexOf(window);
+        if (i < 0) return false;
+        _open.RemoveAt(i);
         return true;
     }
 
@@ -50,8 +57,10 @@ public sealed class ToolWindowRegistry<T> where T : class
     /// </summary>
     public IReadOnlyList<T> TakeConnectionBound()
     {
-        var bound = _open.Where(e => e.Key.UsesConnection).ToList();
-        foreach (var e in bound) _open.Remove(e.Key);
-        return [.. bound.Select(e => e.Value)];
+        var bound = _open.Where(e => e.Key.UsesConnection).Select(e => e.Window).ToList();
+        _open.RemoveAll(e => e.Key.UsesConnection);
+        return bound;
     }
+
+    private int IndexOf(T window) => _open.FindIndex(e => ReferenceEquals(e.Window, window));
 }

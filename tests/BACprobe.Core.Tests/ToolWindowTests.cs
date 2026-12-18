@@ -103,21 +103,45 @@ public sealed class ToolWindowTests
         var replacement = new FakeWindow("new chart");
         reg.Add(key, old);
         reg.Add(key, replacement); // the new chart is listed before the old one's Closed event arrives
-        Assert.False(reg.Forget(old));
+        Assert.Same(replacement, reg.Find(key));
+        Assert.True(reg.Forget(old));
         Assert.Same(replacement, reg.Find(key));
         Assert.Equal(1, reg.Count);
     }
 
     [Fact]
-    public void One_window_is_never_listed_under_two_keys()
+    public void A_window_whose_key_was_taken_over_still_closes_on_a_reset_and_answers_again_if_the_newer_one_closes()
     {
         var reg = new ToolWindowRegistry<FakeWindow>();
-        var w = new FakeWindow("w");
+        var forA = ToolWindowKey.ForDevice(ToolKind.DeviceCheck, DevA);
+        var older = new FakeWindow("older check");
+        var newer = new FakeWindow("newer check");
+        reg.Add(forA, older);
+        reg.Add(ToolWindowKey.ForDevice(ToolKind.DeviceCheck, null), newer);
+        reg.Add(forA, newer); // the blank check was retyped to device A and run
+        Assert.Same(newer, reg.Find(forA));
+        Assert.Null(reg.Find(ToolWindowKey.ForDevice(ToolKind.DeviceCheck, null)));
+        Assert.Equal(2, reg.Count);
+
+        reg.Forget(newer);
+        Assert.Same(older, reg.Find(forA));
+
+        reg.Add(forA, newer);
+        Assert.Equal(["newer check", "older check"], reg.TakeConnectionBound().Select(w => w.ToString()).Order());
+        Assert.Equal(0, reg.Count);
+    }
+
+    [Fact]
+    public void A_retyped_window_moves_to_its_new_key()
+    {
+        var reg = new ToolWindowRegistry<FakeWindow>();
+        var w = new FakeWindow("check");
         reg.Add(ToolWindowKey.ForDevice(ToolKind.DeviceCheck, DevA), w);
-        reg.Add(ToolWindowKey.ForDevice(ToolKind.DeviceCheck, null), w);
+        reg.Add(ToolWindowKey.ForDevice(ToolKind.DeviceCheck, DevASameNumberOtherAddress), w);
         Assert.Equal(1, reg.Count);
-        Assert.Null(reg.Find(ToolWindowKey.ForDevice(ToolKind.DeviceCheck, DevA)));
-        Assert.Same(w, reg.Find(ToolWindowKey.ForDevice(ToolKind.DeviceCheck, null)));
+        Assert.Null(reg.Find(ToolWindowKey.ForDevice(ToolKind.DeviceCheck, DevA))); // a press for the first device opens a fresh check
+        Assert.Same(w, reg.Find(ToolWindowKey.ForDevice(ToolKind.DeviceCheck, DevASameNumberOtherAddress)));
+        Assert.Equal(ToolWindowKey.ForDevice(ToolKind.DeviceCheck, DevASameNumberOtherAddress), reg.KeyOf(w));
     }
 
     [Fact]
@@ -157,6 +181,11 @@ public sealed class ToolWindowTests
         Assert.Equal(ChartReuseChoice.AskFirst, ChartReuse.Decide(oneTwo, 1, one));          // samples would be lost
         Assert.Equal(ChartReuseChoice.AskFirst, ChartReuse.Decide(oneTwo, 9, oneTwoThree));
         Assert.Equal(ChartReuseChoice.Replace, ChartReuse.Decide(none, 0, one));
+        // A chart that stopped getting values (its watch list was refreshed) is never the same chart, even for the same points.
+        Assert.Equal(ChartReuseChoice.AskFirst, ChartReuse.Decide(oneTwo, 5, twoOne, openIsCurrent: false));
+        Assert.Equal(ChartReuseChoice.Replace, ChartReuse.Decide(oneTwo, 0, oneTwo, openIsCurrent: false));
+        Assert.Contains("stopped getting new values", ChartReuse.Question(5, 2, 2, openIsCurrent: false).Body);
+        Assert.DoesNotContain("stopped", ChartReuse.Question(5, 2, 2).Body);
 
         var (headline, body) = ChartReuse.Question(120, 3, 2);
         Assert.Contains("120 samples", headline);

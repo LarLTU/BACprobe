@@ -10,6 +10,8 @@ public partial class DeviceCheckWindow : Window, IToolWindow
         InitializeComponent();
         WindowFit.Apply(this);
         DataContext = viewModel;
+        viewModel.TargetChanged += device =>
+            ToolWindows.Rekey(this, Core.ToolWindows.ToolWindowKey.ForDevice(Core.ToolWindows.ToolKind.DeviceCheck, device));
         Loaded += (_, _) => { if (viewModel.RunCommand.CanExecute(null)) viewModel.RunCommand.Execute(null); };
         Closed += (_, _) => viewModel.Dispose(); // nothing more goes on the wire once it is closed
     }

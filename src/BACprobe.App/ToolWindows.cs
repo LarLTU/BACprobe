@@ -48,11 +48,19 @@ internal static class ToolWindows
         try { window.Show(); }
         catch
         {
-            Open.Forget(window); // never shown, so no Closed event would forget it
-            if (replaced is not null) Open.Add(key, replaced); // and the one it was to replace is still open
+            Open.Forget(window); // never shown, so no Closed event would forget it; the one it was to replace answers to the key again
             throw;
         }
         replaced?.Close();
+    }
+
+    /// <summary>
+    /// An open window now stands for something else (a device check retyped to another device): a press for the new key brings it
+    /// forward, and one for the old key opens a fresh window. Does nothing for a window that is not tracked (closed, or taken on a reset).
+    /// </summary>
+    public static void Rekey(Window window, ToolWindowKey key)
+    {
+        if (Open.KeyOf(window) is { } old && old != key) Open.Add(key, window);
     }
 
     /// <summary>

@@ -53,6 +53,9 @@ public sealed partial class DeviceCheckViewModel : ObservableObject, IDisposable
 
     public bool IsMstp { get; }
 
+    /// <summary>Raised when a run starts, with the device it checks (number and address): the window is then keyed by that device.</summary>
+    public event Action<DeviceKey>? TargetChanged;
+
     /// <summary>Names the device being checked (the number typed may differ from the one picked), with its name once read.</summary>
     [ObservableProperty] private string _title = "Check device";
 
@@ -115,6 +118,11 @@ public sealed partial class DeviceCheckViewModel : ObservableObject, IDisposable
         }
 
         Title = TitleFor(instance, _device?.InstanceId == instance ? _device.ObjectName : null);
+        // Which device this window now checks: a press of Check device for that device brings this window forward, and one for
+        // the device it was opened on (when the boxes were retyped) opens a fresh window instead of this other device's verdict.
+        TargetChanged?.Invoke(_device is { } picked && ReferenceEquals(address, picked.Address)
+            ? DeviceKey.Of(picked)
+            : new DeviceKey(instance, Address.Trim()));
         _cts?.Cancel();
         _cts?.Dispose();
         _cts = new CancellationTokenSource();

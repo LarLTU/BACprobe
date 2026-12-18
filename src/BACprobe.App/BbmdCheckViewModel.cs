@@ -15,6 +15,7 @@ public sealed partial class BbmdCheckViewModel(AdapterInfo adapter, BbmdTarget t
 {
     private AdapterInfo _adapter = adapter;
     private BbmdTarget _target = target;
+    private (AdapterInfo Adapter, BbmdTarget Target)? _next; // asked for while a check was running
 
     public string Title => $"BBMD check - {_target}";
 
@@ -29,16 +30,17 @@ public sealed partial class BbmdCheckViewModel(AdapterInfo adapter, BbmdTarget t
     /// <summary>
     /// Check BBMD pressed again with another BBMD (or adapter) while this window is open: check that one here instead of opening a
     /// second window. Its results are a one-off reading, not a live session, so nothing is lost that Check again would not redo.
-    /// While a check is running it is left alone and the status says to press again once it has finished.
+    /// A check that is running is not cut short: the new BBMD is checked as soon as it has finished (the last one asked for wins).
     /// </summary>
     public void Retarget(AdapterInfo adapter, BbmdTarget target)
     {
-        if (Checks(adapter, target)) return;
         if (IsBusy)
         {
-            Status = $"Still reading {_target}. Next step: when it has finished, press Check BBMD in the main window again to check {target}.";
+            _next = Checks(adapter, target) ? null : (adapter, target);
+            if (_next is not null) Status = $"Reading {_target}; {target} is checked next, as soon as that has finished.";
             return;
         }
+        if (Checks(adapter, target)) return;
         _adapter = adapter;
         _target = target;
         OnPropertyChanged(nameof(Title));
@@ -89,6 +91,11 @@ public sealed partial class BbmdCheckViewModel(AdapterInfo adapter, BbmdTarget t
                      "Next step: click Re-check in the main window, then try again.";
         }
         finally { IsBusy = false; }
+        if (_next is { } next)
+        {
+            _next = null;
+            Retarget(next.Adapter, next.Target);
+        }
     }
 
     private static string Describe(TableReadStatus s) => s switch

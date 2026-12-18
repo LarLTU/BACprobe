@@ -465,19 +465,23 @@ Single-instance tool windows (Dec 2026; checked in the app against `simulate --f
 --bbmd --bbmd-port 47921` for the BBMD check) by UI Automation at 1093x580 DIP, light and dark; not on real hardware): a press of a tool button,
 menu item or shortcut for a window that is open brings that window forward instead of opening a second copy (two alarm lists disagreed after an
 ack, doubled the traffic, and a second MS/TP monitor could not open the COM port). Core `ToolWindows/`: `ToolKind`, `ToolWindowRules` (scope and
-`UsesConnection` per kind), `ToolWindowKey` (factories per scope; they throw on the wrong one), `ToolWindowRegistry<T>` (Find, Add, `Forget` only
-when the closing window is still the one listed, `TakeConnectionBound` forgets at once and returns what to close), `ChartReuse` (Decide +
+`UsesConnection` per kind), `ToolWindowKey` (factories per scope; they throw on the wrong one), `ToolWindowRegistry<T>` (every open window with its key
+until it closes; the newest answers to a shared key, so a window whose key a newer one took (a replaced chart, a retyped check) is still closed
+on a reset; `Add` also re-keys; `TakeConnectionBound` forgets at once and returns what to close), `ChartReuse` (Decide +
 Question); tested in `ToolWindowTests`. App: `ToolWindows` (static, UI thread: `BringForward` = restore to the state before minimising, Show,
 `WindowFit.BringOnScreen` (the window's OWN monitor, never moved over to the owner's), Activate, and Topmost on/off when Windows refuses the
 activation; `Show(key, window)` lists it and forgets it on Closed; `CloseConnectionBound` on `ConnectionReset`), `IReusedToolWindow.BroughtForward`.
 `MainViewModel` asks `BringForward(key)` BEFORE it builds a view model (so a live session is never rebuilt); every `Show*` delegate takes the key.
 The rules: one per app = Find (brought forward with its words and results; the query box gets focus with its text selected), Alarms (as it is; no
 automatic re-read), Watch list (keeps its session; when points were added or taken off since it read the list, `WatchList.ChangedSince` puts
-"press Refresh" in its status), Compare (keeps its pair and results), Check BBMD (the same BBMD and adapter brings it forward; another one is checked
-in the open window, `BbmdCheckViewModel.Retarget`, unless a check is running: then its status says to press again), MS/TP monitor, Keyboard
+"press Refresh" in its status, also after a first read that was still running; device names are looked up, not copied, so Refresh
+picks up names the scan read later), Compare (keeps its pair and results), Check BBMD (the same BBMD and adapter brings it forward; another one is checked
+in the open window, `BbmdCheckViewModel.Retarget`; one asked for during a check runs when that check finishes), MS/TP monitor, Keyboard
 shortcuts, Lessons (a "Learn more" still jumps to its lesson; the menu keeps the one being read). One per point (`DeviceKey` + object id): View
-trend, Trend live. One per device (`DeviceKey`, plus one for "no device picked"): Check device, not re-run. One per opener: the chart from the
-Watch list and the chart from the point list (`MultiTrendViewModel.Points` = device + object; same points in any order bring it forward, other points
+trend, Trend live. One per device (`DeviceKey`, plus one for "no device picked"): Check device, not re-run; a run for a retyped number/address
+re-keys the window (`DeviceCheckViewModel.TargetChanged` -> `ToolWindows.Rekey`), so the device it was opened on gets a fresh window. One per opener: the chart from the
+Watch list and the chart from the point list (`MultiTrendViewModel.Points` = device + object; same points in any order bring it forward unless the watch
+list was refreshed under the chart (its rows are no longer the watch window's, so it gets no new values: `openIsCurrent: false`), other points
 replace it when it has no samples, else `MultiTrendWindow.AskReplace` asks with Keep focused and as Esc; the point-list chart decides before reading,
 and a second press while it reads says so). MS/TP connect is modal, so already one. Esc and Ctrl+W were NOT driven in this round (posted keys did
 not reach a window that was not in the foreground); closing by WM_CLOSE and re-pressing opened a fresh window, and the close path is the same.
