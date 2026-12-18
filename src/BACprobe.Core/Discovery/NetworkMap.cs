@@ -17,6 +17,25 @@ public static class AddressInfo
         return mac is null or { Length: 0 } ? "" : mac.Length == 1 ? mac[0].ToString() : Convert.ToHexString(mac);
     }
 
+    /// <summary>The real network number of a device behind a router; null for one on this network.</summary>
+    public static ushort? RoutedNetworkOf(BacnetAddress a) => IsRouted(a) ? a.RoutedSource!.net : null;
+
+    /// <summary>The MAC of a device behind a router, on its own network; null for one on this network.</summary>
+    public static byte[]? RoutedMacOf(BacnetAddress a) => IsRouted(a) ? a.RoutedSource!.adr ?? [] : null;
+
+    /// <summary>
+    /// Rebuild a saved address. For a device behind a router, <paramref name="type"/>/<paramref name="net"/>/<paramref name="adr"/> are the
+    /// router's address and <paramref name="routedNetwork"/>/<paramref name="routedMac"/> the device's own network and MAC, laid out the way
+    /// the library reports an I-Am that came through a router (so requests carry the right network and MAC to the router).
+    /// </summary>
+    public static BacnetAddress Restore(BacnetAddressTypes type, ushort net, byte[] adr, ushort? routedNetwork = null, byte[]? routedMac = null)
+    {
+        var address = new BacnetAddress(type, net, adr);
+        if (routedNetwork is { } rn and not 0)
+            address.RoutedSource = new BacnetAddress(BacnetAddressTypes.None, rn, routedMac ?? []);
+        return address;
+    }
+
     /// <summary>"192.168.1.5:47808" for a plain device; "network 1001, MAC 5 (via 192.168.1.9:47808)" for one behind a router.</summary>
     public static string Describe(BacnetAddress a) =>
         IsRouted(a) ? $"network {NetworkOf(a)}, MAC {MacOf(a)} (via {a})" : a.ToString();

@@ -169,6 +169,79 @@ public sealed class JobFileTests : IDisposable
         Assert.Equal("AHU-1", live.ObjectName);
     }
 
+    /// <summary>A device behind a router, as the library reports its I-Am: the router's IP address plus the real network and MAC.</summary>
+    private static BACprobe.Core.Discovery.DiscoveredDevice Routed() => new()
+    {
+        InstanceId = 3001,
+        Address = new BacnetAddress(BacnetAddressTypes.IP, "192.168.1.9:47808")
+        {
+            RoutedSource = new BacnetAddress(BacnetAddressTypes.None, 1001, [5]),
+        },
+        MaxApdu = 480, Segmentation = BacnetSegmentations.SEGMENTATION_NONE, VendorId = 999, ObjectName = "VAV-5",
+    };
+
+    [Fact]
+    public void A_device_behind_a_router_reloads_with_its_network_and_mac()
+    {
+        var path = P("routed.bacprobe");
+        var original = Routed();
+        JobFile.Save(path, Job([SavedDevice.From(original, "VAV-5", null)]));
+        var saved = JobFile.Load(path).Devices[0];
+        Assert.Equal((ushort)1001, saved.RoutedNetwork);
+        Assert.Equal<byte>([5], saved.RoutedMac!);
+
+        var live = saved.ToDiscovered();
+        Assert.True(BACprobe.Core.Discovery.AddressInfo.IsRouted(live.Address));
+        Assert.Equal((ushort)1001, BACprobe.Core.Discovery.AddressInfo.NetworkOf(live.Address));
+        Assert.Equal("5", BACprobe.Core.Discovery.AddressInfo.MacOf(live.Address));
+        Assert.Equal(original.AddressText, live.AddressText); // "network 1001, MAC 5 (via 192.168.1.9:47808)"
+        Assert.Equal("192.168.1.9:47808", live.Address.ToString()); // requests still go to the router
+    }
+
+    [Fact]
+    public void A_device_on_this_network_reloads_without_a_routed_part()
+    {
+        var path = P("local.bacprobe");
+        JobFile.Save(path, Job([Device(1001, "AHU-1")]));
+        var saved = JobFile.Load(path).Devices[0];
+        Assert.Null(saved.RoutedNetwork);
+        Assert.Null(saved.ToDiscovered().Address.RoutedSource);
+    }
+
+    [Fact]
+    public void Version_6_job_files_still_open_without_routed_details()
+    {
+        var path = P("v6.bacprobe");
+        JobFile.Save(path, Job([SavedDevice.From(Routed(), "VAV-5", null)]));
+        using (var c = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            // What a schema-6 file looks like: no routed columns at all.
+            cmd.CommandText = "ALTER TABLE devices DROP COLUMN routed_network; ALTER TABLE devices DROP COLUMN routed_mac; PRAGMA user_version = 6;";
+            cmd.ExecuteNonQuery();
+        }
+        var saved = JobFile.Load(path).Devices[0];
+        Assert.Equal("VAV-5", saved.Name);
+        Assert.Null(saved.RoutedNetwork);
+        Assert.Equal("192.168.1.9:47808", saved.ToDiscovered().Address.ToString());
+    }
+
+    [Fact]
+    public void A_damaged_routed_network_number_is_ignored_not_a_crash()
+    {
+        var path = P("badnet.bacprobe");
+        JobFile.Save(path, Job([SavedDevice.From(Routed(), "VAV-5", null)]));
+        using (var c = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "UPDATE devices SET routed_network = 70000";
+            cmd.ExecuteNonQuery();
+        }
+        Assert.Null(JobFile.Load(path).Devices[0].RoutedNetwork);
+    }
+
     [Fact]
     public void Saved_device_converts_for_offline_export()
     {
