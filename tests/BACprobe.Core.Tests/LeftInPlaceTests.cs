@@ -121,4 +121,21 @@ public sealed class LeftInPlaceTests : IDisposable
         Assert.Contains("Next step", p.Body);
         Assert.NotNull(p.Warning);
     }
+
+    [Fact]
+    public void A_changed_port_alone_still_matches_but_another_ip_does_not()
+    {
+        var store = new LeftInPlaceStore(FilePath);
+        DiscoveredDevice At(string ipPort) => new()
+        {
+            InstanceId = 7101, Address = new BacnetAddress(BacnetAddressTypes.IP, ipPort), MaxApdu = 1476,
+            Segmentation = BacnetSegmentations.SEGMENTATION_BOTH, VendorId = 0,
+        };
+        store.Save([new TrackedOverride(At("192.168.2.117:54832"), "SIM", Ao1, "Damper", 8, "25")]);
+        var left = store.Load();
+
+        Assert.Single(LeftInPlaceStore.Match(left, [At("192.168.2.117:61000")]).Found);
+        Assert.Empty(LeftInPlaceStore.Match(left, [At("192.168.2.50:54832")]).Found);
+        Assert.DoesNotContain("HeldAs", File.ReadAllText(FilePath));
+    }
 }

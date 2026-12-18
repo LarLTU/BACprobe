@@ -187,3 +187,18 @@ its own device numbers (`--first 5001`) if another simulator may be running, or 
 
 MS/TP in the app: toolbar "MS/TP..." (also Tools > Connect to MS/TP trunk...) opens `MstpConnectWindow` (`MstpConnectViewModel`): port, baud (Auto-detect = `MstpPortCapture.DetectBaud`), "My MAC" (Auto or 0-127), FTDI latency banner, "Listen first (15 s)" = `MstpActive.SurveyAsync` (receive-only), then the plan's findings (`FindingRow`s, so Learn more works). "Join the trunk..." is enabled only when `MstpJoinPlanner` says it is safe, and then asks for a typed JOIN in `PromptWindow` (`TypeToConfirm`; the prompt now says "type JOIN" for non-numeric text). `MainViewModel.Mstp.cs` joins off the UI thread (`MstpActive.Join`), then asks Who-Is repeatedly for up to 30 s (the ring needs time to hand over a token) and shows the devices through the shared `ShowFoundDevicesAsync`; everything else (points, live, writes, export, watch, compare, alarms) runs over the same `_svc`. While joined, Scan (F5) re-asks the same trunk (no IP adapter or pre-flight needed), the status bar shows "MS/TP COMn - baud - BACprobe is MAC n", and Tools > Leave MS/TP trunk offers to release overrides first, then drops off. Opening a job or leaving clears the MS/TP state (`SetMstp(null)`). Read-only mode still applies to writes (joining the token ring is not a write, but it does transmit, hence the confirmation). Checked in the app only as far as the dialog, the port-error path (the only serial ports here are Bluetooth), the IP scan after the refactor and the 1366 DIP toolbar fit; the actual join, discovery and leave have NOT been run (no real adapter or trunk, and the loopback test is Core-only). First real use: bench trunk (`docs/bench-test-plan.md`).
 
+Write safety (review round, Dec 2026; checked in the app against the simulator by UI Automation, not on real hardware):
+- Release my override always uses the priority this session wrote (never the picker); other occupied slots are a separate
+  "Release another priority" action (`WriteRequest.NotMine`: own headline, warning, Cancel focused). Every release says what the point
+  goes back to (`ObjectSummary.ReleaseOutcome`, uses the Relinquish Default row of the properties panel).
+- `DeviceWriter.ReadOnly` defaults to true and `CreateWriter(log, tracker, readOnly)` makes every caller choose (CLI passes false).
+  In read-only mode only what the tracker holds can be given back (release, back in service, un-mute).
+- `Writing/LeftInPlaceStore`: the tracker is saved to `%LOCALAPPDATA%\BACprobe\left-in-place.json` on every change (`OverrideTracker.Changed`);
+  never the mute password. Next start says what an earlier session left; the next scan matches device number + IP (port ignored, as in
+  `NetworkCheck.HostOf`) and offers to release. Global handlers in `App.xaml.cs` write `crash-*.txt` next to the write log and keep running.
+- `DeviceWriter.IsBusy`/`WhenIdleAsync`/`BusyChanged`: writes waiting for their device block Scan, Open job, Join/Leave MS/TP, and leaving waits.
+- Recipient entries: `TrackedOverride.Recipient` is the exact entry added; adds are all-or-nothing (`UndoAddsAsync`); LIST_ELEMENT_NOT_FOUND
+  on removal counts as removed; routed devices are skipped; leaving always removes them without asking. `ReleaseAsync` never throws.
+- Priority picker hides 1, 2, 5, 6 unless "Show life-safety priorities" is ticked; priority 6 has its own warning.
+- Test-transport quirk: a write through an unstarted `BacnetMstpProtocolTransport` blocks the calling thread until it times out (about a minute
+  with probes), so busy-state tests use read-only refusals instead.

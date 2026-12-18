@@ -1,5 +1,6 @@
 using System.IO.BACnet;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using BACprobe.Core.Discovery;
 
 namespace BACprobe.Core.Writing;
@@ -14,7 +15,7 @@ public sealed record LeftInPlace(
     int Priority, string ValueText, bool Unconfirmed,
     ushort? RecipientNetwork = null, string? RecipientMac = null, uint? RecipientProcessId = null)
 {
-    public BacnetObjectId Point => new((BacnetObjectTypes)ObjectType, ObjectInstance);
+    [JsonIgnore] public BacnetObjectId Point => new((BacnetObjectTypes)ObjectType, ObjectInstance);
 
     public static LeftInPlace From(TrackedOverride o) => new(
         o.Device.InstanceId, o.DeviceName, o.Device.AddressText, (int)o.Point.type, o.Point.instance, o.ObjectName,
@@ -28,7 +29,7 @@ public sealed record LeftInPlace(
             : null);
 
     /// <summary>The same words the leave prompt uses: "22.5 at priority 8 (Manual Operator)", "out of service"...</summary>
-    public string HeldAs => ToTracked(Placeholder).HeldAs;
+    [JsonIgnore] public string HeldAs => ToTracked(Placeholder).HeldAs;
 
     private DiscoveredDevice Placeholder => new()
     {
@@ -93,7 +94,8 @@ public sealed class LeftInPlaceStore(string path)
 
     /// <summary>
     /// Match what an earlier session left against the devices a scan just found: same device number at the same address (a device
-    /// number on another network is a different controller). Returns the ones that can be released now, and the rest.
+    /// number at another address is a different controller). A changed UDP port alone still matches, as in the network check: software
+    /// devices (and the simulator) get a new port when restarted. Returns the ones that can be released now, and the rest.
     /// </summary>
     public static (IReadOnlyList<TrackedOverride> Found, IReadOnlyList<LeftInPlace> NotFound) Match(
         IReadOnlyList<LeftInPlace> left, IReadOnlyList<DiscoveredDevice> devices)
@@ -102,7 +104,8 @@ public sealed class LeftInPlaceStore(string path)
         var notFound = new List<LeftInPlace>();
         foreach (var l in left)
         {
-            if (devices.FirstOrDefault(d => d.InstanceId == l.DeviceInstance && d.AddressText == l.DeviceAddress) is { } device)
+            var host = NetworkCheck.HostOf(l.DeviceAddress);
+            if (devices.FirstOrDefault(d => d.InstanceId == l.DeviceInstance && NetworkCheck.HostOf(d.AddressText) == host) is { } device)
                 found.Add(l.ToTracked(device));
             else notFound.Add(l);
         }
