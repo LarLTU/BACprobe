@@ -41,8 +41,8 @@ internal static partial class Program
           bacprobe write     --device <instance> --object <type:n> --property <name> --value <v> [--yes]
           bacprobe release   --device <instance> --object <type:n> [--priority 8] [--yes]
           bacprobe clock     --device <instance> [--utc] [--yes]
-          bacprobe restart   --device <instance> (--warm | --cold) [--password <p>] [--yes]
-          bacprobe mute      --device <instance> [--minutes 10] [--initiation] [--password <p>] [--yes]
+          bacprobe restart   --device <instance> (--warm | --cold) [--password <p>] [--confirm-device <instance>]
+          bacprobe mute      --device <instance> [--minutes 10] [--initiation] [--password <p>] [--confirm-device <instance>]
           bacprobe unmute    --device <instance> [--address <ip[:port]>] [--password <p>] [--yes]
 
         --adapter  IPv4 address of the NIC to use (default: the only usable adapter, else you must choose).
@@ -93,6 +93,8 @@ internal static partial class Program
                    number to confirm. Some devices need --password.
         mute       DeviceCommunicationControl: the device stops talking on the network for --minutes (1-60, default 10; never "forever"),
                    or with --initiation it still answers but sends nothing on its own. unmute undoes it. You type the device number to confirm.
+        --confirm-device  For restart and mute, the device number typed on the command line instead of at the prompt (scripts). It must
+                   match the device the command reached. --yes does NOT skip this confirmation; it only answers the y/n questions.
         --bbmd     Register as a foreign device with a BBMD so Who-Is reaches other subnets (objects/read/write accept it too).
                    --ttl is how long the BBMD keeps you (default 300 s); BACprobe renews automatically.
         job        Keep a site visit in one file. 'job save' reads the devices and points and stores them (plus any

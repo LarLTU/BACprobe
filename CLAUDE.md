@@ -216,7 +216,8 @@ YABE-style batch (all checked against the simulator over UDP, and in the app by 
 - Device actions: `Writing/DeviceActions` (`DeviceActionRequest`: clock (local or UTC), warm/cold start, mute = DeviceCommunicationControl disable or
   disable-initiation, un-mute). Restart and mute need the device number typed (`PromptContent.TypeToConfirm`, `AskPassword`; `PromptWindow.Show(..., out password)`).
   A mute always has 1-60 minutes (never "forever") and is tracked as `TrackedOverride.MutedPriority` (-1) so leaving offers to un-mute; un-mute is allowed
-  in read-only mode. Clock sync is unconfirmed, so the writer reads the device clock back. A muted device does not answer Who-Is: CLI `unmute --address`.
+  in read-only mode. Clock sync is unconfirmed, so the writer reads the device clock back. A muted device does not answer Who-Is: CLI `unmute --address`. CLI restart and mute need the device number like the app:
+  typed at the prompt, or `--confirm-device n` matching the device reached (`ConfirmDeviceNumber` in `Program.Helpers.cs`); `--yes` alone is refused.
   CLI `clock`, `restart --warm|--cold`, `mute [--minutes] [--initiation]`, `unmute`; app: Device actions on the device card. Simulator `--password`.
 - Live alarms: `Alarms/AlarmRecipient` encodes/decodes BACnetDestination by hand (BACprobe by address: its unicast socket `LocalEndPoint`, process id
   0x42500001, unconfirmed, all days and transitions); sent as `TAG_CONTEXT_SPECIFIC_ENCODED` bytes via AddListElement/RemoveListElement on each

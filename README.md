@@ -74,6 +74,8 @@ dotnet run --project src/BACprobe.Cli -- discover
 | `watch --device <n> [--object ai:1] [--poll]` | Print a line whenever a value or override changes (COV where supported) |
 | `read --device <n> --object ai:1 [--property present-value]` | Read all (or one) property of a point |
 | `write` / `release --device <n> --object ao:1 --value 25 [--priority 8]` | Override a point / give it back (asks to confirm) |
+| `restart --device <n> (--warm \| --cold) [--confirm-device <n>]` | Restart a device. You type its number to confirm; scripts pass `--confirm-device <n>`, which must match (`--yes` does not skip it) |
+| `mute` / `unmute --device <n> [--minutes 10] [--confirm-device <n>]` | Stop a device talking for 1-60 minutes, and undo it. Muting needs the device number, like `restart` |
 | `export (--device <n> \| --all \| --job <file>) [--format csv\|xlsx\|ede]` | Save a point list |
 | `job save --out site.bacprobe --all` / `job show site.bacprobe` | Save and browse a site visit |
 | `simulate [--devices n] [--no-rpm] [--no-cov] [--cov-limit n] [--bbmd]` | Run fake devices (and a fake BBMD) |
