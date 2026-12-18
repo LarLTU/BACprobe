@@ -27,6 +27,7 @@ public static class RawConfirmedRequest
     public static async Task<byte[]> SendAsync(BacnetClient client, BacnetAddress address, BacnetConfirmedServices service,
         byte[] serviceData, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested(); // nothing goes on the wire once the caller has given up
         var invokeId = NextInvokeId(client);
         var transport = client.Transport;
         var buffer = client.GetEncodeBuffer(transport.HeaderLength);
@@ -48,7 +49,11 @@ public static class RawConfirmedRequest
                 if (result.Error is { } error) throw error;
                 return result.Result ?? [];
             }
-            if (attempt < retries - 1) result.Resend();
+            if (attempt < retries - 1)
+            {
+                ct.ThrowIfCancellationRequested();
+                result.Resend();
+            }
         }
         throw new TimeoutException($"Failed to send {service} to {address}: no answer after {retries} tries.");
     }
