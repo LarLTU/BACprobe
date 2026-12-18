@@ -64,7 +64,7 @@ internal static partial class Program
         try
         {
             var svc = MstpActive.Join(port, baud, result.Plan);
-            Console.WriteLine($"Joined as master MAC {result.Plan.Mac}. Waiting for the token...");
+            Console.WriteLine($"Joined as master MAC {result.Plan.Mac} (Max_Master {result.Plan.MaxMaster}). Waiting for the token...");
             return (svc, null);
         }
         catch (Exception ex)

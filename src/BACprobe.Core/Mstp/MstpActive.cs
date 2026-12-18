@@ -53,7 +53,7 @@ public static class MstpActive
 
     /// <summary>The plain-English confirmation a tech must agree to before BACprobe transmits on the trunk.</summary>
     public static string ConfirmationText(string port, int baud, MstpJoinPlan plan) =>
-        $"BACprobe will now TRANSMIT on the MS/TP trunk on {port} at {baud} baud, as master MAC {plan.Mac}.\n" +
+        $"BACprobe will now TRANSMIT on the MS/TP trunk on {port} at {baud} baud, as master MAC {plan.Mac} with Max_Master {plan.MaxMaster}.\n" +
         "It answers Poll For Master, takes the token, passes it on and sends your reads. A wrong address or a slow adapter can disturb the equipment on this trunk.\n" +
         "Only continue if MAC " + plan.Mac + " is not used by any device on it.";
 }

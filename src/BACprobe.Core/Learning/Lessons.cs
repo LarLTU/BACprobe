@@ -96,6 +96,7 @@ public static class Lessons
                 "A master that is passed the token but does not use it within 20 ms is skipped. A master that is often skipped, or never takes the token, is either not powered, not listening (wrong baud rate), or its transmissions arrive damaged.",
                 "Max Master is a setting on each master that limits how high an address it polls for. If a master has an address above the Max Master of the others, it is never found and never gets the token.",
                 "A long time for the token to go round the ring (the token loop time) means every master waits that long for its turn. Many masters, slow devices holding the token, or lost tokens all lengthen it.",
+                "When BACprobe joins a trunk it sets its own Max Master a few addresses above the highest master it heard, not 127. When a master first gets the token it polls every address after its own to find the next master, waiting about 95 ms for each empty one, so 127 could hold the whole ring up for several seconds.",
                 "- Make sure Max Master is the same, and not lower than the highest address in use, on every master.",
                 "- Keep the number of masters reasonable and use a higher baud rate if every device supports it.",
             ]),
@@ -155,7 +156,7 @@ public static class Lessons
         (R(@"Heard bytes but no valid frames"), "mstp-baud"),
         (R(@"damaged|CRC|transmissions arrive"), "mstp-wiring"),
         (R(@"Heard nothing on the trunk|stray bytes"), "mstp-wiring"),
-        (R(@"token|Max Master|No master heard|Only one master|No free master|Not enough MS/TP traffic|MAC \d+ is above"), "mstp-token"),
+        (R(@"token|Max Master|^BACprobe will join as master|No master heard|Only one master|No free master|Not enough MS/TP traffic|MAC \d+ is above"), "mstp-token"),
     ];
 
     private static Regex R(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.Compiled);

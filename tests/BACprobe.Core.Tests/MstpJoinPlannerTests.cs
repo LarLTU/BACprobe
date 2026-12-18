@@ -18,8 +18,39 @@ public class MstpJoinPlannerTests
         var plan = MstpJoinPlanner.Plan(Survey(), 38400, requestedMac: null, latencyTooHigh: false);
         Assert.True(plan.CanJoin);
         Assert.Equal(4, plan.Mac);                        // 1, 2, 3 are taken; 4 is the lowest free one the masters look for
-        Assert.Equal(127, plan.MaxMaster);                // so no existing master is left out of our ring
-        Assert.Contains(plan.Notes, n => n.Severity == FindingSeverity.Info && n.Title.Contains("MAC 4"));
+        Assert.Equal(8, plan.MaxMaster);                  // our own MAC (above the highest master, 3) plus the margin of 4
+        var info = Assert.Single(plan.Notes, n => n.Severity == FindingSeverity.Info);
+        Assert.Contains("MAC 4 with Max_Master 8", info.Title);
+        Assert.Contains("BACprobe itself", info.Detail);  // says why 8
+        Assert.Contains("127", info.Detail);              // and why not 127
+    }
+
+    [Theory]
+    [InlineData(4, 3, 8)]      // above every master: from our own MAC
+    [InlineData(4, 40, 44)]    // between masters: from the highest master heard
+    [InlineData(4, 125, 127)]  // capped at 127
+    [InlineData(126, 10, 127)]
+    [InlineData(0, -1, 4)]     // nothing heard (only reachable in tests: the plan refuses first)
+    public void Max_master_is_the_highest_master_heard_plus_a_margin_and_never_below_our_mac(byte mac, int highestMaster, int expected)
+        => Assert.Equal(expected, MstpJoinPlanner.MaxMasterFor(mac, highestMaster));
+
+    [Fact]
+    public void Max_master_ignores_polls_up_to_127()
+    {
+        // An existing master with Max_Master 127 polls every empty address: that must not push ours to 127.
+        var plan = MstpJoinPlanner.Plan(Survey(highestPolled: 127, nodes: [Node(1), Node(2), Node(10)]), 38400, null, false);
+        Assert.True(plan.CanJoin);
+        Assert.Equal(3, plan.Mac);
+        Assert.Equal(14, plan.MaxMaster);
+    }
+
+    [Fact]
+    public void First_turn_polls_count_the_empty_addresses_up_to_the_next_master()
+    {
+        Assert.Equal(6, MstpJoinPlanner.FirstTurnPolls(3, 14, [1, 2, 10]));    // 4..9
+        Assert.Equal(5, MstpJoinPlanner.FirstTurnPolls(4, 8, [1, 2, 3]));      // 5..8, then 0, then 1 answers
+        Assert.Equal(124, MstpJoinPlanner.FirstTurnPolls(4, 127, [1, 2, 3]));  // why 127 is too costly: about 12 s at 95 ms each
+        Assert.Equal(0, MstpJoinPlanner.FirstTurnPolls(4, 8, [5]));
     }
 
     [Fact]

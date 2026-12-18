@@ -52,7 +52,8 @@ public class MstpLoopbackTests
     public async Task Discovery_and_a_read_work_over_a_two_master_mstp_ring()
     {
         var (wireA, wireB) = LoopbackSerial.Pair();
-        using var bacprobeSide = new BacnetMstpProtocolTransport(wireA, sourceAddress: 5, maxMaster: 127, maxInfoFrames: 1);
+        // BACprobe joins with the planner's Max_Master (highest master heard plus a margin), as MstpActive.Join does.
+        using var bacprobeSide = new BacnetMstpProtocolTransport(wireA, sourceAddress: 5, maxMaster: Core.Mstp.MstpJoinPlanner.MaxMasterFor(5, 1), maxInfoFrames: 1);
         using var deviceSide = new BacnetMstpProtocolTransport(wireB, sourceAddress: 1, maxMaster: 127, maxInfoFrames: 1);
 
         // The stand-in device: answers Who-Is, and a read of its object name.

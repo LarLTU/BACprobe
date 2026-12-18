@@ -1,3 +1,4 @@
+using System.IO.BACnet;
 using BACprobe.Core.Discovery;
 
 namespace BACprobe.Core.Mstp;
@@ -20,6 +21,39 @@ public static class MstpJoinPlanner
 
     /// <summary>Enough good frames to be sure this is a live MS/TP trunk at this baud rate and not noise.</summary>
     public const int MinFramesHeard = 20;
+
+    /// <summary>Spare addresses BACprobe looks at above the highest master it heard (see <see cref="MaxMasterFor"/>).</summary>
+    public const int MaxMasterMargin = 4;
+
+    /// <summary>How long the library waits for an answer to each Poll For Master (fixed in BACnet.Serial).</summary>
+    public static TimeSpan PollWait => TimeSpan.FromMilliseconds(BacnetMstpProtocolTransport.T_USAGE_TIMEOUT);
+
+    /// <summary>
+    /// The Max_Master BACprobe joins with: the highest master heard TRANSMITTING (never below BACprobe's own MAC), plus
+    /// <see cref="MaxMasterMargin"/>, capped at 127.
+    /// Not 127: on its first token the library looks for the next master by polling every address after its own, waiting
+    /// <see cref="PollWait"/> for each, so with 127 it can hold the token for about 12 s while the whole ring waits.
+    /// Not "the highest address polled": a master whose own Max_Master is 127 polls every free address up to 127 over time,
+    /// so on many trunks that would be 127 again. Polls only show a lower bound of the other masters' settings anyway.
+    /// The cost of the margin: a master above it that stayed silent during the listen is not looked for while BACprobe is on.
+    /// </summary>
+    public static byte MaxMasterFor(byte mac, int highestMasterHeard) =>
+        (byte)Math.Min(HighestMasterMac, Math.Max(mac, highestMasterHeard) + MaxMasterMargin);
+
+    /// <summary>
+    /// Empty addresses BACprobe polls on its first turn before it finds the next master: every address after its own, wrapping
+    /// past <paramref name="maxMaster"/> to 0, up to the first master.
+    /// </summary>
+    public static int FirstTurnPolls(byte mac, byte maxMaster, IReadOnlyCollection<byte> masters)
+    {
+        var polls = 0;
+        for (var ps = (mac + 1) % (maxMaster + 1); ps != mac; ps = (ps + 1) % (maxMaster + 1))
+        {
+            if (masters.Contains((byte)ps)) return polls;
+            polls++;
+        }
+        return polls; // nobody else: BACprobe would be the sole master
+    }
 
     public const double RefuseErrorRate = 0.05;
     public const double WarnErrorRate = 0.01;
@@ -104,12 +138,23 @@ public static class MstpJoinPlanner
         }
 
         var canJoin = !notes.Any(n => n.Severity == FindingSeverity.Problem);
+        var highestMaster = masters.Count == 0 ? -1 : masters.Max();
+        var maxMaster = MaxMasterFor(mac, highestMaster);
         if (canJoin)
-            notes.Add(new(FindingSeverity.Info, $"BACprobe will join as master MAC {mac}",
-                $"It will answer Poll For Master, take the token when passed it, pass it on, and send your reads. Its Max_Master will be {HighestMasterMac}, so no existing master is left out of its ring.",
+        {
+            var polls = FirstTurnPolls(mac, maxMaster, masters);
+            var pollsAt127 = FirstTurnPolls(mac, HighestMasterMac, masters);
+            notes.Add(new(FindingSeverity.Info, $"BACprobe will join as master MAC {mac} with Max_Master {maxMaster}",
+                $"It will answer Poll For Master, take the token when passed it, pass it on, and send your reads. " +
+                $"Max_Master {maxMaster} is the highest master heard transmitting (MAC {Math.Max(mac, highestMaster)}{(mac > highestMaster ? ", BACprobe itself" : "")}) plus {MaxMasterMargin} spare addresses" +
+                (maxMaster == HighestMasterMac ? ", capped at 127" : "") + ", so every master heard stays in the ring. " +
+                $"On its first turn BACprobe polls each empty address after its own, waiting {PollWait.TotalMilliseconds:0} ms for each: about {polls} polls, {polls * PollWait.TotalSeconds:0.0} s holding the token" +
+                (maxMaster < HighestMasterMac ? $" (with Max_Master 127 it would be {pollsAt127} polls, about {pollsAt127 * PollWait.TotalSeconds:0} s, while the whole ring waits)." : ".") +
+                $" A master above MAC {maxMaster} that stayed silent while BACprobe listened is not looked for while BACprobe is connected; it is found again once BACprobe leaves.",
                 "",
                 "When you disconnect, the ring pauses briefly while the other masters notice MAC " + mac + " has gone. Do not leave BACprobe running unattended."));
+        }
 
-        return new MstpJoinPlan(canJoin, mac, HighestMasterMac, [.. notes.OrderByDescending(n => n.Severity)]);
+        return new MstpJoinPlan(canJoin, mac, maxMaster, [.. notes.OrderByDescending(n => n.Severity)]);
     }
 }
