@@ -33,8 +33,11 @@ public static class MstpJoinPlanner
         var notes = new List<NetworkFinding>();
         void No(string title, string detail, string cause, string next) => notes.Add(new(FindingSeverity.Problem, title, detail, cause, next));
 
-        var masters = survey.Nodes.Where(n => n.Role == "master").Select(n => n.Mac).ToList();
-        var seen = survey.Nodes.Select(n => n.Mac).ToHashSet();
+        // Only an address that transmitted (or was handed the token) is taken. Masters poll every free address looking for
+        // newcomers, so an address that was only polled is exactly the kind BACprobe can use.
+        var inUse = survey.Nodes.Where(n => n.FramesSent > 0 || n.TokensReceived > 0).ToList();
+        var masters = inUse.Where(n => n.Role == "master" && n.FramesSent > 0).Select(n => n.Mac).ToList();
+        var seen = inUse.Select(n => n.Mac).ToHashSet();
         var attempts = survey.Frames + survey.Errors;
         var errorRate = attempts == 0 ? 0 : (double)survey.Errors / attempts;
 

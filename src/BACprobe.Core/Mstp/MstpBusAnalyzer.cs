@@ -22,6 +22,13 @@ public sealed class MstpNodeStats(byte mac)
     /// <summary>A master: it passed or received the token, polled, or answered a poll. Slaves only ever answer.</summary>
     public bool IsMaster => TokensPassed + TokensReceived + PollsSent + PollReplies > 0;
 
+    /// <summary>
+    /// A device lives at this address: it transmitted, or another master passed it the token (which a master only does after that
+    /// address answered a Poll For Master, so it was there just before the capture began). An address that was only POLLED and never
+    /// answered is empty: polling every free address is how masters look for newcomers.
+    /// </summary>
+    public bool IsInUse => FramesSent > 0 || TokensReceived > 0;
+
     public long LastSeen { get; internal set; }
 
     internal long LastTokenArrival { get; set; } = -1;
@@ -74,7 +81,8 @@ public sealed class MstpBusAnalyzer(int baud, long ticksPerSecond)
     public int HighestPolled { get; private set; } = -1;
 
     public int Errors => HeaderCrcErrors + DataCrcErrors + BadLengths;
-    public IReadOnlyList<MstpNodeStats> Nodes => [.. _nodes.Values];
+    /// <summary>The addresses in use (see <see cref="MstpNodeStats.IsInUse"/>), by MAC. Polled-only addresses are tracked but not listed.</summary>
+    public IReadOnlyList<MstpNodeStats> Nodes => [.. _nodes.Values.Where(n => n.IsInUse)];
     public IReadOnlyList<MstpNodeStats> Masters => [.. Nodes.Where(n => n.IsMaster)];
 
     public double ElapsedSeconds => _first < 0 ? 0 : (double)(_last - _first) / ticksPerSecond;

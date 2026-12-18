@@ -34,6 +34,35 @@ public class MstpJoinPlannerTests
     }
 
     [Fact]
+    public void An_address_that_was_only_polled_is_free()
+    {
+        // Masters poll every empty address looking for newcomers: a row with nothing sent and no token received is not a device.
+        var polledOnly = new MstpNodeRow(2, "slave?", FramesSent: 0, TokensReceived: 0, 0, 0, 0, "-");
+        var plan = MstpJoinPlanner.Plan(Survey(nodes: [Node(1), polledOnly, Node(3)], highestPolled: 10), 38400, null, false);
+        Assert.True(plan.CanJoin);
+        Assert.Equal(2, plan.Mac);
+        Assert.True(MstpJoinPlanner.Plan(Survey(nodes: [Node(1), polledOnly, Node(3)], highestPolled: 10), 38400, requestedMac: 2, false).CanJoin);
+    }
+
+    [Fact]
+    public void An_address_that_was_passed_the_token_is_taken_even_if_it_stayed_silent()
+    {
+        // A master only passes the token to an address that answered its poll, so something lives there (perhaps restarting).
+        var silentButKnown = new MstpNodeRow(2, "master", FramesSent: 0, TokensReceived: 4, 4, 0, 0, "-");
+        var plan = MstpJoinPlanner.Plan(Survey(nodes: [Node(1), silentButKnown, Node(3)], highestPolled: 10), 38400, null, false);
+        Assert.Equal(4, plan.Mac);
+        Assert.False(MstpJoinPlanner.Plan(Survey(nodes: [Node(1), silentButKnown, Node(3)], highestPolled: 10), 38400, requestedMac: 2, false).CanJoin);
+    }
+
+    [Fact]
+    public void A_master_that_was_only_passed_the_token_does_not_count_as_a_master_heard()
+    {
+        var silent = new MstpNodeRow(9, "master", FramesSent: 0, TokensReceived: 4, 4, 0, 0, "-");
+        var plan = MstpJoinPlanner.Plan(Survey(nodes: [silent, Node(130, "slave?")]), 38400, null, false);
+        Assert.Contains(plan.Refusals, n => n.Title.Contains("No master"));
+    }
+
+    [Fact]
     public void Too_little_traffic_means_do_not_transmit()
     {
         var plan = MstpJoinPlanner.Plan(Survey(frames: 5), 38400, null, false);

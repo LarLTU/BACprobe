@@ -169,6 +169,32 @@ public class MstpTests
     }
 
     [Fact]
+    public void Addresses_that_were_only_polled_are_not_listed_as_nodes()
+    {
+        // Master 1 looks for newcomers at 2..6 and nobody answers: those addresses are empty, not "seen".
+        var frames = new List<byte[]> { Poll(1, 2), Poll(1, 3), Poll(1, 4), Poll(1, 5), Poll(1, 6) };
+        frames.AddRange(Ring(3, 1, 9));
+        var a = Run(38400, frames);
+        Assert.Equal([1, 9], a.Nodes.Select(n => (int)n.Mac));
+        Assert.Equal(6, a.HighestPolled);
+
+        var monitor = new MstpMonitor(38400, ticksPerSecond: Tps);
+        long t = 0;
+        foreach (var f in frames) monitor.Feed(f, t += 10);
+        Assert.Equal([1, 9], monitor.Snapshot().Nodes.Select(n => (int)n.Mac));
+    }
+
+    [Fact]
+    public void A_dead_master_that_is_still_passed_the_token_stays_listed()
+    {
+        var frames = new List<byte[]>();
+        for (var i = 0; i < 4; i++) { frames.Add(Token(1, 5)); frames.Add(Token(1, 2)); frames.Add(Token(2, 1)); }
+        var five = Assert.Single(Run(38400, frames).Nodes, n => n.Mac == 5);
+        Assert.Equal(0, five.FramesSent);
+        Assert.True(five.IsInUse);
+    }
+
+    [Fact]
     public void Many_damaged_frames_are_a_problem()
     {
         var frames = Ring(5, 1, 2).ToList(); // 10 good frames

@@ -140,7 +140,7 @@ public sealed partial class MstpConnectViewModel : ObservableObject, IDisposable
             var s = survey.Survey;
             var masters = string.Join(", ", s.Nodes.Where(n => n.Role == "master").Select(n => n.Mac));
             Summary = $"Heard {s.Frames} good frames ({s.Errors} damaged). Masters: {(masters.Length > 0 ? masters : "none")}. " +
-                      $"All addresses seen: {(s.Nodes.Count > 0 ? string.Join(", ", s.Nodes.Select(n => n.Mac)) : "none")}.";
+                      $"Addresses in use: {(s.Nodes.Count > 0 ? string.Join(", ", s.Nodes.Select(n => n.Mac)) : "none")}.";
             foreach (var note in survey.Plan.Notes) Findings.Add(new FindingRow(note));
             if (survey.Plan.CanJoin)
             {

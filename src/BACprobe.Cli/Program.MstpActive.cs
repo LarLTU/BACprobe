@@ -49,7 +49,7 @@ internal static partial class Program
 
         var s = result.Survey;
         Console.WriteLine($"Heard {s.Frames} good frames ({s.Errors} damaged); masters: {string.Join(", ", s.Nodes.Where(n => n.Role == "master").Select(n => n.Mac))}; " +
-                          $"all addresses seen: {string.Join(", ", s.Nodes.Select(n => n.Mac))}.");
+                          $"addresses in use: {string.Join(", ", s.Nodes.Select(n => n.Mac))}.");
         PrintFindings(result.Plan.Notes, problemTag: "REFUSED", infoTag: "plan");
         if (!result.Plan.CanJoin) return (null, "Not joining the trunk. Nothing was transmitted.");
 
