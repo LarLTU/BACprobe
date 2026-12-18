@@ -148,7 +148,7 @@ Learned the hard way:
 - ClosedXML's `SaveAs(path)` rejects non-.xlsx extensions; save to a stream (the exporter writes a temp file first).
 - SQLite: use `Pooling=False`, or the job file stays locked after Dispose.
 - Text from devices is untrusted: parameterised SQL always, neutralise leading `= + - @` in CSV, and write log lines escape control characters,
-  line/paragraph separators and bidi overrides (`LogText.OneLine`, applied in `WriteLogEntry.Text`), so a name cannot forge a log line.
+  line/paragraph separators and bidi overrides, and the line's own separators `|` `"` `\` (`LogText.OneLine`, applied in `WriteLogEntry.Text`), so a name cannot forge a log line or a field.
 - WPF projects do not implicitly import `System.IO`.
 - `Services.DecodeLogRecord` decodes ONE record per call and returns the bytes it used: loop on it. BACnet log timestamps have 1/100 s precision and no time zone.
   It throws `NotImplementedException` for an "any value" record ([10]), returns 0 for an unknown datum type, and skips one byte too many

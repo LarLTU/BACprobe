@@ -224,6 +224,9 @@ public class WritingTests
     [InlineData("a\u0000b\u001Bc\u007F\u0085", "a\\u0000b\\u001Bc\\u007F\\u0085")] // NUL, ESC (terminal escapes), DEL, NEL
     [InlineData("left\u202Eright", "left\\u202Eright")] // a right-to-left override would make the rest read backwards
     [InlineData("72 °F – café", "72 °F – café")]   // ordinary non-ASCII text is kept
+    [InlineData("AHU | OK", "AHU \\| OK")]         // a field separator cannot start a fake field
+    [InlineData("say \"hi\"", "say \\\"hi\\\"")]    // nor a quote end a quoted one
+    [InlineData("C:\\x\\n", "C:\\\\x\\\\n")]     // a real backslash stays tellable from an escape
     public void Control_characters_are_written_out_visibly(string text, string expected) =>
         Assert.Equal(expected, LogText.OneLine(text));
 

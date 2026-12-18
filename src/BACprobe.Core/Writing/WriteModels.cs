@@ -247,13 +247,14 @@ public sealed record WriteLogEntry(DateTimeOffset Time, uint DeviceInstance, str
         $"{Time:yyyy-MM-dd HH:mm:ss} | device {DeviceInstance} \"{LogText.OneLine(DeviceName)}\" | {LogText.OneLine(Point)} | {LogText.OneLine(Action)}{(Priority == 0 ? "" : $" @ {Priority} ({BacnetNames.PriorityName(Priority)})")} | {(Success ? "OK" : "FAILED")}: {LogText.OneLine(Result)}";
 }
 
-/// <summary>Keeping text from devices on one log line. Pure.</summary>
+/// <summary>Keeping text from devices on one log line, inside its own field. Pure.</summary>
 public static class LogText
 {
     /// <summary>
     /// The text with every character that could break or disguise a line written out visibly: CR, LF and tab as \r \n \t, other
     /// control characters, the Unicode line and paragraph separators and the bidirectional overrides (which can make a line read
-    /// differently from what it says) as \uXXXX. Everything else is left as it is.
+    /// differently from what it says) as \uXXXX. The line's own separators are escaped too, so a name cannot fake its fields: | as \|,
+    /// " as \", and \ itself as \\. Everything else is left as it is.
     /// </summary>
     public static string OneLine(string? text)
     {
@@ -268,6 +269,9 @@ public static class LogText
                 '\n' => "\\n",
                 '\r' => "\\r",
                 '\t' => "\\t",
+                '|' => "\\|",
+                '"' => "\\\"",
+                '\\' => "\\\\",
                 _ => $"\\u{(int)c:X4}",
             });
         }
@@ -275,7 +279,8 @@ public static class LogText
     }
 
     private static bool NeedsEscape(char c) =>
-        char.IsControl(c) // C0, DEL and C1 (including NEL, U+0085)
+        c is '|' or '"' or '\\' // the line's field separators, and the escape character itself
+        || char.IsControl(c) // C0, DEL and C1 (including NEL, U+0085)
         || c is '\u2028' or '\u2029' // line and paragraph separators
         || c is '\u200E' or '\u200F' || c is >= '\u202A' and <= '\u202E' || c is >= '\u2066' and <= '\u2069'; // bidi marks and overrides
 }
