@@ -56,6 +56,11 @@ Gate: a new tech finds and safely overrides a point with no help.
 - Build with `dotnet build BACprobe.slnx`; run tests with `dotnet test`.
 - Keep Core free of WPF references so it stays testable.
 - Commit messages: short imperative subject line.
+- CI: `.github/workflows/ci.yml` builds, tests and publishes on every push to main and every PR (zip kept 14 days as a run artifact).
+  Releases: push a `vX.Y.Z` tag (`-suffix` = pre-release) and `release.yml` attaches the zip and its `.sha256`. Both use
+  `build/publish.ps1` (self-contained single-file win-x64, compressed, native libs inside; app at the zip root, CLI in `cli\`; no trimming,
+  WPF is not trim-safe). The download is not code-signed (SmartScreen warns). Do not run a freshly published `BACprobe.App.exe` casually:
+  pre-flight binds UDP 47808, so a new exe path makes Windows Firewall prompt and add a rule.
 
 ## Phase 1 status (all 4 scope items built; only the gate test remains)
 Everything below was verified against `bacprobe simulate` (fake devices + fake BBMD) only. No real device has been tried yet.

@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build
+        run: dotnet build BACprobe.slnx -c Release -nologo
+
+      - name: Test
+        run: dotnet test BACprobe.slnx -c Release --no-build -nologo --logger trx --results-directory TestResults
+
+      - name: Keep test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults
+
+      # A zip testers can try straight from the PR or commit, the same one a release would attach.
+      - name: Publish
+        id: publish
+        shell: pwsh
+        run: ./build/publish.ps1 -Version "0.0.0-ci.${{ github.run_number }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.publish.outputs.name }}
+          path: artifacts/*.zip*
+          retention-days: 14
