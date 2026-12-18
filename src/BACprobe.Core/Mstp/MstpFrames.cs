@@ -1,6 +1,9 @@
 namespace BACprobe.Core.Mstp;
 
-/// <summary>MS/TP frame types (ASHRAE 135 clause 9.3). 8-127 are reserved, 128-255 are vendor-defined.</summary>
+/// <summary>
+/// MS/TP frame types (ASHRAE 135 clause 9.3). 8-31 are reserved; 32 and up to 127 are the extended frames added in 135-2016, whose
+/// data is COBS-encoded with a 32-bit CRC (32 and 33 carry BACnet, 34 IPv6); 128-255 are vendor-defined.
+/// </summary>
 public enum MstpFrameType : byte
 {
     Token = 0,
@@ -11,17 +14,40 @@ public enum MstpFrameType : byte
     BacnetDataExpectingReply = 5,
     BacnetDataNotExpectingReply = 6,
     ReplyPostponed = 7,
+    ExtendedDataExpectingReply = 32,
+    ExtendedDataNotExpectingReply = 33,
+    Ipv6Encapsulation = 34,
 }
 
 /// <summary>One valid MS/TP frame as seen on the wire.</summary>
 /// <param name="Timestamp">When the last byte of the frame arrived (stopwatch ticks, see <see cref="System.Diagnostics.Stopwatch"/>).</param>
 /// <param name="WireBytes">Preamble, header, data and CRCs: what the frame occupied on the bus.</param>
+/// <param name="Data">
+/// The data field. For an extended frame (<see cref="IsExtended"/>) it is everything after the header exactly as sent:
+/// COBS-encoded data and its encoded 32-bit CRC, not decoded.
+/// </param>
 public sealed record MstpFrame(long Timestamp, byte Type, byte Destination, byte Source, byte[] Data, int WireBytes)
 {
     public const byte Broadcast = 255;
 
     public bool IsKnownType => Type <= (byte)MstpFrameType.ReplyPostponed;
     public bool IsVendorType => Type >= 128;
+
+    /// <summary>A 135-2016 extended frame (types 32-127): COBS-encoded data with a 32-bit CRC, which BACprobe skips without decoding.</summary>
+    public bool IsExtended => IsExtendedType(Type);
+
+    public static bool IsExtendedType(byte type) => type is >= 32 and <= 127;
+
+    /// <summary>The frame as it was on the wire, preamble to last byte (for the Wireshark export).</summary>
+    public byte[] WireImage()
+    {
+        if (!IsExtended) return MstpCrc.Encode(Type, Destination, Source, Data);
+        // An extended frame's Length field is two less than what follows the header, so older receivers that add their
+        // 16-bit CRC to it skip exactly the right number of bytes.
+        var length = Data.Length - 2;
+        var header = new byte[] { Type, Destination, Source, (byte)(length >> 8), (byte)(length & 0xFF) };
+        return [0x55, 0xFF, .. header, MstpCrc.HeaderCrc(header), .. Data];
+    }
     public bool IsTokenOrPoll => Type is (byte)MstpFrameType.Token or (byte)MstpFrameType.PollForMaster;
 
     /// <summary>The frame type in words, for a tech: "Token", "Poll For Master", "BACnet data (expects reply)".</summary>
@@ -35,6 +61,10 @@ public sealed record MstpFrame(long Timestamp, byte Type, byte Destination, byte
         (byte)MstpFrameType.BacnetDataExpectingReply => "BACnet data (expects reply)",
         (byte)MstpFrameType.BacnetDataNotExpectingReply => "BACnet data",
         (byte)MstpFrameType.ReplyPostponed => "Reply Postponed",
+        (byte)MstpFrameType.ExtendedDataExpectingReply => "Extended BACnet data (expects reply)",
+        (byte)MstpFrameType.ExtendedDataNotExpectingReply => "Extended BACnet data",
+        (byte)MstpFrameType.Ipv6Encapsulation => "IPv6 over MS/TP",
+        >= 32 and <= 127 => $"Extended frame type {Type}",
         >= 128 => $"Vendor frame {Type}",
         _ => $"Reserved type {Type}",
     };
@@ -55,6 +85,7 @@ public sealed record MstpFrame(long Timestamp, byte Type, byte Destination, byte
                 (byte)MstpFrameType.BacnetDataExpectingReply => $"MAC {Source} sends {Data.Length} bytes of BACnet to {to} and wants an answer",
                 (byte)MstpFrameType.BacnetDataNotExpectingReply => $"MAC {Source} sends {Data.Length} bytes of BACnet to {to}",
                 (byte)MstpFrameType.ReplyPostponed => $"MAC {Source} tells {to}: I need longer to answer",
+                >= 32 and <= 127 => $"MAC {Source} sends a {TypeName} frame to {to} ({Data.Length} bytes, encoded; not decoded)",
                 _ => $"MAC {Source} sends a {TypeName} to {to}",
             };
         }
@@ -137,6 +168,12 @@ public sealed class MstpFrameParser
     /// <summary>The longest data field a frame may carry (clause 9.3: 501 bytes for MS/TP; some devices send up to 1497).</summary>
     public const int MaxData = 1497;
 
+    /// <summary>
+    /// The longest Length an extended frame may claim: 1497 bytes of data grow a little with COBS and the encoded 32-bit CRC.
+    /// Generous on purpose (the header CRC already vouches for the length); the exact limit was not checked against the standard.
+    /// </summary>
+    public const int MaxExtendedData = 2047;
+
     private const int HeaderLength = 8; // 55 FF type dst src lenHi lenLo crc
     // One reusable buffer holding the bytes not yet consumed: no per-read copy, and the leftover is moved down once per Feed.
     private byte[] _buf = new byte[4096];
@@ -186,7 +223,8 @@ public sealed class MstpFrameParser
             }
 
             var length = (_header[3] << 8) | _header[4];
-            if (length > MaxData)
+            var extended = MstpFrame.IsExtendedType(_header[0]);
+            if (length > (extended ? MaxExtendedData : MaxData))
             {
                 found.Add(new MstpError(timestamp, MstpErrorKind.BadLength));
                 pos++;
@@ -195,6 +233,14 @@ public sealed class MstpFrameParser
 
             var total = HeaderLength + (length == 0 ? 0 : length + 2);
             if (_count - pos < total) break; // wait for the data
+
+            if (extended && length > 0)
+            {
+                // COBS-encoded with a 32-bit CRC: kept as sent, not checked (the header CRC vouches for the length).
+                found.Add(new MstpFrame(timestamp, _header[0], _header[1], _header[2], _buf.AsSpan(pos + HeaderLength, length + 2).ToArray(), total));
+                pos += total;
+                continue;
+            }
 
             var data = length == 0 ? [] : _buf.AsSpan(pos + HeaderLength, length).ToArray();
             if (length > 0)

@@ -104,6 +104,45 @@ public class MstpTests
         Assert.Single(found.OfType<MstpFrame>());
     }
 
+    /// <summary>
+    /// An extended frame as it is on the wire: header with a Length two less than what follows, then <paramref name="encoded"/>
+    /// (COBS data and the encoded 32-bit CRC). The bytes here are made up: BACprobe skips them without checking.
+    /// </summary>
+    private static byte[] Extended(byte type, byte to, byte from, byte[] encoded)
+    {
+        var length = encoded.Length - 2;
+        var header = new byte[] { type, to, from, (byte)(length >> 8), (byte)(length & 0xFF) };
+        return [0x55, 0xFF, .. header, MstpCrc.HeaderCrc(header), .. encoded];
+    }
+
+    [Theory]
+    [InlineData((byte)MstpFrameType.ExtendedDataExpectingReply)]
+    [InlineData((byte)MstpFrameType.ExtendedDataNotExpectingReply)]
+    [InlineData((byte)MstpFrameType.Ipv6Encapsulation)]
+    public void An_extended_frame_is_skipped_cleanly_not_called_damaged(byte type)
+    {
+        // Its 32-bit CRC would fail the 16-bit check: it must not count as damage, and the next frame must still be found.
+        var encoded = Enumerable.Range(1, 30).Select(i => (byte)i).ToArray();
+        var ext = Extended(type, 3, 2, encoded);
+        var found = Parse([.. ext, .. Token(2, 3)]);
+        Assert.Empty(found.OfType<MstpError>());
+        var frames = found.OfType<MstpFrame>().ToList();
+        Assert.Equal(2, frames.Count);
+        Assert.True(frames[0].IsExtended);
+        Assert.Equal(ext.Length, frames[0].WireBytes);
+        Assert.Contains("not decoded", frames[0].Meaning);
+        Assert.Equal(ext, frames[0].WireImage()); // the Wireshark export gets the frame exactly as sent
+        Assert.Equal((byte)MstpFrameType.Token, frames[1].Type);
+    }
+
+    [Fact]
+    public void An_extended_frame_may_be_longer_than_an_ordinary_one()
+    {
+        var ext = Extended((byte)MstpFrameType.ExtendedDataNotExpectingReply, 255, 2, new byte[1510]);
+        var f = Assert.IsType<MstpFrame>(Assert.Single(Parse(ext)));
+        Assert.Equal(1510, f.Data.Length);
+    }
+
     [Fact]
     public void An_impossible_length_is_flagged()
     {
