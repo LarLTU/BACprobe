@@ -87,6 +87,7 @@ public sealed partial class MainViewModel
                     OnPropertyChanged(nameof(MstpConnectionText));
                 })));
             _svc = svc;
+            OnPropertyChanged(nameof(CanCheckDevice));
             _writer = AttachWriter(svc.CreateWriter(_log, _overrides, ReadOnlyMode));
             CanUseLive = true;
             BbmdStatus = "";
@@ -140,6 +141,7 @@ public sealed partial class MainViewModel
         if (keepConnection) return;
         _svc?.Dispose();
         _svc = null;
+        OnPropertyChanged(nameof(CanCheckDevice));
         _writer = null;
         SetMstp(null);
     }

@@ -427,6 +427,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             _svc?.Dispose();
             _svc = null;
+            OnPropertyChanged(nameof(CanCheckDevice));
             _writer = null;
             var adapter = SelectedAdapter!.Info;
             _connectionText = $"BACnet/IP on {adapter.Name}, {adapter.Address} ({adapter.Cidr})";
@@ -434,6 +435,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var svc = new DiscoveryService(adapter);
             svc.Start();
             _svc = svc;
+            OnPropertyChanged(nameof(CanCheckDevice));
             _writer = AttachWriter(svc.CreateWriter(_log, _overrides, ReadOnlyMode)); // the app's switch is enforced where the write happens, not only by hiding buttons
             CanUseLive = true;
             BbmdStatus = "";

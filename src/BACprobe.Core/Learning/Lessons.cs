@@ -158,6 +158,7 @@ public static class Lessons
         (R(@"^The device at .+ is not device \d+$"), "device-numbers"),
         (R(@"answers reads but not Who-Is|answers a Who-Is sent to it, but not a broadcast"), "bbmd"),
         (R(@"^The router rejects reads for device"), "routers"),
+        (R(@"^Device \d+ answers from \d+ places"), "device-numbers"),
         (R(@"more slowly than usual|is sometimes slow to answer"), "slow-device"),
         (R(@"did not answer at all|answers ping but not BACnet|does not answer BACnet|does not answer ping|did not answer a Who-Is sent to|but its reads time out|missed \d+ of \d+ reads|refuses to be read|rejects reads as an unknown service|now answers from|reports its status as"), "device-not-answering"),
         (R(@"answered as several devices"), "duplicate-mac"),

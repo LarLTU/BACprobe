@@ -25,7 +25,7 @@
       <TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" MinWidth="200" MaxWidth="380" Margin="0,0,16,6"
                AutomationProperties.Name="Address" ToolTip="{Binding AddressHint}" />
       <Button Content="{Binding RunText}" Command="{Binding RunCommand}" IsDefault="True" Padding="14,4" Margin="0,0,6,6"
-              Style="{DynamicResource AccentButtonStyle}" AutomationProperties.Name="Run again" />
+              Style="{DynamicResource AccentButtonStyle}" AutomationProperties.Name="{Binding RunText}" />
     </WrapPanel>
 
     <!-- The steps, live: each fills in as it finishes -->

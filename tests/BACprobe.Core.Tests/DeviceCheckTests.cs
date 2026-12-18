@@ -36,7 +36,7 @@ public class DeviceCheckTests
         var r = Judge(Facts(PingOk, Heard(Here), Heard(Here), Reads(12)));
         Assert.True(r.Healthy);
         var f = Assert.Single(r.Findings);
-        Assert.Equal("AHU-1 (device 5001) is answering normally", f.Title);
+        Assert.Equal("Device 5001 is answering normally", f.Title);
         Assert.Contains("12 ms on average", f.Detail);
         Assert.StartsWith("AHU-1 (device 5001) is reachable and answering normally (12 ms average over 5 reads)", r.Summary);
     }
@@ -151,6 +151,35 @@ public class DeviceCheckTests
     }
 
     [Fact]
+    public void One_answer_direct_and_one_through_a_router_is_not_called_a_duplicate()
+    {
+        const string behind = "network 5, MAC 0A000005BAC0 (via 10.0.0.1:47808)";
+        var r = Judge(Facts(PingOk, Heard(Here), Heard(Here, behind), Reads(10)));
+        var f = Worst(r);
+        Assert.Equal(FindingSeverity.Warning, f.Severity);
+        Assert.Equal("Device 5001 answers from 2 places", f.Title);
+        Assert.Equal("device-numbers", Lessons.ForFinding(f)?.Id);
+        Assert.DoesNotContain(r.Findings, x => x.Title.StartsWith("Device number", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_device_name_never_picks_the_lesson()
+    {
+        // Lessons match on the title; a name such as "CRC-1" would otherwise point a healthy device at the MS/TP wiring lesson.
+        var f = Judge(Facts(PingOk, Heard(Here), Heard(Here), Reads(10)) with { Name = "CRC-1 token damaged" }).Findings[0];
+        Assert.Equal("Device 5001 is answering normally", f.Title);
+        Assert.Null(Lessons.ForFinding(f));
+    }
+
+    [Fact]
+    public void An_IAm_through_the_typed_router_is_not_flagged_as_unexpected()
+    {
+        var detail = DeviceCheckText.WhoIsDetail(Heard("network 1793, MAC 1 (via 10.0.0.9:47808)"), "10.0.0.9:47808", directed: false);
+        Assert.DoesNotContain("not where it was expected", detail);
+        Assert.Contains("not where it was expected", DeviceCheckText.WhoIsDetail(Heard("10.0.0.7:47808"), Here, directed: false));
+    }
+
+    [Fact]
     public void Some_lost_reads_are_a_warning_and_the_stats_leave_timeouts_out()
     {
         IReadOnlyList<ReadTry> reads = [.. Reads(10, 3), .. Timeouts(1), new ReadTry(ReadOutcome.Answered, TimeSpan.FromMilliseconds(30))];
@@ -208,10 +237,10 @@ public class DeviceCheckTests
     }
 
     [Theory]
-    [InlineData(1200, false, FindingSeverity.Warning, "AHU-1 (device 5001) is slow to answer", "slow-device")]
-    [InlineData(1200, true, FindingSeverity.Warning, "AHU-1 (device 5001) is slow to answer", "slow-device")]
-    [InlineData(300, false, FindingSeverity.Info, "AHU-1 (device 5001) answers more slowly than usual for BACnet/IP", "slow-device")]
-    [InlineData(300, true, FindingSeverity.Info, "AHU-1 (device 5001) is answering normally", null)]
+    [InlineData(1200, false, FindingSeverity.Warning, "Device 5001 is slow to answer", "slow-device")]
+    [InlineData(1200, true, FindingSeverity.Warning, "Device 5001 is slow to answer", "slow-device")]
+    [InlineData(300, false, FindingSeverity.Info, "Device 5001 answers more slowly than usual for BACnet/IP", "slow-device")]
+    [InlineData(300, true, FindingSeverity.Info, "Device 5001 is answering normally", null)]
     public void Slow_is_judged_against_the_medium(int ms, bool mstp, FindingSeverity severity, string title, string? lesson)
     {
         var addr = mstp ? "7" : Here;
@@ -229,7 +258,7 @@ public class DeviceCheckTests
         IReadOnlyList<ReadTry> reads = [.. Reads(10, 4), new ReadTry(ReadOutcome.Answered, TimeSpan.FromMilliseconds(1500))];
         var r = Judge(Facts(PingOk, Heard(Here), Heard(Here), reads));
         Assert.True(r.Healthy);
-        Assert.Contains(r.Findings, f => f.Title == "AHU-1 (device 5001) is sometimes slow to answer");
+        Assert.Contains(r.Findings, f => f.Title == "Device 5001 is sometimes slow to answer");
     }
 
     [Theory]
@@ -251,7 +280,7 @@ public class DeviceCheckTests
         var r = Judge(Facts(PingNone, Heard(Here), Heard(Here), Reads(10)));
         Assert.True(r.Healthy);
         Assert.Contains(r.Findings, f => f.Title == "Device 5001 does not answer ping" && f.Severity == FindingSeverity.Info);
-        Assert.Equal("AHU-1 (device 5001) is answering normally", r.Findings[0].Title);
+        Assert.Equal("Device 5001 is answering normally", r.Findings[0].Title);
     }
 
     [Fact]
@@ -381,6 +410,32 @@ public class DeviceCheckTests
         Assert.Equal("10.0.0.9:47808", directed.To.ToString());
         Assert.Equal((ushort)1001, directed.NpduDestination?.net);
         Assert.Equal([(byte)3], directed.NpduDestination!.adr);
+    }
+
+    [Fact]
+    public async Task A_typed_router_address_is_recognised_as_routed_from_the_IAm()
+    {
+        var wire = new FakeTransport();
+        var router = FakeTransport.Ip("10.0.0.9:47808");
+        // The router passes on the device's I-Am with the device's own network and MAC as its source.
+        var b = new System.IO.BACnet.Serialize.EncodeBuffer();
+        System.IO.BACnet.Serialize.NPDU.Encode(b, BacnetNpduControls.PriorityNormalMessage, null, new BacnetAddress(BacnetAddressTypes.MSTP, 1793, [1]));
+        System.IO.BACnet.Serialize.APDU.EncodeUnconfirmedServiceRequest(b, BacnetPduTypes.PDU_TYPE_UNCONFIRMED_SERVICE_REQUEST, BacnetUnconfirmedServices.SERVICE_UNCONFIRMED_I_AM);
+        System.IO.BACnet.Serialize.Services.EncodeIamBroadcast(b, 5001, 480, BacnetSegmentations.SEGMENTATION_NONE, 260);
+        var iAm = b.buffer.AsSpan(0, b.offset).ToArray();
+        wire.OnSend = sent =>
+        {
+            if (sent.Service == (byte)BacnetUnconfirmedServices.SERVICE_UNCONFIRMED_WHO_IS && sent.Pdu == BacnetPduTypes.PDU_TYPE_UNCONFIRMED_SERVICE_REQUEST)
+                wire.Deliver(iAm, router);
+        };
+        using var svc = DiscoveryService.ForTransport(wire, timeoutMs: 100);
+        svc.Start();
+        var result = await svc.CreateDeviceChecker().RunAsync(new DeviceCheckTarget(5001, router), Quick with { ReadCount = 1 });
+
+        Assert.True(result.Facts.Routed);
+        Assert.StartsWith("network 1793, MAC 1", result.Facts.ReadAddress);
+        Assert.DoesNotContain(result.Findings, f => f.Title.Contains("now answers from"));
+        Assert.Contains("router", result.Findings.First(f => f.Title.Contains("reads time out")).LikelyCause);
     }
 
     /// <summary>Progress that reports on the calling thread, so the test sees every step before RunAsync returns.</summary>

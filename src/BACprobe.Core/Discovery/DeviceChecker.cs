@@ -98,6 +98,13 @@ public sealed class DeviceChecker
         var readAt = DeviceCheckVerdict.ReadTarget(expected, facts.HeardFrom);
         var readAddress = readAt is null ? null : readAt == expected ? target.Address : AddressHeard(n, readAt);
         facts = facts with { ReadAddress = readAddress is null ? null : readAt };
+        // A router's own IP typed for a device behind it: only the I-Am shows the device is routed. Say so, and that ping reached the router.
+        if (!facts.Routed && readAddress is not null && AddressInfo.IsRouted(readAddress))
+        {
+            facts = facts with { Routed = true };
+            if (facts.Ping is { IsRouter: false } p && PingTargetFor(readAddress) is { } router && router.Ip.ToString() == p.Target)
+                facts = facts with { Ping = p with { IsRouter = true } };
+        }
         if (readAddress is null)
             Report(DeviceCheckText.ReadStep, CheckStepState.Skipped, DeviceCheckText.ReadDetail(facts));
         else

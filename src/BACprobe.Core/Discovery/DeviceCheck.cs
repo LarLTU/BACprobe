@@ -56,7 +56,7 @@ public sealed record DeviceCheckOptions(int ReadCount, int PingCount, TimeSpan D
     /// <param name="reads">Reads asked for (null = the default for the medium); kept to 1-<see cref="MaxReads"/>.</param>
     public static DeviceCheckOptions For(bool sharedMedium, int? reads = null) => sharedMedium
         ? new(Math.Clamp(reads ?? DefaultMstpReads, 1, MaxReads), 0, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(1.5))
-        : new(Math.Clamp(reads ?? DefaultIpReads, 1, MaxReads), 3, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(1));
+        : new(Math.Clamp(reads ?? DefaultIpReads, 1, MaxReads), 3, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(1));
 }
 
 /// <summary>ICMP echo to the device's IP (or, for a device behind a router, the router's). One entry per try: null = no reply.</summary>
@@ -207,7 +207,7 @@ public static class DeviceCheckText
         if (w.SendError is { } e) return $"could not send: {e}";
         if (w.Answers.Count == 0) return $"no I-Am in {w.Waited.TotalSeconds:0.#} s{(directed && expected is not null ? $" (sent to {expected})" : "")}";
         return string.Join("; ", w.Answers.Select(a =>
-            $"I-Am from {a.Address} after {Ms(a.After)}{(directed || expected is null || a.Address == expected ? "" : " (not where it was expected)")}"));
+            $"I-Am from {a.Address} after {Ms(a.After)}{(directed || expected is null || a.Address == expected || a.Address.EndsWith($"(via {expected})", StringComparison.Ordinal) ? "" : " (not where it was expected)")}"));
     }
 
     public static string ReadDetail(DeviceCheckFacts f)

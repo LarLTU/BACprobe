@@ -47,17 +47,17 @@ public sealed partial class DeviceCheckViewModel : ObservableObject, IDisposable
         _deviceNumber = device?.InstanceId.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
         _address = device?.AddressText ?? "";
         IsMstp = svc.IsSharedMedium;
+        if (device is not null) _title = TitleFor(device.InstanceId, device.ObjectName);
         ResetSteps();
     }
 
     public bool IsMstp { get; }
 
-    public string Title => _device switch
-    {
-        { ObjectName: { Length: > 0 } name } d => $"Check device - {name} ({d.InstanceId})",
-        { } d => $"Check device - device {d.InstanceId}",
-        _ => "Check device",
-    };
+    /// <summary>Names the device being checked (the number typed may differ from the one picked), with its name once read.</summary>
+    [ObservableProperty] private string _title = "Check device";
+
+    private static string TitleFor(uint instance, string? name) =>
+        name is { Length: > 0 } ? $"Check device - {name} ({instance})" : $"Check device - device {instance}";
 
     public string Heading => IsMstp
         ? "Checks one device without a full scan: a Who-Is for its number (sent to it, then to the whole trunk) and a few small reads, " +
@@ -114,6 +114,7 @@ public sealed partial class DeviceCheckViewModel : ObservableObject, IDisposable
             return;
         }
 
+        Title = TitleFor(instance, _device?.InstanceId == instance ? _device.ObjectName : null);
         _cts?.Cancel();
         _cts?.Dispose();
         _cts = new CancellationTokenSource();
@@ -140,6 +141,7 @@ public sealed partial class DeviceCheckViewModel : ObservableObject, IDisposable
             var result = await _svc.CreateDeviceChecker().RunAsync(new DeviceCheckTarget(instance, address), options, progress, ct);
             if (ct.IsCancellationRequested) return;
             _result = result;
+            Title = TitleFor(instance, result.Facts.Name ?? (_device?.InstanceId == instance ? _device.ObjectName : null));
             // The final words for every step (the live ones can trail behind on the dispatcher).
             foreach (var s in DeviceCheckText.StepLines(result.Facts))
             {

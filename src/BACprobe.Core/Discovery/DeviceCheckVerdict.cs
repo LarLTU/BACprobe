@@ -22,7 +22,8 @@ public static class DeviceCheckVerdict
     {
         var list = new List<NetworkFinding>();
         var n = f.Instance;
-        var who = DeviceCheckResult.Capitalise(f.Label);
+        // Titles say "Device n", never the device's own name: lessons are matched on the title, and a name could match the wrong one.
+        var who = $"Device {n}";
         var heard = f.HeardFrom;
         var t = f.Timings;
         var pingOk = f.Ping is { Answered: > 0 };
@@ -34,7 +35,15 @@ public static class DeviceCheckVerdict
         var rejected = t is { Answered: 0, Refused: > 0 } && !notThisDevice && f.Reads.Any(r => Says(r, "UNRECOGNIZED_SERVICE"));
 
         // Several addresses for one number: the most serious thing a check can find, and it explains odd answers below.
-        if (heard.Count > 1)
+        // One answer direct and one through a router may be one device reachable two ways: say so instead of calling it a duplicate.
+        var twoWays = heard.Count > 1 && heard.Any(IsRoutedText) && heard.Any(h => !IsRoutedText(h));
+        if (twoWays)
+            list.Add(new(FindingSeverity.Warning, $"Device {n} answers from {heard.Count} places",
+                $"I-Am for device {n} came from {string.Join(" and ", heard)}: at least one directly and one through a router.",
+                "Either one device is reachable two ways (directly, and through a router that also lists it), or two devices share the number.",
+                "Check whether the router's network really holds a device with this number. If it does, give one of them a new number; " +
+                "if not, the router is passing on this device's own I-Am, which is harmless."));
+        else if (heard.Count > 1)
             list.Add(new(FindingSeverity.Problem, $"Device number {n} is used by {heard.Count} devices",
                 $"I-Am for device {n} came from {string.Join(" and ", heard)}.",
                 "Two controllers were given the same device number: usually a replaced or cloned controller, or a copied database. " +
@@ -82,7 +91,8 @@ public static class DeviceCheckVerdict
                     "A normal scan will miss it. Register with a BBMD on its subnet (Scan options), and check the BBMD tables with Tools > Check BBMD."));
             else if (f.Directed is { Answers.Count: 0, SendError: null } && broadcastHeard && !moved)
                 list.Add(new(FindingSeverity.Info, $"Device {n} did not answer a Who-Is sent to its address",
-                    "It answered the broadcast Who-Is, but not the one sent straight to it.",
+                    $"It answered the broadcast Who-Is, but not the one sent straight to it within {f.Directed.Waited.TotalSeconds:0.#} s. " +
+                    "(An I-Am that came later than that is counted under the broadcast: the two cannot be told apart.)",
                     "Some controllers only answer broadcast Who-Is; nothing is wrong as long as scans find it.",
                     "Nothing to fix unless a front end looks for it with a directed Who-Is."));
 
@@ -195,6 +205,8 @@ public static class DeviceCheckVerdict
     /// <summary>The address for 'bacprobe unmute --address': the expected ip:port when known (the port matters), else the pinged IP.</summary>
     private static string UnmuteAddress(DeviceCheckFacts f) =>
         f.ExpectedAddress is { } a && System.Net.IPEndPoint.TryParse(a, out _) ? a : f.Ping!.Target;
+
+    private static bool IsRoutedText(string address) => address.StartsWith("network ", StringComparison.Ordinal);
 
     private static bool Says(ReadTry r, string code) => r.Error?.Contains(code, StringComparison.OrdinalIgnoreCase) == true;
 

@@ -25,13 +25,25 @@ internal sealed class SimulatedIpTransport(int port, string localEndpointIp)
     {
         if (Delay > TimeSpan.Zero)
         {
-            // The library reuses its buffers, so send a copy, later, from the thread pool (the receive thread must not wait).
+            // The library reuses its buffers, so send a copy, later, off the receive thread (which must not wait). One chain keeps the
+            // order (segments of one answer must not overtake each other), and a send after the simulator stopped is dropped.
             var copy = buffer.AsSpan(0, offset + dataLength).ToArray();
-            _ = Task.Delay(Delay).ContinueWith(_ => SendNow(copy, offset, dataLength, address, waitForTransmission, timeout), TaskScheduler.Default);
+            var due = DateTime.UtcNow + Delay;
+            lock (_delayGate)
+                _delayed = _delayed.ContinueWith(async _ =>
+                {
+                    var wait = due - DateTime.UtcNow;
+                    if (wait > TimeSpan.Zero) await Task.Delay(wait);
+                    try { SendNow(copy, offset, dataLength, address, waitForTransmission, timeout); }
+                    catch (Exception e) when (e is ObjectDisposedException or System.Net.Sockets.SocketException or NullReferenceException) { }
+                }, TaskScheduler.Default).Unwrap();
             return dataLength;
         }
         return SendNow(buffer, offset, dataLength, address, waitForTransmission, timeout);
     }
+
+    private readonly Lock _delayGate = new();
+    private Task _delayed = Task.CompletedTask;
 
     private int SendNow(byte[] buffer, int offset, int dataLength, BacnetAddress address, bool waitForTransmission, int timeout)
     {

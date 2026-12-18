@@ -57,11 +57,12 @@ public class LessonsTests
     [InlineData("Device 5001 refuses to be read", "device-not-answering")]
     [InlineData("Device 5001 rejects reads as an unknown service", "device-not-answering")]
     [InlineData("The router rejects reads for device 17931", "routers")]
+    [InlineData("Device 5001 answers from 2 places", "device-numbers")]
     [InlineData("The device at 10.0.0.5:47808 is not device 5001", "device-numbers")]
     [InlineData("Device 5001 now answers from 10.0.0.7:47808", "device-not-answering")]
-    [InlineData("AHU-1 (device 5001) answers more slowly than usual for BACnet/IP", "slow-device")]
-    [InlineData("AHU-1 (device 5001) is sometimes slow to answer", "slow-device")]
-    [InlineData("AHU-1 (device 5001) reports its status as non-operational", "device-not-answering")]
+    [InlineData("Device 5001 answers more slowly than usual for BACnet/IP", "slow-device")]
+    [InlineData("Device 5001 is sometimes slow to answer", "slow-device")]
+    [InlineData("Device 5001 reports its status as non-operational", "device-not-answering")]
     [InlineData("Device 5001 does not answer ping", "device-not-answering")]
     [InlineData("The router 10.0.0.9 does not answer ping", "device-not-answering")]
     public void A_finding_title_points_at_its_lesson(string title, string lessonId)
@@ -71,7 +72,7 @@ public class LessonsTests
     public void An_unknown_finding_has_no_lesson() => Assert.Null(Lessons.ForFinding(F("Something nobody wrote a lesson for")));
 
     [Fact]
-    public void A_healthy_device_check_has_no_lesson() => Assert.Null(Lessons.ForFinding(F("AHU-1 (device 5001) is answering normally")));
+    public void A_healthy_device_check_has_no_lesson() => Assert.Null(Lessons.ForFinding(F("Device 5001 is answering normally")));
 
     [Fact]
     public void Find_ignores_case_and_ToText_includes_the_bullets()
