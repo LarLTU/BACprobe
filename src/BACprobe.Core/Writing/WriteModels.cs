@@ -272,9 +272,13 @@ public sealed class WriteLog(string? filePath = null)
 }
 
 /// <param name="Unconfirmed">The write timed out, so it may or may not have happened. Still offered for release.</param>
-/// <param name="Password">For a mute: the device password it was muted with, needed again to un-mute. Kept in memory only.</param>
+/// <param name="Password">For a mute: the device password it was muted with, needed again to un-mute. Kept in memory only, never saved.</param>
+/// <param name="Recipient">
+/// For a recipient-list entry: exactly the entry that was added (its address includes the socket's port, which is new with every
+/// connection), so taking BACprobe off removes that entry and not one built from today's socket.
+/// </param>
 public sealed record TrackedOverride(DiscoveredDevice Device, string DeviceName, BacnetObjectId Point, string ObjectName,
-    int Priority, string ValueText, bool Unconfirmed = false, string? Password = null)
+    int Priority, string ValueText, bool Unconfirmed = false, string? Password = null, Alarms.AlarmRecipient? Recipient = null)
 {
     /// <summary>Priority 0 stands for "out of service": it has no priority slot, but must still be put back.</summary>
     public const int OutOfServicePriority = 0;
@@ -306,6 +310,9 @@ public sealed class OverrideTracker
     private readonly Dictionary<(uint Device, BacnetObjectId Point, int Priority), TrackedOverride> _active = [];
     private readonly Lock _lock = new();
 
+    /// <summary>Raised after every change (outside the lock), e.g. so the app can keep a copy on disk in case it crashes.</summary>
+    public event Action? Changed;
+
     public IReadOnlyList<TrackedOverride> Active
     {
         get
@@ -318,6 +325,7 @@ public sealed class OverrideTracker
     public void Record(TrackedOverride o)
     {
         lock (_lock) _active[(o.Device.InstanceId, o.Point, o.Priority)] = o;
+        Changed?.Invoke();
     }
 
     /// <summary>Whether this session left that override (or out of service, mute, recipient entry) in place.</summary>
@@ -328,12 +336,15 @@ public sealed class OverrideTracker
 
     public void Remove(uint device, BacnetObjectId obj, int priority)
     {
-        lock (_lock) _active.Remove((device, obj, priority));
+        bool removed;
+        lock (_lock) removed = _active.Remove((device, obj, priority));
+        if (removed) Changed?.Invoke();
     }
 
     /// <summary>Forget every override, e.g. when the tech chose to leave them in place on purpose.</summary>
     public void Clear()
     {
         lock (_lock) _active.Clear();
+        Changed?.Invoke();
     }
 }

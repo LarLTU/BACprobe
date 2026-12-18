@@ -130,4 +130,18 @@ public class ReadOnlyWriterTests
         Assert.Contains("Read-only", outcome.Message);
         Assert.Single(tracker.Active); // the priority-8 override is still tracked
     }
+
+    [Fact]
+    public async Task Releasing_a_recipient_entry_with_no_address_counts_as_failed_instead_of_throwing()
+    {
+        var (writer, _, tracker, cleanup) = Make(); // MS/TP: BACprobe has no IP address of its own here
+        using var _ = cleanup;
+        var nc = new BacnetObjectId(BacnetObjectTypes.OBJECT_NOTIFICATION_CLASS, 1);
+        tracker.Record(new TrackedOverride(Device(), "AHU-1", nc, "Notification Class 1", TrackedOverride.AlarmRecipientPriority, "10.0.0.5:55368"));
+
+        var (released, failed) = await writer.ReleaseAllAsync();
+
+        Assert.Equal((0, 1), (released, failed));
+        Assert.Single(tracker.Active); // still listed, so leaving still mentions it
+    }
 }

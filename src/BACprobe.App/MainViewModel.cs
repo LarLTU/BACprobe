@@ -234,6 +234,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         _selectedPointFilter = PointFilters[0];
         _log.Added += e => UiThread.Invoke(() => WriteLogLines.Add(e.Text));
+        StartKeepingLeftInPlace();
         RefreshAdapters();
     }
 
@@ -330,8 +331,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var svc = new DiscoveryService(SelectedAdapter!.Info);
             svc.Start();
             _svc = svc;
-            _writer = svc.CreateWriter(_log, _overrides);
-            _writer.ReadOnly = ReadOnlyMode; // the app's switch is enforced where the write happens, not only by hiding buttons
+            _writer = svc.CreateWriter(_log, _overrides, ReadOnlyMode); // the app's switch is enforced where the write happens, not only by hiding buttons
             CanUseLive = true;
             BbmdStatus = "";
             if (bbmd is not null)
@@ -382,6 +382,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ShowNetworkCheck(svc.CheckNetwork(), found, svc.BuildNetworkMap(found, scanWasFiltered));
         ExportAllCommand.NotifyCanExecuteChanged();
         Status = $"{found.Count} device(s) found. Select one to see its objects.";
+        await OfferEarlierSessionAsync(found);
     }
 
     private void ResetBrowsing()

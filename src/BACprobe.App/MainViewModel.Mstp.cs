@@ -60,8 +60,7 @@ public sealed partial class MainViewModel
             // Opening the port and starting the token state machine can take a moment: keep it off the UI thread.
             var svc = await Task.Run(() => MstpActive.Join(choice.Port, choice.Baud, choice.Plan));
             _svc = svc;
-            _writer = svc.CreateWriter(_log, _overrides);
-            _writer.ReadOnly = ReadOnlyMode;
+            _writer = svc.CreateWriter(_log, _overrides, ReadOnlyMode);
             CanUseLive = true;
             BbmdStatus = "";
             SetMstp(choice);

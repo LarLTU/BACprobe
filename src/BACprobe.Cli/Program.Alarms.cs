@@ -105,7 +105,7 @@ internal static partial class Program
         foreach (var r in requests) PrintExplanation(Prompts.ForAlarmListen(r));
         if (ConfirmOrExit(opts, $"Type y to add BACprobe to {requests.Sum(r => r.NotificationClasses.Count)} recipient list(s) on {requests.Count} device(s): ", "Cancelled. Nothing was changed.") is { } exit) return exit;
 
-        var writer = svc.CreateWriter(new WriteLog(WriteLog.DefaultPath), new OverrideTracker());
+        var writer = svc.CreateWriter(new WriteLog(WriteLog.DefaultPath), new OverrideTracker(), readOnly: false); // the CLI confirms each command itself
         svc.AlarmNotified += n => Console.WriteLine(n.Text);
         var listening = new List<AlarmListenRequest>();
         foreach (var r in requests)
@@ -160,7 +160,7 @@ internal static partial class Program
         PrintExplanation(Prompts.ForAck(request));
         if (ConfirmOrExit(opts, "Type y to acknowledge, anything else cancels: ", "Cancelled. Nothing was sent.") is { } exit) return exit;
 
-        var writer = svc.CreateWriter(new WriteLog(WriteLog.DefaultPath), new OverrideTracker());
+        var writer = svc.CreateWriter(new WriteLog(WriteLog.DefaultPath), new OverrideTracker(), readOnly: false); // the CLI confirms each command itself
         var outcome = await writer.AcknowledgeAsync(request);
         if (!outcome.Success) return Fail(outcome.Message);
         Console.WriteLine("Acknowledged.");

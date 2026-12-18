@@ -22,9 +22,10 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
     /// <summary>
     /// Read-only mode, enforced here and not only by hiding buttons: no new write and no Out_Of_Service on goes out, whoever asks.
     /// Giving back what THIS session left in place (its override, out of service, mute) still works, because that is cleanup;
-    /// releasing anyone else's command is a change, and is refused.
+    /// releasing anyone else's command is a change, and is refused. On unless the caller switches it off, so a new code path that
+    /// forgets to ask starts safe.
     /// </summary>
-    public bool ReadOnly { get; set; }
+    public bool ReadOnly { get; set; } = true;
 
     private static readonly WriteOutcome ReadOnlyOutcome = new(false,
         "Read-only mode is on, so nothing was written.\n  Likely cause: the Read-only switch in the toolbar is on (it starts on).\n  Next step:    switch Read-only off if you mean to make a change.");
@@ -267,7 +268,7 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
                 {
                     await client.AddListElementAsync(request.Device.Address, nc, reference, [request.Me.ToValue()], cancellationToken: ct);
                     tracker.Record(new TrackedOverride(request.Device, request.DeviceName, nc, BacnetNames.ObjectLabel(nc),
-                        TrackedOverride.AlarmRecipientPriority, request.Me.AddressText));
+                        TrackedOverride.AlarmRecipientPriority, request.Me.AddressText, Recipient: request.Me));
                 }
                 LogListen(request, nc, true, "done");
                 done++;
@@ -279,7 +280,7 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
                 // The device may have added us and only the ack was lost: remember it, so leaving still offers to take us off.
                 if (!request.Stop && WriteErrors.IsTimeout(ex))
                     tracker.Record(new TrackedOverride(request.Device, request.DeviceName, nc, BacnetNames.ObjectLabel(nc),
-                        TrackedOverride.AlarmRecipientPriority, request.Me.AddressText, Unconfirmed: true));
+                        TrackedOverride.AlarmRecipientPriority, request.Me.AddressText, Unconfirmed: true, Recipient: request.Me));
                 // Taking BACprobe off a list it was never on (or that the device emptied) is not worth keeping a reminder for.
                 if (request.Stop && ex.Message.Contains("LIST_ELEMENT_NOT_FOUND", StringComparison.OrdinalIgnoreCase))
                     tracker.Remove(request.Device.InstanceId, nc, TrackedOverride.AlarmRecipientPriority);
@@ -385,19 +386,37 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
     public TimeSpan VerifyEvery { get; set; } = TimeSpan.FromMilliseconds(500);
 
     /// <summary>Release every override this session left in place. Returns (released, failed).</summary>
-    public async Task<(int Released, int Failed)> ReleaseAllAsync(CancellationToken ct = default)
+    public Task<(int Released, int Failed)> ReleaseAllAsync(CancellationToken ct = default) => ReleaseAsync(tracker.Active, ct);
+
+    /// <summary>Give these back: release, put back in service, un-mute, or take BACprobe off the recipient list. Never throws.</summary>
+    public async Task<(int Released, int Failed)> ReleaseAsync(IReadOnlyList<TrackedOverride> items, CancellationToken ct = default)
     {
         int ok = 0, bad = 0;
-        foreach (var o in tracker.Active)
+        foreach (var o in items)
         {
-            var outcome = o.IsAlarmRecipient
-                ? await ListenForAlarmsAsync(new Alarms.AlarmListenRequest(o.Device, o.DeviceName, [o.Point], Me ?? throw new InvalidOperationException(
-                    "BACprobe's address is unknown, so it cannot take itself off the recipient list."), Stop: true), ct)
+            // Take off exactly the entry that was added; one built from today's socket would have a different port and not match.
+            if (o.IsAlarmRecipient && (o.Recipient ?? Me) is null)
+            {
+                bad++; // nothing to send it with: it stays on the list (and in the tracker) so leaving still mentions it
+                continue;
+            }
+            WriteOutcome outcome;
+            try
+            {
+                outcome = o.IsAlarmRecipient
+                ? await ListenForAlarmsAsync(new Alarms.AlarmListenRequest(o.Device, o.DeviceName, [o.Point], (o.Recipient ?? Me)!, Stop: true), ct)
                 : o.IsMuted
                 ? await RunDeviceActionAsync(new DeviceActionRequest(o.Device, o.DeviceName, DeviceActionKind.Unmute, Password: o.Password), ct)
                 : o.IsOutOfService
                 ? await SetOutOfServiceAsync(new OutOfServiceRequest(o.Device, o.DeviceName, o.Point, o.ObjectName, TurnOn: false), ct)
                 : await ExecuteAsync(new WriteRequest(o.Device, o.DeviceName, o.Point, o.ObjectName, null, "release", o.Priority), ct);
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                // Never throw out of the leave path: count it as not released, so the tech is told and can go back.
+                bad++;
+                continue;
+            }
             if (outcome.Success) ok++; else bad++;
         }
         return (ok, bad);
