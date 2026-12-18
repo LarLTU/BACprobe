@@ -260,18 +260,18 @@ YABE-style batch (all checked against the simulator over UDP, and in the app by 
 Check this device (Dec 2026; checked against the simulator over UDP with the CLI for each case below, and the window by UI Automation at
 1038x547 DIP in light and dark; never against a real controller): `Discovery/DeviceCheck.cs` (pure records: `DeviceCheckTarget` (number +
 optional address; `TryParseAddress`: IPv4[:port] with four dotted parts, or an MS/TP MAC 0-254), `DeviceCheckOptions.For(sharedMedium)` (IP: 5
-reads, 3 pings, 2 s directed / 3 s broadcast wait; MS/TP: 3 reads, no ping, 3 s / 4 s; each Who-Is stops 1-1.5 s after its first I-Am so a
+reads, 3 pings, 3 s directed / 3 s broadcast wait (an I-Am later than the directed wait counts under the broadcast: an I-Am does not say which Who-Is it answers); MS/TP: 3 reads, no ping, 3 s / 4 s; each Who-Is stops 1-1.5 s after its first I-Am so a
 duplicate can still answer), `PingFacts`, `WhoIsFacts`, `ReadTry` (`Failed` sorts silence from a refusal with `BacnetFailure.IsTimeout`), `ReadTimings`
 (min/avg/max over answers and refusals, timeouts left out), `DeviceCheckFacts`, `DeviceCheckResult` (`Healthy` = nothing worse than Info, `Summary`,
 `ToText` in the CLI's finding layout), `DeviceCheckText` (step words shared by window, CLI and copied text)), `Discovery/DeviceCheckVerdict.Judge`
-(pure; the findings: duplicate number (same title as the network check), moved (not when the typed address is the router the I-Am came through),
+(pure; titles say "Device n", never the device's name, so a name cannot match a lesson rule; the findings: duplicate number (same title as the network check; one answer direct and one through a router is the Warning "answers from 2 places" instead), moved (not when the typed address is the router the I-Am came through),
 nothing at all / ping but no BACnet / its router answers ping, reads but no Who-Is, directed but no broadcast, broadcast but not directed (Info),
 Who-Is but reads time out (router wording when routed), missed k of n reads, "not device n" (UNKNOWN_OBJECT: another device at that address;
 then nothing else is claimed about device n), reads rejected as unknown service (the router wording when routed: what the simulated router
 does), refused, slow (`DeviceHealth.SlowResponse` 1 s; IP only: Info at 250 ms average; Info when only the max is 1 s+), System_Status not
 operational, no ping reply with BACnet working (Info), else "is answering normally" (no lesson); `ReadTarget` reads the expected address
 unless the device answered only elsewhere). `Discovery/DeviceChecker` (`DiscoveryService.CreateDeviceChecker()`, one per check: takes the BBMD
-registration as it is): with no address known the broadcast goes first so ping can use the address that answered; ping via
+registration as it is): when the I-Am shows a typed address was the router's, the check marks the device routed and the ping as the router's; with no address known the broadcast goes first so ping can use the address that answered; ping via
 `System.Net.NetworkInformation.Ping` (no elevation needed; for a routed device the router's IP, nothing on MS/TP); the directed Who-Is is encoded
 by hand with the address's RoutedSource/RoutedDestination in the NPDU (the library's `WhoIs(receiver)` puts no DNET in front, so it would reach
 only the router); the broadcast also goes through the BBMD when registered; I-Ams are caught on `OnIam` for that number only (they also land in
