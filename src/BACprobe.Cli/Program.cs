@@ -23,6 +23,7 @@ internal static partial class Program
           bacprobe job show  <site.bacprobe> [--device <n>] [--log]
           bacprobe job note  <site.bacprobe> --device <n> [--object <type:n>] --text "..."
           bacprobe export    (--device <instance> | --all) [--format csv|xlsx|ede] [--out <file>] [--force] [--bbmd <ip>]
+          bacprobe report    --job <site.bacprobe> [--out <report.html>] [--force]
           bacprobe routers   [--adapter <ip>] [--wait <seconds>]
           bacprobe bbmd      <ip[:port]> [--adapter <ip>] [--no-peers]
           bacprobe lesson    [<name>]
@@ -53,6 +54,9 @@ internal static partial class Program
                    (types: ai ao av bi bo bv msi mso msv, or names like analog-input). --property reads just one.
         export     Save a point list: csv, xlsx (Excel, with a Devices sheet) or ede. Default file: bacprobe-points-<time>.csv
                    in the current folder; an existing file is never overwritten without --force.
+        report     A handover report from a saved job: one HTML page (opens in any browser, prints cleanly) with what was found,
+                   what was changed (the job's write log), overridden and problem points, and notes. A live report, with the
+                   network check, alarms and what this session left in place, is made in the app: File > Handover report.
         routers    Ask for routers and list the networks each one says it can reach. 'discover' also prints a network map
                    (which devices are on which network) and flags networks that look wrong.
         bbmd       Read a BBMD's broadcast and foreign device tables (and each listed peer's broadcast table) and flag what looks
@@ -160,6 +164,7 @@ internal static partial class Program
                 "mstp-discover" => await MstpDiscoverAsync(opts),
                 "export" => await ExportAsync(opts),
                 "job" => await JobAsync(opts),
+                "report" => Report(opts),
                 "write" => await WriteAsync(opts),
                 "release" => await ReleaseAsync(opts),
                 "clock" => await ClockAsync(opts),

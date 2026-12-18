@@ -5,7 +5,7 @@ using BACprobe.Core.Learning;
 namespace BACprobe.App;
 
 /// <summary>The built-in lessons: a list on the left, the selected lesson on the right. One window, reused.</summary>
-public partial class LessonWindow : Window
+public partial class LessonWindow : Window, IToolWindow
 {
     private static LessonWindow? _open;
 

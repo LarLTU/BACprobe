@@ -20,6 +20,7 @@ public partial class App : Application
         };
         AppDomain.CurrentDomain.UnhandledException += (_, args) => CrashLog.Write(args.ExceptionObject as Exception, "fatal");
 
+        EscapeToClose.Register(); // Esc closes tool windows and drop-downs, in one place
         ThemeManager.Apply(AppSettings.Current.Theme); // before the first window, so it never flashes the wrong colours
         base.OnStartup(e);
     }

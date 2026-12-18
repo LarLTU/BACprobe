@@ -198,8 +198,8 @@ columns are proportional (2* : 5* : 3.5*, MinWidth 160/340/320). Object-list fix
 a few pixels when short of room) and the list scrolls sideways. The point detail is one ScrollViewer whose Grid height is `FillHeightConverter` = max(viewport,
 top part + 262: 240 for the properties plus the margins ActualHeight leaves out), so the properties fill the rest when there is room and the whole pane scrolls
 when not. A newly picked point starts at the top of the pane, and `OnPointScrollWheel` lets the wheel scroll the properties list until its end, then the pane
-(a DataGrid otherwise swallows every wheel turn). The occupied priority slots are listed under the value
-(`ObjectRow.OverrideTooltip`). Prompts scroll their text above fixed buttons. Learned: a top-level Fluent `MenuItem` is 48+ DIPs tall whatever its Padding/Height (setting
+(a DataGrid otherwise swallows every wheel turn). The priority array is a panel under the value (see "Priority panel" below;
+`ObjectRow.OverrideTooltip` is still the value's tooltip). Prompts scroll their text above fixed buttons. Learned: a top-level Fluent `MenuItem` is 48+ DIPs tall whatever its Padding/Height (setting
 Height collapses its header to 0), so a toolbar drop-down is a Button + Popup, not a Menu; a ComboBox with an explicit Width is clipped, not shrunk, when a panel gives it
 less (use MaxWidth/MinWidth); never put an implicit `Style TargetType="Button"` in local resources, it drops the Fluent look. Checking without a monitor: this PC's session is
 often a disconnected RDP session where WPF renders nothing (RenderTargetBitmap returns blank, CopyFromScreen fails) and the screen is only 1124 px wide, so the checks used a
@@ -297,3 +297,42 @@ App window fixes (Dec 2026 review; checked in the app against `simulate --first 
   throws ObjectDisposedException BEFORE reading the receive task, so the task's error is never observed and the finalizer reports it.
   The socket fields are private, so `App.xaml.cs` skips the crash file when `Core/BackgroundErrors.IsClosedSocketNoise` says every error
   is an aborted socket operation (anything else, or a mix, still gets a file). Six rescans: 6-8 entries before, none after.
+
+Priority panel, handover report, Esc (Dec 2026; checked in the app against `simulate --first 5001 --faults --stuck` by UI Automation, at 125%
+scaling on a real console session, not on real hardware):
+- Priority panel: `Browsing/PriorityPanel` (pure) builds the 16 slots (`PrioritySlotRow`: plain-English name, full-precision value with state names,
+  `InControl` = lowest occupied, `IsMine` from the tracker, `IsLifeSafety` 1/2/5/6) and `Lines(expandEmpty)`: occupied and own slots get a line,
+  runs of empty slots fold ("9–15 empty"); nothing when the array is not known (never "all empty"). App: `MainViewModel.RebuildPriorityPanel`
+  (called from `RefreshReleaseChoices`, so it follows selection, writes, tracker changes and live values; hidden for types without a priority array
+  and when properties loaded without one), `PriorityLineRow`, "All 16" toggle. Per-slot release is `ReleaseSlotCommand` -> `DoWriteAsync(release: true,
+  slot: n)`, the SAME path as the existing buttons: a slot this session wrote is "Release my override" (allowed in read-only mode), any other slot gets
+  the "Release another priority" warning (`NotMine`, refused in read-only mode). No new write path. "Release..." on other slots shows only when the
+  override form does; life-safety slots are always listed (the picker hides them only for writing). Rows are replaced only when they
+  change (records compared by value), so a live update never swaps a button out under the mouse. Known vs not read: `PriorityArrayRead`,
+  also set by a later answer (`ApplyLive`, `UpdateFrom`); job files save a read-but-empty array as `[]` and an unread one as NULL in
+  `objects.priority_slots` (no schema bump; older files kept NULL for both, so their empty points load as "not known").
+- Handover report: `Reporting/HandoverReport` (model, `HandoverInput.FromJob`) + `HandoverHtml.Render`: one self-contained HTML page (inline CSS,
+  no script, CSP `default-src 'none'; style-src 'unsafe-inline'`, print CSS), every string HTML-encoded with control/bidi characters shown as \uXXXX,
+  CSS classes only from a whitelist (`ClassFor`). Sections: header (saved-job banner), at a glance, Still in place (this visit's tracked overrides
+  first, then overrides at priority 8 or higher this visit did not write; from a saved job "Overridden points, as saved", since a job has no tracker),
+  changes made (this session's write log, blocked/failed shown as such, then the job's earlier entries), points to look at (`PointHealth` wording),
+  active alarms (last read in the Alarms window, with its time), network check and device health (last check), devices, notes, connection,
+  "Not included, and why" (every gap with a next step). App: File > Handover report... (`MainViewModel.Report.cs`; live: reads every device fresh
+  through `CollectAllAsync`; offline: the opened job's saved points; "This session" is the write log since the last job was opened;
+  alarms follow acknowledgements and live re-reads; the BBMD is the job's offline and the one the scan used live). CLI: `bacprobe report --job f [--out] [--force]` (saved job only; no live CLI
+  report). The app's offline report and the CLI's were identical apart from the time made. Table cells break between words; only the last
+  (long text) column may break anywhere.
+- Esc: `App/EscapeToClose` (one class handler on every Window, registered in `App.OnStartup`). Esc first closes an open drop-down/popup of the
+  window (not tooltips, context menus or ComboBox lists, which handle Esc themselves); otherwise it closes a window that implements `IToolWindow`
+  (Find, Watch, Compare, Alarms, Trend, Live trend, Chart, MS/TP monitor, MS/TP connect, Lessons, BBMD check), never the main window, and does
+  nothing while the event is handled, a modifier is held, the mouse is captured or a ComboBox list is open (an IME composing sends ImeProcessed, not
+  Escape). `IToolWindow.OnEscape()` lets a window with work to lose ask (`EscapeToClose.AskFirst`: the keep button is IsCancel and focused, so a
+  second Esc keeps it) or ignore: Live trend and Chart ask before discarding samples, MS/TP monitor asks while listening/detecting, Alarms ignores Esc
+  while busy, MS/TP connect ignores it during its listen (its Close button is no longer IsCancel), and the Watch list asks when a chart
+  opened from it has samples (WPF closes owned windows with their owner). Prompts: Esc = the IsCancel button; a prompt with
+  none closes with -1, and every caller maps -1 to the safe choice (Go back / Cancel / remind later), never a confirm.
+- Testing tip: this PC's console session renders WPF normally at 125% (DPI 120), but focus-steal prevention blocks SetForegroundWindow, so keys sent
+  with keybd_event go to another window. Post WM_KEYDOWN/WM_KEYUP to the window's HWND after putting focus inside it with UIA `SetFocus()`.
+  Owned tool windows and prompts are UIA DESCENDANTS of the main window, not children of the desktop. The Windows 11 file dialog's name box
+  ignores UIA ValuePattern and WM_SETTEXT; posted WM_CHAR to its Edit works for Open, and the Save dialog's suggested name can be accepted
+  with WM_COMMAND IDOK. Popups with StaysOpen=False close when the next command runs: open and check them in one script.

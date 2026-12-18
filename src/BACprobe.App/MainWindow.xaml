@@ -117,6 +117,9 @@
         <MenuItem Header="_Export this device..." Command="{Binding ExportSelectedCommand}" />
         <MenuItem Header="Export _all devices..." Command="{Binding ExportAllCommand}" />
         <Separator />
+        <MenuItem Header="_Handover report..." Command="{Binding MakeReportCommand}"
+                  ToolTip="Save a report for the next person or the customer: what was found, what was changed, and what is still overridden. Opens in any browser and prints cleanly." />
+        <Separator />
         <MenuItem Header="E_xit" Click="OnExit" />
       </MenuItem>
       <MenuItem Header="_Tools">
@@ -727,9 +730,86 @@
                        Visibility="{Binding SelectedObject.Override, Converter={StaticResource TextToVis}}" />
             <TextBlock Text="{Binding SelectedObject.Status}" Foreground="{DynamicResource FaultBrush}" FontWeight="SemiBold" TextWrapping="Wrap"
                        ToolTip="{Binding SelectedObject.StatusTooltip}" Visibility="{Binding SelectedObject.Status, Converter={StaticResource TextToVis}}" />
-            <!-- Every occupied priority slot, here and not only in the properties below, so it is seen without scrolling -->
-            <TextBlock Text="{Binding SelectedObject.OverrideTooltip}" TextWrapping="Wrap" Opacity="0.8" Margin="0,2,0,0"
-                       AutomationProperties.Name="Priority array" Visibility="{Binding SelectedObject.OverrideTooltip, Converter={StaticResource TextToVis}}" />
+            <!-- The priority array at a glance: every slot, who is in control, what this session wrote, and what the point does once all
+                 are released. Empty runs fold into one line so it stays short at 1093x580. Releases go through the same confirmations
+                 as the override form (ReleaseSlotCommand -> DoWriteAsync); life-safety slots are always shown here, the picker only hides
+                 them for writing. -->
+            <Border Margin="0,8,0,0" Padding="10,6,10,8" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1" CornerRadius="6"
+                    Visibility="{Binding ShowPriorityPanel, Converter={StaticResource BoolToVis}}" AutomationProperties.Name="Priority array">
+              <StackPanel>
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Content="All 16" IsChecked="{Binding ShowAllPrioritySlots}" MinWidth="0" Margin="8,0,0,0"
+                            AutomationProperties.Name="Show all 16 priority slots"
+                            ToolTip="List every slot on its own line instead of folding empty ones together." />
+                  <TextBlock Text="Priority array" Style="{DynamicResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+                </DockPanel>
+                <TextBlock Text="{Binding PrioritySummary}" TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,4" AutomationProperties.AutomationId="PrioritySummary" />
+                <ItemsControl ItemsSource="{Binding PriorityLines}" Focusable="False" AutomationProperties.Name="Priority slots">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type app:PriorityLineRow}">
+                      <Grid MinHeight="26" AutomationProperties.Name="{Binding Description}" ToolTip="{Binding Description}">
+                        <Grid.Style>
+                          <Style TargetType="Grid">
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding IsEmptyRun}" Value="True"><Setter Property="Opacity" Value="0.55" /></DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </Grid.Style>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="18" />
+                          <ColumnDefinition Width="38" />
+                          <ColumnDefinition Width="*" MinWidth="40" />
+                          <ColumnDefinition Width="Auto" />
+                          <ColumnDefinition Width="Auto" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <!-- In control: a marker and bold text -->
+                        <TextBlock Grid.Column="0" Text="▶" VerticalAlignment="Center" Foreground="{DynamicResource OverrideBrush}"
+                                   Visibility="{Binding InControl, Converter={StaticResource BoolToVis}}" ToolTip="In control: the point has this slot's value" />
+                        <TextBlock Grid.Column="1" Text="{Binding NumberText}" VerticalAlignment="Center">
+                          <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                              <Style.Triggers>
+                                <DataTrigger Binding="{Binding InControl}" Value="True"><Setter Property="FontWeight" Value="SemiBold" /></DataTrigger>
+                                <DataTrigger Binding="{Binding IsLifeSafety}" Value="True"><Setter Property="Foreground" Value="{DynamicResource AlarmBrush}" /></DataTrigger>
+                              </Style.Triggers>
+                            </Style>
+                          </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Grid.Column="2" Text="{Binding NameText}" VerticalAlignment="Center" Opacity="0.75" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                        <TextBlock Grid.Column="3" Text="{Binding ValueText}" VerticalAlignment="Center" MaxWidth="140" TextTrimming="CharacterEllipsis">
+                          <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                              <Style.Triggers>
+                                <DataTrigger Binding="{Binding InControl}" Value="True"><Setter Property="FontWeight" Value="SemiBold" /></DataTrigger>
+                              </Style.Triggers>
+                            </Style>
+                          </TextBlock.Style>
+                        </TextBlock>
+                        <Border Grid.Column="4" Margin="6,0,0,0" Padding="5,0" CornerRadius="3" VerticalAlignment="Center" BorderThickness="1"
+                                BorderBrush="{DynamicResource OverrideBrush}" Visibility="{Binding IsMine, Converter={StaticResource BoolToVis}}"
+                                ToolTip="This session wrote this slot">
+                          <TextBlock Text="you" FontSize="11" Foreground="{DynamicResource OverrideBrush}" />
+                        </Border>
+                        <StackPanel Grid.Column="5" Orientation="Horizontal" Margin="6,0,0,0">
+                          <Button Content="Release mine" Padding="8,1" MinWidth="0" MinHeight="0" FontSize="12" VerticalAlignment="Center"
+                                  Command="{Binding DataContext.ReleaseSlotCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                  CommandParameter="{Binding Priority}" Visibility="{Binding CanReleaseMine, Converter={StaticResource BoolToVis}}"
+                                  AutomationProperties.Name="{Binding Priority, StringFormat='Release my override at priority {0}'}"
+                                  ToolTip="Give back the override this session wrote at this priority. Asks to confirm first, and says what the point goes back to." />
+                          <Button Content="Release..." Padding="8,1" MinWidth="0" MinHeight="0" FontSize="12" VerticalAlignment="Center"
+                                  Command="{Binding DataContext.ReleaseSlotCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                  CommandParameter="{Binding Priority}" Visibility="{Binding CanReleaseOther, Converter={StaticResource BoolToVis}}"
+                                  AutomationProperties.Name="{Binding Priority, StringFormat='Release priority {0} (not set by you)'}"
+                                  ToolTip="Clear a priority this session did not write. Whoever set it loses that command; the confirmation warns you first." />
+                        </StackPanel>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="{Binding PriorityReleasedText}" TextWrapping="Wrap" Opacity="0.75" Margin="0,4,0,0" AutomationProperties.AutomationId="PriorityReleased" />
+              </StackPanel>
+            </Border>
 
             <WrapPanel Margin="0,10,0,0">
               <Button Content="Trend live..." Padding="12,4" Margin="0,0,6,6" Command="{Binding TrendLiveCommand}" AutomationProperties.Name="Trend live"

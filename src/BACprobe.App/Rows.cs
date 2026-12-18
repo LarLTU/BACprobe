@@ -93,6 +93,28 @@ public sealed record StateChoice(string Label, string Text);
 /// <summary>An occupied priority slot this session did not write, offered under "Release another priority": "16 (Default (lowest)) = 72.0".</summary>
 public sealed record PrioritySlotChoice(int Priority, string Label);
 
+/// <summary>
+/// One line of the priority panel, with which release it offers: "Release mine" for a slot this session wrote (also in read-only mode:
+/// giving control back is cleanup), "Release..." for someone else's slot (only when writing is allowed). Both go through the same
+/// confirmations as the override form.
+/// </summary>
+public sealed record PriorityLineRow(PriorityPanelLine Line, bool CanReleaseMine, bool CanReleaseOther)
+{
+    public int Priority => Line.First;
+    public string NumberText => Line.NumberText;
+    public string NameText => Line.NameText;
+    public string ValueText => Line.ValueText;
+    public bool IsEmptyRun => Line.IsEmptyRun;
+    public bool InControl => Line.Slot?.InControl == true;
+    public bool IsMine => Line.Slot?.IsMine == true;
+    /// <summary>An occupied life-safety slot (1, 2, 5, 6): marked, since the write picker normally hides these.</summary>
+    public bool IsLifeSafety => Line.Slot is { IsOccupied: true, IsLifeSafety: true };
+    public string Description => Line.Description;
+
+    /// <summary>What a screen reader says for the line (the items control reads its items' text).</summary>
+    public override string ToString() => Description;
+}
+
 public sealed class ObjectRow(ObjectSummary s) : ObservableObject
 {
     private ObjectSummary _s = s;

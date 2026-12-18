@@ -27,4 +27,19 @@ public class ObjectSummaryUpdateTests
         s.UpdateFrom(new ObjectSummary { Id = s.Id, PriorityArrayRead = true });
         Assert.False(s.IsOverridden);
     }
+
+    [Fact]
+    public void A_later_answer_marks_the_priority_array_read_so_empty_means_nothing_is_set()
+    {
+        var live = new ObjectSummary { Id = new BacnetObjectId(BacnetObjectTypes.OBJECT_ANALOG_OUTPUT, 1), PresentValue = "50" };
+        Assert.False(live.PriorityArrayRead);
+        Assert.True(live.ApplyLive("50", [])); // the answer itself is news: the slots went from unknown to known-empty
+        Assert.True(live.PriorityArrayRead);
+        Assert.False(live.ApplyLive("50", null)); // a poll without the array changes nothing
+
+        var refreshed = new ObjectSummary { Id = live.Id };
+        refreshed.UpdateFrom(new ObjectSummary { Id = live.Id, PriorityArrayRead = true });
+        Assert.True(refreshed.PriorityArrayRead);
+    }
+
 }

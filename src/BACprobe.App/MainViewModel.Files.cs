@@ -225,6 +225,7 @@ public sealed partial class MainViewModel
         OpenRecentJobCommand.NotifyCanExecuteChanged();
         ScanCommand.NotifyCanExecuteChanged();
         SaveJobCommand.NotifyCanExecuteChanged();
+        MakeReportCommand.NotifyCanExecuteChanged();
         ExportAllCommand.NotifyCanExecuteChanged();
         ExportSelectedCommand.NotifyCanExecuteChanged();
         ConnectMstpCommand.NotifyCanExecuteChanged();
@@ -269,6 +270,7 @@ public sealed partial class MainViewModel
         Watch.Load(job.AllWatch);
         OnPropertyChanged(nameof(WatchButtonText));
         Note.Target(SelectedDevice, SelectedObject);
+        _openedJob = job.Info;
         _baseline = job.Devices;
         _baselineName = job.Info.Name;
         ClearNetworkCheck();
@@ -278,6 +280,7 @@ public sealed partial class MainViewModel
         _jobCreated = job.Info.CreatedAt;
         _persistedLog = [.. job.WriteLog];
         _sessionLogSaved = _log.Entries.Count;
+        _visitLogStart = _log.Entries.Count;
         WriteLogLines.Clear();
         foreach (var e in job.WriteLog) WriteLogLines.Add(e.Text);
 

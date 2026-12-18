@@ -40,6 +40,15 @@ public partial class PromptWindow : Window
             };
             ButtonPanel.Children.Add(b);
         }
+        // Esc is the cancel button (WPF presses the IsCancel one). A prompt with none still closes on Esc, with no choice made (-1):
+        // every caller treats -1 as backing out (Cancel, Go back, Decide later, Remind me), never as a confirm.
+        if (!buttons.Any(b => b.IsCancel))
+            KeyDown += (_, e) =>
+            {
+                if (e.Key != System.Windows.Input.Key.Escape || e.Handled || System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.None) return;
+                e.Handled = true;
+                Close();
+            };
         _expected = content.TypeToConfirm;
         if (_expected is not null && ButtonPanel.Children.Count > 0) ButtonPanel.Children[0].IsEnabled = false; // until the number is typed
         Loaded += (_, _) =>

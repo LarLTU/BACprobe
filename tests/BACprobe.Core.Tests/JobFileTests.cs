@@ -411,4 +411,19 @@ public sealed class JobFileTests : IDisposable
         File.Delete(path); // throws if a pooled connection still holds the file
         Assert.False(File.Exists(path));
     }
+
+    [Fact]
+    public void A_priority_array_read_as_empty_stays_known_and_one_never_read_stays_unknown()
+    {
+        var read = new BACprobe.Core.Browsing.ObjectSummary
+            { Id = new BacnetObjectId(BacnetObjectTypes.OBJECT_ANALOG_VALUE, 1), Name = "Read", PriorityArrayRead = true };
+        var unread = new BACprobe.Core.Browsing.ObjectSummary { Id = new BacnetObjectId(BacnetObjectTypes.OBJECT_ANALOG_VALUE, 2), Name = "Unread" };
+        var path = P("known.bacprobe");
+        JobFile.Save(path, Job([Device(1, "A", SavedObject.From(read), SavedObject.From(unread))]));
+
+        var back = JobFile.Load(path).Devices[0].Objects;
+        Assert.True(back.Single(o => o.Instance == 1).ToSummary().PriorityArrayRead); // empty, and known to be empty
+        Assert.False(back.Single(o => o.Instance == 2).ToSummary().PriorityArrayRead); // never read: the panel must not say "all empty"
+    }
+
 }

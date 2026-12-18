@@ -84,9 +84,62 @@ public sealed partial class MainViewModel
 
     private bool CanReleaseOther => ShowOverridePanel && SelectedOtherSlot is not null;
 
+    // The priority panel: all 16 slots of the selected point at a glance, each with the release it allows (same paths as the form).
+    public ObservableCollection<PriorityLineRow> PriorityLines { get; } = [];
+    [ObservableProperty] private bool _showPriorityPanel;
+    [ObservableProperty] private string _prioritySummary = "";
+    [ObservableProperty] private string _priorityReleasedText = "";
+
+    /// <summary>List every slot instead of folding empty runs ("9-15 empty") into one line.</summary>
+    [ObservableProperty] private bool _showAllPrioritySlots;
+
+    partial void OnShowAllPrioritySlotsChanged(bool value) => RebuildPriorityPanel();
+    partial void OnCanWriteSelectedChanged(bool value) => RebuildPriorityPanel();
+
+    /// <summary>
+    /// Rebuild the panel from the selected point's summary (kept current by live values), this session's tracked overrides and the
+    /// Relinquish Default from the properties panel. Hidden for points that cannot have a priority array, and for ones whose properties
+    /// came back without one (not commandable).
+    /// </summary>
+    private void RebuildPriorityPanel()
+    {
+        var o = SelectedObject?.Summary;
+        var noArray = Properties.Count > 0 && !CanWriteSelected;
+        ShowPriorityPanel = o is not null && PriorityArrayInfo.MayHavePriorityArray(o.Id.type) && !noArray;
+        if (!ShowPriorityPanel || o is null)
+        {
+            PriorityLines.Clear();
+            return;
+        }
+
+        var mine = MyOverridesOnSelected.Select(t => t.Priority).ToList();
+        var known = o.PriorityArrayRead || o.PrioritySlots.Count > 0; // a saved job keeps "read" too (empty list vs not read)
+        var panel = PriorityPanel.Build(o, mine, known, RelinquishDefaultText);
+        var rows = panel.Lines(ShowAllPrioritySlots).Select(line => new PriorityLineRow(line,
+            CanReleaseMine: line.Slot?.IsMine == true && CanWriteSelected,
+            CanReleaseOther: line.Slot is { IsOccupied: true, IsMine: false } && ShowOverridePanel)).ToList();
+        // Live values call this on every update of the selected point: only replace the rows when they changed, so a button
+        // the tech is pressing or tabbing to is not swapped out under them (the rows are records, compared by value).
+        if (!rows.SequenceEqual(PriorityLines))
+        {
+            PriorityLines.Clear();
+            foreach (var row in rows) PriorityLines.Add(row);
+        }
+        PrioritySummary = panel.Summary;
+        PriorityReleasedText = panel.ReleasedText;
+    }
+
+    /// <summary>
+    /// Release one slot from the priority panel: this session's own slot goes the "Release my override" way, any other the
+    /// "Release another priority" way (its own warning, refused in read-only mode). No new write path: both are <see cref="DoWriteAsync"/>.
+    /// </summary>
+    [RelayCommand]
+    private Task ReleaseSlotAsync(int priority) => DoWriteAsync(release: true, slot: priority);
+
     /// <summary>Rebuild the release choices for the selected point: after selecting it, after a write, and when its priority array changes.</summary>
     private void RefreshReleaseChoices()
     {
+        RebuildPriorityPanel();
         var mine = MyOverridesOnSelected.Select(o => o.Priority).ToHashSet();
         var keep = SelectedOtherSlot?.Priority;
         OtherSlots.Clear();
@@ -131,6 +184,7 @@ public sealed partial class MainViewModel
         AppSettings.Update(s => s with { ReadOnly = value });
         if (_writer is not null) _writer.ReadOnly = value;
         OnPropertyChanged(nameof(ShowOutOfServicePanel));
+        RebuildPriorityPanel(); // which releases the panel offers follows the switch
         ReadOnlyModeChanged?.Invoke();
     }
 
@@ -185,24 +239,22 @@ public sealed partial class MainViewModel
     private Task ReleaseSelectedAsync() => DoWriteAsync(release: true);
 
     [RelayCommand(CanExecute = nameof(CanReleaseOther))]
-    private Task ReleaseOtherAsync() => DoWriteAsync(release: true, otherPriority: SelectedOtherSlot?.Priority);
+    private Task ReleaseOtherAsync() => SelectedOtherSlot is { } slot ? DoWriteAsync(release: true, slot: slot.Priority) : Task.CompletedTask;
 
-    /// <param name="otherPriority">Release this priority although this session did not write it (Release another priority).</param>
-    private async Task DoWriteAsync(bool release, int? otherPriority = null)
+    /// <param name="slot">
+    /// For a release: exactly this priority (Release another priority, or a line of the priority panel). Whether it is this session's
+    /// own override is decided from the tracker, never from where the click came from.
+    /// </param>
+    private async Task DoWriteAsync(bool release, int? slot = null)
     {
         var row = SelectedObject;
         var deviceRow = SelectedDevice;
         if (_writer is null || _svc is null || row is null || deviceRow is null) return;
-        if (ReadOnlyMode && (!release || otherPriority is not null))
-        {
-            Status = "Read-only mode is on, so nothing was written. Switch Read-only off in the toolbar to make changes.";
-            return;
-        }
         // A write uses the picker. Release my override uses the priority this session wrote, never the picker's: the picker may have
         // been moved since, and releasing the wrong slot clears someone else's command and leaves ours in place.
         int priority;
         if (!release) priority = SelectedPriority.Number;
-        else if (otherPriority is { } other) priority = other;
+        else if (slot is { } chosen) priority = chosen;
         else if (MyOverridesOnSelected is [var mine, ..]) priority = mine.Priority;
         else
         {
@@ -210,6 +262,12 @@ public sealed partial class MainViewModel
             return;
         }
         var notMine = release && !MyOverridesOnSelected.Any(o => o.Priority == priority);
+        // Read-only: only giving back this session's own override is allowed (DeviceWriter.ReadOnly enforces the same where the write happens).
+        if (ReadOnlyMode && (!release || notMine))
+        {
+            Status = "Read-only mode is on, so nothing was written. Switch Read-only off in the toolbar to make changes.";
+            return;
+        }
 
         var obj = row.Summary;
         BacnetValue? value = null;

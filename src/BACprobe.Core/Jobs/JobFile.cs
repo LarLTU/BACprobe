@@ -302,20 +302,23 @@ public static class JobFile
 
     private sealed record SlotDto(int P, string V);
 
+    // NULL = the priority array was not read; "[]" = read and empty. Files saved before this kept NULL for both, so a point with no
+    // slots in them loads as "not known" rather than claiming the array was empty.
     private static string? SlotsToJson(IReadOnlyList<PrioritySlot>? slots) =>
-        slots is null or { Count: 0 } ? null : JsonSerializer.Serialize(slots.Select(s => new SlotDto(s.Priority, s.ValueText)));
+        slots is null ? null : JsonSerializer.Serialize(slots.Select(s => new SlotDto(s.Priority, s.ValueText)));
 
-    /// <summary>The file may come from anywhere: bad JSON means "no slots", never a crash.</summary>
-    private static List<PrioritySlot> SlotsFromJson(string? json)
+    /// <summary>The file may come from anywhere: bad JSON means "not known", never a crash.</summary>
+    private static List<PrioritySlot>? SlotsFromJson(string? json)
     {
-        if (string.IsNullOrEmpty(json)) return [];
+        if (string.IsNullOrEmpty(json)) return null;
         try
         {
             return JsonSerializer.Deserialize<List<SlotDto>>(json)?
                 .Where(d => d is { P: >= 1 and <= 16, V: not null })
-                .Select(d => new PrioritySlot(d.P, d.V)).ToList() ?? [];
+                .DistinctBy(d => d.P) // a hand-edited file may repeat a slot; the first one wins
+                .Select(d => new PrioritySlot(d.P, d.V)).ToList();
         }
-        catch (JsonException) { return []; }
+        catch (JsonException) { return null; }
     }
 
     private static string? NamesToJson(IReadOnlyList<string?>? names) =>

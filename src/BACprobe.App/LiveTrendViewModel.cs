@@ -18,6 +18,9 @@ public sealed partial class LiveTrendViewModel : ObservableObject, IDisposable
     private const int MaxRowsShown = 500;
 
     private readonly LiveTrend _trend;
+
+    /// <summary>Samples taken so far (closing the window discards them).</summary>
+    public int SampleCount => _trend.Count;
     private readonly LiveTrendSampler _sampler;
     private readonly ObjectSummary _point;
     private readonly string _deviceName;

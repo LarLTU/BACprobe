@@ -90,6 +90,7 @@ public sealed partial class MainViewModel
             _writer = AttachWriter(svc.CreateWriter(_log, _overrides, ReadOnlyMode));
             CanUseLive = true;
             BbmdStatus = "";
+            _connectionBbmd = null;
             SetMstp(choice);
             await DiscoverMstpAsync(svc, low, high);
         }
@@ -130,6 +131,7 @@ public sealed partial class MainViewModel
     private void BeginNewConnection(bool keepConnection = false)
     {
         ClearNetworkCheck();
+        _openedJob = null;
         StopLive();
         CanUseLive = keepConnection;
         ConnectionReset?.Invoke();

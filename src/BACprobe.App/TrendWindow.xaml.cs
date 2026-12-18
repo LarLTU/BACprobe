@@ -4,7 +4,7 @@ using BACprobe.Core.Export;
 namespace BACprobe.App;
 
 /// <summary>A trend log's history as a chart and a table. Opens next to the main window and can stay open while you keep working.</summary>
-public partial class TrendWindow : Window
+public partial class TrendWindow : Window, IToolWindow
 {
     public TrendWindow(TrendViewModel viewModel)
     {
