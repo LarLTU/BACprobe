@@ -134,9 +134,9 @@ public static class BacnetNames
             case BacnetApplicationTags.BACNET_APPLICATION_TAG_NULL:
                 return "(null)";
             case BacnetApplicationTags.BACNET_APPLICATION_TAG_REAL:
-                return Convert.ToSingle(v.Value, CultureInfo.InvariantCulture).ToString("0.##", CultureInfo.InvariantCulture);
+                return NumberText.Full(Convert.ToSingle(v.Value, CultureInfo.InvariantCulture)); // full precision: lists round with NumberText.ForDisplay
             case BacnetApplicationTags.BACNET_APPLICATION_TAG_DOUBLE:
-                return Convert.ToDouble(v.Value, CultureInfo.InvariantCulture).ToString("0.##", CultureInfo.InvariantCulture);
+                return NumberText.Full(Convert.ToDouble(v.Value, CultureInfo.InvariantCulture));
             case BacnetApplicationTags.BACNET_APPLICATION_TAG_BOOLEAN:
                 return v.Value is true ? "true" : "false";
             case BacnetApplicationTags.BACNET_APPLICATION_TAG_OBJECT_ID when v.Value is BacnetObjectId oid:

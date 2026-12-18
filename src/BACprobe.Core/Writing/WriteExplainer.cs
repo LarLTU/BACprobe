@@ -39,7 +39,8 @@ public static partial class WriteExplainer
     // ---------- the write was refused ----------
 
     /// <summary>Explain a refused write. <paramref name="probe"/> may be null or unreachable; the explanation says what it could not check.</summary>
-    public static PromptContent ExplainFailure(WriteRequest req, string message, PointProbe? probe)
+    /// <param name="timedOut">The device never answered (see <see cref="BacnetFailure.IsTimeout"/>); null = judge from <paramref name="message"/> alone.</param>
+    public static PromptContent ExplainFailure(WriteRequest req, string message, PointProbe? probe, bool? timedOut = null)
     {
         var facts = BaseFacts(req);
         facts.Add(new("Device said", DeviceSaid(message)));
@@ -48,7 +49,7 @@ public static partial class WriteExplainer
         string headline, cause, next;
         string? warning = null;
 
-        if (Has(message, "timeout"))
+        if (timedOut ?? BacnetFailure.IsTimeoutMessage(message))
         {
             headline = "The device did not answer the write";
             cause = "The network dropped, or the controller is busy. The write may or may not have happened.";

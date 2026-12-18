@@ -86,7 +86,7 @@ public static class PointExporter
     [
         d.Device.InstanceId, text(d.Name), d.Device.AddressText,
         BacnetNames.ObjectTypeName(o.Id.type), o.Id.instance, text(o.Name),
-        text(o.Description), text(o.DisplayValue), text(o.Units),
+        text(o.Description), text(o.FullValue), text(o.Units), // full precision: an export is data, not a screen
         IsUsuallyWritable(o.Id.type) ? "Yes" : "No",
         o.ProblemText, // "Fault: open loop", "Out of service"; empty for a healthy point (BACprobe's own words, not device text)
     ];

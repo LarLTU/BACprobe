@@ -74,6 +74,89 @@ public class TrendTests
         Assert.Null(ex);
     }
 
+    // --- records the library cannot decode ---
+
+    // Built by hand: the library cannot encode these (it throws for "any", and writes no value at all for null).
+    private static byte[] Stamp(int minute)
+    {
+        var t = T0.AddMinutes(minute);
+        return [0x0E, 0xA4, (byte)(t.Year - 1900), (byte)t.Month, (byte)t.Day, 0xFF, 0xB4, (byte)t.Hour, (byte)t.Minute, (byte)t.Second, 0, 0x0F];
+    }
+
+    private static byte[] AnyRecord(int minute, byte flagBits = 0) =>
+        [.. Stamp(minute), 0x1E, 0xAE, 0x21, 0x05, 0xAF, 0x1F, .. (flagBits == 0 ? Array.Empty<byte>() : [0x2A, 0x04, flagBits])];
+
+    private static byte[] NullRecord(int minute) => [.. Stamp(minute), 0x1E, 0x78, 0x1F];
+
+    [Fact]
+    public void An_any_value_record_is_kept_as_raw_and_the_rest_of_the_page_still_decodes()
+    {
+        var page = TrendRecordDecoder.DecodePage([.. Encode(Real(0, 70f)), .. AnyRecord(1, 0x40), .. Encode(Real(2, 72f))]);
+        Assert.Equal(0, page.UnreadableBytes);
+        Assert.Equal(3, page.Records.Count);
+        Assert.Equal([70.0, 72.0], page.Records.Where(r => r.IsValue).Select(r => r.Number!.Value));
+        var any = page.Records[1];
+        Assert.Equal(TrendRecordKind.Other, any.Kind);
+        Assert.Equal(T0.AddMinutes(1), any.Time);
+        Assert.Contains("raw 2105", any.Text);
+        Assert.Equal("fault", any.Flags);
+        Assert.Null(any.Number);
+    }
+
+    [Fact]
+    public void A_null_record_says_no_value_instead_of_breaking_the_page()
+    {
+        // The library's decoder skips one byte too many after a null, which used to lose every record after it.
+        var page = TrendRecordDecoder.DecodePage([.. Encode(Real(0, 70f)), .. NullRecord(1), .. Encode(Real(2, 72f))]);
+        Assert.Equal(3, page.Records.Count);
+        Assert.Contains("no value", page.Records[1].Text);
+        Assert.Equal(72.0, page.Records[2].Number);
+    }
+
+    [Fact]
+    public void An_unknown_record_type_is_kept_with_its_type_number()
+    {
+        byte[] vendor = [.. Stamp(1), 0x1E, 0xB9, 0x07, 0x1F]; // context tag 11: not in the standard's list
+        var page = TrendRecordDecoder.DecodePage([.. vendor, .. Encode(Real(2, 72f))]);
+        Assert.Equal(2, page.Records.Count);
+        Assert.Contains("type 11", page.Records[0].Text);
+        Assert.Contains("raw 07", page.Records[0].Text);
+        Assert.True(page.Records[1].IsValue);
+    }
+
+    [Fact]
+    public void Bytes_that_cannot_be_split_into_records_are_counted_not_hidden()
+    {
+        byte[] cut = [.. Encode(Real(0, 70f)), .. Encode(Real(1, 71f))[..7]]; // the second record is cut short
+        var page = TrendRecordDecoder.DecodePage(cut);
+        Assert.Single(page.Records);
+        Assert.Equal(7, page.UnreadableBytes);
+    }
+
+    [Fact]
+    public void Lost_records_still_move_the_read_position_past_them()
+    {
+        var two = new TrendPage([V(0, 1), V(1, 2)], 0);
+        Assert.Equal((2u, 0), two.Account(2));
+        // The device said 5, only 2 could be split out: the 3 others are lost, and the next page starts after all 5.
+        Assert.Equal((5u, 3), new TrendPage([V(0, 1), V(1, 2)], 30).Account(5));
+        // The device's count is no help (0): still step over the bad record instead of asking for it again forever.
+        Assert.Equal((1u, 1), new TrendPage([], 12).Account(0));
+        Assert.Equal((0u, 0), new TrendPage([], 0).Account(0));
+    }
+
+    [Fact]
+    public void History_problems_say_how_many_and_what_to_do()
+    {
+        var other = new TrendRecord(T0, TrendRecordKind.Other, "not shown", null, "");
+        Assert.Null(new TrendHistory([V(0, 1)], 0).Problem);
+        var p = new TrendHistory([V(0, 1), other], 3).Problem!;
+        Assert.Contains("3 record(s) could not be decoded", p);
+        Assert.Contains("1 record(s) hold a kind of value BACprobe cannot show", p);
+        Assert.Contains("Likely cause:", p);
+        Assert.Contains("Next step:", p);
+    }
+
     // --- summary and chart maths ---
 
     private static TrendRecord V(int minute, double v) => new(T0.AddMinutes(minute), TrendRecordKind.Value, v.ToString(), v, "");

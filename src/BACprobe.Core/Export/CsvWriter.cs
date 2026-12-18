@@ -1,4 +1,5 @@
 using System.Text;
+using BACprobe.Core.Browsing;
 
 namespace BACprobe.Core.Export;
 
@@ -7,13 +8,18 @@ public static class CsvWriter
 {
     /// <summary>
     /// Names and descriptions are chosen by whoever programmed the device. Excel treats a cell starting with
-    /// = + - @ (or tab/CR) as a formula, so such text is prefixed with an apostrophe.
+    /// = + - @ (or tab/CR) as a formula, so such text is prefixed with an apostrophe. A plain number ("-40", "-1.5E-3")
+    /// is left alone: it cannot run anything, and the apostrophe would turn it into text in the spreadsheet.
     /// </summary>
     public static string SafeText(string? text)
     {
         var t = StripControl(text ?? "");
+        if (IsPlainNumber(t)) return t;
         return t.Length > 0 && t[0] is '=' or '+' or '-' or '@' or '\t' or '\r' ? "'" + t : t;
     }
+
+    /// <summary>Strictly a plain number (see <see cref="NumberText.IsPlainNumber"/>).</summary>
+    public static bool IsPlainNumber(string text) => NumberText.IsPlainNumber(text);
 
     /// <summary>Remove characters that are not valid in XML/CSV text (device strings can contain anything).</summary>
     public static string StripControl(string text)

@@ -30,16 +30,25 @@ public sealed class ObjectSummary
     /// <summary>The device's names for this point's states (see <see cref="StateText"/>); null if it gave none.</summary>
     public IReadOnlyList<string?>? StateNames { get; set; }
 
-    /// <summary>Present value with its state name when the device gave one, e.g. "Occupied (2)" or "On (Active)".</summary>
-    public string DisplayValue => StateText.Label(Id.type, PresentValue, StateNames);
+    /// <summary>
+    /// Present value as shown in lists, with its state name when the device gave one: "Occupied (2)", "On (Active)", or a number
+    /// rounded for reading (72.125 shows as 72.13). <see cref="PresentValue"/> itself keeps the device's full precision.
+    /// </summary>
+    public string DisplayValue => StateText.Label(Id.type, NumberText.ForDisplay(PresentValue), StateNames);
 
-    /// <summary>One slot as shown to the user, with the state name: "8 (Manual Operator) = Standby (3)".</summary>
+    /// <summary>Present value at full precision, with its state name: for exports, comparisons and the properties panel.</summary>
+    public string FullValue => StateText.Label(Id.type, PresentValue, StateNames);
+
+    /// <summary>One slot as shown to the user, with the state name: "8 (Manual Operator) = Standby (3)". Numbers are rounded for reading.</summary>
     public string SlotText(PrioritySlot slot) =>
-        $"{slot.Priority} ({BacnetNames.PriorityName(slot.Priority)}) = {StateText.Label(Id.type, slot.ValueText, StateNames)}";
+        $"{slot.Priority} ({BacnetNames.PriorityName(slot.Priority)}) = {Shown(slot.ValueText)}";
 
-    /// <summary>The whole priority array as shown in the properties panel.</summary>
+    /// <summary>The whole priority array as shown in the properties panel, at full precision.</summary>
     public string PriorityArrayText =>
-        PrioritySlots.Count == 0 ? "no overrides (all 16 slots empty)" : string.Join("; ", PrioritySlots.Select(SlotText));
+        PrioritySlots.Count == 0 ? "no overrides (all 16 slots empty)"
+            : string.Join("; ", PrioritySlots.Select(s => $"{s.Priority} ({BacnetNames.PriorityName(s.Priority)}) = {StateText.Label(Id.type, s.ValueText, StateNames)}"));
+
+    private string Shown(string? value) => StateText.Label(Id.type, NumberText.ForDisplay(value), StateNames);
 
     /// <summary>
     /// What the point should do once priority <paramref name="releasing"/> is emptied, in words, from the priority array as last read:
@@ -53,9 +62,9 @@ public sealed class ObjectSummary
         var winner = PrioritySlots.MinBy(s => s.Priority)!;
         if (winner.Priority < releasing)
             return $"No change for now: priority {winner.Priority} ({BacnetNames.PriorityName(winner.Priority)}) is in control, at " +
-                   $"{StateText.Label(Id.type, winner.ValueText, StateNames)}.";
+                   $"{Shown(winner.ValueText)}.";
         if (PrioritySlots.Where(s => s.Priority != releasing).MinBy(s => s.Priority) is { } next)
-            return $"{StateText.Label(Id.type, next.ValueText, StateNames)}, from priority {next.Priority} ({BacnetNames.PriorityName(next.Priority)}).";
+            return $"{Shown(next.ValueText)}, from priority {next.Priority} ({BacnetNames.PriorityName(next.Priority)}).";
         return relinquishDefault is { Length: > 0 } rd
             ? $"{rd}, its Relinquish Default (the value it uses when no priority holds it)."
             : "Its Relinquish Default (the value it uses when no priority holds it).";
@@ -136,8 +145,11 @@ public sealed class ObjectSummary
 
     public string TypeName => BacnetNames.ObjectTypeName(Id.type);
     public string Label => BacnetNames.ObjectLabel(Id);
-    /// <summary>Present value with units or state name, e.g. "72.4 °F" or "Occupied (2)".</summary>
+    /// <summary>Present value with units or state name, e.g. "72.4 °F" or "Occupied (2)"; numbers rounded for reading.</summary>
     public string ValueText => string.IsNullOrEmpty(Units) ? DisplayValue : $"{DisplayValue} {Units}";
+
+    /// <summary>Like <see cref="ValueText"/> at full precision.</summary>
+    public string FullValueText => string.IsNullOrEmpty(Units) ? FullValue : $"{FullValue} {Units}";
 }
 
 /// <param name="ValueTag">The BACnet type of the value the device sent (null for an error, nothing, or a list), so the value can be edited as that type.</param>
@@ -180,8 +192,38 @@ public sealed class DeviceBrowser(BacnetClient client, DiscoveredDevice device)
 
     private BacnetObjectId DeviceObject => new(BacnetObjectTypes.OBJECT_DEVICE, device.InstanceId);
 
-    /// <summary>Whole array first; if the device cannot send it in one piece, one index at a time.</summary>
+    /// <summary>How many repeated entries the last <see cref="ReadObjectListAsync"/> dropped (0 when the list was clean).</summary>
+    public int DuplicatesRemoved { get; private set; }
+
+    /// <summary>
+    /// Whole array first; if the device cannot send it in one piece, one index at a time. An object listed more than once is kept
+    /// once (in its first place), see <see cref="DuplicatesRemoved"/>: everything downstream keys points by their object id.
+    /// </summary>
     public async Task<IReadOnlyList<BacnetObjectId>> ReadObjectListAsync(CancellationToken ct = default)
+    {
+        var ids = await ReadRawObjectListAsync(ct);
+        var unique = WithoutDuplicates(ids);
+        DuplicatesRemoved = ids.Count - unique.Count;
+        return unique;
+    }
+
+    /// <summary>The list in its order, each object once (the first time it appears).</summary>
+    public static IReadOnlyList<BacnetObjectId> WithoutDuplicates(IReadOnlyList<BacnetObjectId> ids)
+    {
+        var seen = new HashSet<BacnetObjectId>(ids.Count);
+        var unique = new List<BacnetObjectId>(ids.Count);
+        foreach (var id in ids)
+            if (seen.Add(id)) unique.Add(id);
+        return unique;
+    }
+
+    /// <summary>A note for the screen when the device listed objects twice, with likely cause and next step; null when it did not.</summary>
+    public static string? DuplicatesNote(int removed) => removed <= 0 ? null :
+        $"The device listed {removed} object(s) more than once in its object list; each is shown once. " +
+        "Likely cause: a controller firmware or database fault (often after objects were added or deleted). " +
+        "Next step: nothing needed to read it here; if its own tool shows the same, ask the vendor about a database rebuild or firmware update.";
+
+    private async Task<IReadOnlyList<BacnetObjectId>> ReadRawObjectListAsync(CancellationToken ct)
     {
         try
         {

@@ -82,21 +82,24 @@ public sealed class TrendLogReader(BacnetClient client, DiscoveredDevice device)
 
     /// <summary>
     /// Read recorded history by position: the most recent <paramref name="last"/> records, or all of them when null.
-    /// Reads in pages, and shrinks the page if the device cannot send that many at once.
+    /// Reads in pages, and shrinks the page if the device cannot send that many at once. Records that could not be
+    /// decoded are counted in <see cref="TrendHistory.Lost"/> rather than silently dropped, and reading carries on after them.
     /// </summary>
-    public async Task<IReadOnlyList<TrendRecord>> ReadRecordsAsync(BacnetObjectId log, uint recordCount, int? last = null,
+    public async Task<TrendHistory> ReadRecordsAsync(BacnetObjectId log, uint recordCount, int? last = null,
         IProgress<int>? progress = null, CancellationToken ct = default)
     {
-        if (recordCount == 0) return [];
+        if (recordCount == 0) return new([], 0);
         var wanted = last is > 0 ? Math.Min((uint)last.Value, recordCount) : recordCount;
         var position = recordCount - wanted + 1; // positions are 1-based
         var page = FirstPageSize;
         var all = new List<TrendRecord>((int)Math.Min(wanted, 100_000u));
+        var lost = 0;
+        var done = 0u; // records accounted for: decoded or lost
 
-        while (all.Count < wanted)
+        while (done < wanted)
         {
             ct.ThrowIfCancellationRequested();
-            var ask = Math.Min(page, wanted - (uint)all.Count);
+            var ask = Math.Min(page, wanted - done);
             BacnetReadRangeResult answer;
             try
             {
@@ -108,13 +111,16 @@ public sealed class TrendLogReader(BacnetClient client, DiscoveredDevice device)
                 continue;
             }
 
-            var records = TrendRecordDecoder.Decode(answer.Range);
-            if (records.Count == 0) break; // device has nothing more for us
-            all.AddRange(records);
-            position += (uint)records.Count;
+            var decoded = TrendRecordDecoder.DecodePage(answer.Range);
+            var (sent, missing) = decoded.Account(answer.ItemCount);
+            if (sent == 0) break; // device has nothing more for us
+            all.AddRange(decoded.Records);
+            lost += missing;
+            done += sent;
+            position += sent;
             progress?.Report(all.Count);
         }
-        return all;
+        return new(all, lost);
     }
 
     private static void Keep(Dictionary<BacnetPropertyIds, BacnetValue> into, BacnetPropertyIds p, IList<BacnetValue>? v)

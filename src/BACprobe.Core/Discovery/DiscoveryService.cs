@@ -8,10 +8,18 @@ public sealed class DiscoveryService : IDisposable
 {
     private readonly BacnetClient _client;
     private readonly IBacnetTransport _transport;
-    private readonly ConcurrentDictionary<uint, DiscoveredDevice> _devices = new();
-    // One entry per (device number, address): devices re-announce themselves all day (every Who-Is from a front end),
-    // and keeping each repeat would grow without limit over a long session. Repeats add nothing to the conflict check.
-    private readonly ConcurrentDictionary<(uint Instance, string Address), IAmObservation> _heard = new();
+    // What answered the latest Who-Is. Each scan starts empty: one connection can be scanned many times (an MS/TP trunk stays
+    // joined between scans), and a device that was unplugged, renumbered or moved must not linger from an earlier scan.
+    private volatile ScanResults _scan = new();
+
+    private sealed class ScanResults
+    {
+        public readonly ConcurrentDictionary<uint, DiscoveredDevice> Devices = new();
+        // One entry per (device number, address): devices re-announce themselves all day (every Who-Is from a front end),
+        // and keeping each repeat would grow without limit over a long session. Repeats add nothing to the conflict check.
+        public readonly ConcurrentDictionary<(uint Instance, string Address), IAmObservation> Heard = new();
+        public readonly ConcurrentDictionary<string, HashSet<ushort>> Routers = new();
+    }
 
     public DiscoveryService(AdapterInfo adapter, int port = PreflightRules.BacnetPort, int timeoutMs = 3000, int retries = 1)
         : this(new BacnetIpUdpProtocolTransport(port, useExclusivePort: false, localEndpointIp: adapter.Address.ToString()), timeoutMs, retries)
@@ -113,33 +121,32 @@ public sealed class DiscoveryService : IDisposable
         BacnetSegmentations segmentation, ushort vendorId)
     {
         // Keep every reply, not just the first per device number: a second device using the same number would otherwise be invisible.
+        var scan = _scan;
         var address = AddressInfo.Describe(adr);
-        _heard.TryAdd((deviceId, address), new IAmObservation(deviceId, address, AddressInfo.NetworkOf(adr), AddressInfo.MacOf(adr), vendorId));
+        scan.Heard.TryAdd((deviceId, address), new IAmObservation(deviceId, address, AddressInfo.NetworkOf(adr), AddressInfo.MacOf(adr), vendorId));
         var fresh = new DiscoveredDevice
         {
             InstanceId = deviceId, Address = adr, MaxApdu = maxApdu, Segmentation = segmentation, VendorId = vendorId,
         };
         // The device the list holds is the one reads go to: when a number answers by two paths, keep the first unless a better one turns up.
-        _devices.AddOrUpdate(deviceId, fresh, (_, existing) => PrefersNewPath(existing.Address, adr) ? fresh : existing);
+        scan.Devices.AddOrUpdate(deviceId, fresh, (_, existing) => PrefersNewPath(existing.Address, adr) ? fresh : existing);
     }
 
     /// <summary>True when an answer from <paramref name="incoming"/> should replace one from <paramref name="existing"/>: only a direct path beats a routed one.</summary>
     public static bool PrefersNewPath(BacnetAddress existing, BacnetAddress incoming) =>
         AddressInfo.IsRouted(existing) && !AddressInfo.IsRouted(incoming);
 
-    private readonly ConcurrentDictionary<string, HashSet<ushort>> _routers = new();
-
     private void OnIAmRouter(BacnetClient sender, BacnetAddress adr, BacnetNpduControls npduFunction, byte[] buffer, int offset, int messageLength)
     {
         var body = buffer.AsSpan(offset, Math.Max(0, Math.Min(messageLength, buffer.Length - offset)));
         var networks = RouterAnnouncement.ParseNetworks(body);
-        var set = _routers.GetOrAdd(adr.ToString(), _ => []);
+        var set = _scan.Routers.GetOrAdd(adr.ToString(), _ => []);
         lock (set) foreach (var n in networks) set.Add(n);
     }
 
     /// <summary>Routers that have announced themselves, with the networks each one says it can reach.</summary>
     public IReadOnlyList<RouterObservation> Routers =>
-        [.. _routers.OrderBy(kv => kv.Key).Select(kv => { lock (kv.Value) return new RouterObservation(kv.Key, [.. kv.Value.Order()]); })];
+        [.. _scan.Routers.OrderBy(kv => kv.Key).Select(kv => { lock (kv.Value) return new RouterObservation(kv.Key, [.. kv.Value.Order()]); })];
 
     /// <summary>Broadcast "who is a router?" so routers announce which networks they serve.</summary>
     public void AskForRouters() =>
@@ -152,16 +159,21 @@ public sealed class DiscoveryService : IDisposable
     public NetworkMap BuildNetworkMap(IReadOnlyList<DiscoveredDevice> devices, bool scanWasFiltered = false) =>
         NetworkMapBuilder.Build(devices, Routers, scanWasFiltered);
 
-    /// <summary>Every distinct (device number, address) heard so far, including conflicting duplicates.</summary>
+    /// <summary>Every distinct (device number, address) heard since the latest Who-Is went out, including conflicting duplicates.</summary>
     public IReadOnlyList<IAmObservation> Heard =>
-        [.. _heard.Values.OrderBy(o => o.Instance).ThenBy(o => o.AddressText, StringComparer.Ordinal)];
+        [.. _scan.Heard.Values.OrderBy(o => o.Instance).ThenBy(o => o.AddressText, StringComparer.Ordinal)];
 
     /// <summary>Conflicts in what has answered so far: duplicate device numbers, duplicate addresses, unassigned devices.</summary>
     public IReadOnlyList<NetworkFinding> CheckNetwork() => NetworkCheck.Analyze(Heard);
 
-    /// <summary>Broadcast Who-Is and collect I-Am replies for <paramref name="wait"/>. -1 = no limit.</summary>
+    /// <summary>
+    /// Broadcast Who-Is and collect I-Am replies for <paramref name="wait"/>. -1 = no limit. Returns only devices that answered this
+    /// Who-Is: what earlier scans heard (and the routers and duplicates they heard) is forgotten when it goes out.
+    /// </summary>
     public async Task<IReadOnlyList<DiscoveredDevice>> WhoIsAsync(int low, int high, TimeSpan wait, CancellationToken ct = default)
     {
+        var scan = new ScanResults();
+        _scan = scan; // before the Who-Is goes out, so no answer to it can land in the old set
         _client.WhoIs(low, high);
         try { AskForRouters(); }
         catch (Exception) { /* a transport that cannot send network messages: devices on this network are still found */ }
@@ -169,7 +181,7 @@ public sealed class DiscoveryService : IDisposable
         try { await Task.Delay(wait, ct); }
         catch (OperationCanceledException) { }
         // Devices also announce themselves unasked (at power-up, or answering another tool's Who-Is): keep to the range asked for.
-        return _devices.Values.Where(d => InRange(d.InstanceId, low, high)).OrderBy(d => d.InstanceId).ToList();
+        return scan.Devices.Values.Where(d => InRange(d.InstanceId, low, high)).OrderBy(d => d.InstanceId).ToList();
     }
 
     /// <summary>

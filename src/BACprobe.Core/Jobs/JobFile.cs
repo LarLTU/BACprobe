@@ -14,7 +14,8 @@ namespace BACprobe.Core.Jobs;
 /// </summary>
 public static class JobFile
 {
-    public const int SchemaVersion = 6; // 2 added objects.priority_slots, 3 state_texts, 4 status_flags + reliability, 5 notes, 6 watch list; older files still load
+    public const int SchemaVersion = 7; // 2 added objects.priority_slots, 3 state_texts, 4 status_flags + reliability, 5 notes, 6 watch list,
+                                        // 7 devices.routed_network + routed_mac (devices behind a router); older files still load
     public const string Extension = ".bacprobe";
     private const string AppMarker = "BACprobe";
 
@@ -24,7 +25,8 @@ public static class JobFile
             instance INTEGER PRIMARY KEY, name TEXT NOT NULL, address_text TEXT NOT NULL,
             address_type INTEGER NOT NULL, network INTEGER NOT NULL, address_bytes BLOB NOT NULL,
             vendor_id INTEGER NOT NULL, vendor_name TEXT, model_name TEXT, firmware TEXT,
-            max_apdu INTEGER NOT NULL, segmentation INTEGER NOT NULL, points_read INTEGER NOT NULL);
+            max_apdu INTEGER NOT NULL, segmentation INTEGER NOT NULL, points_read INTEGER NOT NULL,
+            routed_network INTEGER, routed_mac BLOB);
         CREATE TABLE objects (
             device_instance INTEGER NOT NULL REFERENCES devices(instance) ON DELETE CASCADE,
             object_type INTEGER NOT NULL, object_instance INTEGER NOT NULL,
@@ -144,13 +146,13 @@ public static class JobFile
     {
         Exec(c, tx, """
             INSERT INTO devices(instance, name, address_text, address_type, network, address_bytes, vendor_id,
-                                vendor_name, model_name, firmware, max_apdu, segmentation, points_read)
-            VALUES ($i, $n, $at, $aty, $net, $ab, $vid, $vn, $mn, $fw, $mx, $seg, $pr)
+                                vendor_name, model_name, firmware, max_apdu, segmentation, points_read, routed_network, routed_mac)
+            VALUES ($i, $n, $at, $aty, $net, $ab, $vid, $vn, $mn, $fw, $mx, $seg, $pr, $rn, $rm)
             """,
             ("$i", (long)d.Instance), ("$n", d.Name), ("$at", d.AddressText), ("$aty", (int)d.AddressType),
             ("$net", (int)d.Network), ("$ab", d.AddressBytes), ("$vid", (int)d.VendorId), ("$vn", d.VendorName),
             ("$mn", d.ModelName), ("$fw", d.Firmware), ("$mx", (long)d.MaxApdu), ("$seg", (int)d.Segmentation),
-            ("$pr", d.PointsRead ? 1 : 0));
+            ("$pr", d.PointsRead ? 1 : 0), ("$rn", d.RoutedNetwork is { } rn ? (int)rn : null), ("$rm", d.RoutedNetwork is null ? null : d.RoutedMac ?? []));
 
         if (d.Objects.Count == 0) return;
 
@@ -256,9 +258,11 @@ public static class JobFile
         var devices = new List<SavedDevice>();
         using (var cmd = c.CreateCommand())
         {
-            cmd.CommandText = """
+            // Files before schema 7 did not keep where a routed device sits behind its router: they load as before (the router's address only).
+            var routedColumns = version >= 7 ? "routed_network, routed_mac" : "NULL, NULL";
+            cmd.CommandText = $"""
                 SELECT instance, name, address_text, address_type, network, address_bytes, vendor_id, vendor_name,
-                       model_name, firmware, max_apdu, segmentation, points_read
+                       model_name, firmware, max_apdu, segmentation, points_read, {routedColumns}
                 FROM devices ORDER BY instance
                 """;
             using var r = cmd.ExecuteReader();
@@ -268,7 +272,8 @@ public static class JobFile
                 devices.Add(new SavedDevice((uint)instance, r.GetString(1), r.GetString(2), (BacnetAddressTypes)r.GetInt32(3),
                     (ushort)r.GetInt32(4), (byte[])r.GetValue(5), (ushort)r.GetInt32(6), Str(r, 7), Str(r, 8), Str(r, 9),
                     (uint)r.GetInt64(10), (BacnetSegmentations)r.GetInt32(11), r.GetInt32(12) != 0,
-                    objects.GetValueOrDefault(instance) ?? []));
+                    objects.GetValueOrDefault(instance) ?? [],
+                    RoutedNetwork(r, 13), r.IsDBNull(14) ? null : (byte[])r.GetValue(14)));
             }
         }
         return devices;
@@ -316,6 +321,10 @@ public static class JobFile
     }
 
     private static string? Str(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);
+
+    /// <summary>A network number from the file, or null if absent or not a valid routed network (1-65534): the file may come from anywhere.</summary>
+    private static ushort? RoutedNetwork(SqliteDataReader r, int i) =>
+        r.IsDBNull(i) ? null : r.GetInt64(i) is var n and >= 1 and <= 65534 ? (ushort)n : null;
 
     private static object? Scalar(SqliteConnection c, string sql)
     {

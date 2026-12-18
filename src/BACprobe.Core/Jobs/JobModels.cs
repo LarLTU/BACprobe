@@ -34,6 +34,10 @@ public sealed record SavedObject(BacnetObjectTypes Type, uint Instance, string? 
 }
 
 /// <summary>A device as saved: enough to show it offline and, if it is still where it was, to talk to it again.</summary>
+/// <param name="AddressType">With <paramref name="Network"/> and <paramref name="AddressBytes"/>: where requests go (for a device behind a router,
+/// the router).</param>
+/// <param name="RoutedNetwork">For a device behind a router: its own network number (null on this network, and in files before schema 7).</param>
+/// <param name="RoutedMac">For a device behind a router: its MAC on that network.</param>
 public sealed record SavedDevice(
     uint Instance,
     string Name,
@@ -48,18 +52,21 @@ public sealed record SavedDevice(
     uint MaxApdu,
     BacnetSegmentations Segmentation,
     bool PointsRead,
-    IReadOnlyList<SavedObject> Objects)
+    IReadOnlyList<SavedObject> Objects,
+    ushort? RoutedNetwork = null,
+    byte[]? RoutedMac = null)
 {
     /// <summary>Snapshot a live device. Pass null objects if its points have not been read.</summary>
     public static SavedDevice From(DiscoveredDevice d, string name, IReadOnlyList<ObjectSummary>? objects) => new(
         d.InstanceId, name, d.AddressText, d.Address.type, d.Address.net, d.Address.adr ?? [],
         d.VendorId, d.VendorName, d.ModelName, d.FirmwareRevision, d.MaxApdu, d.Segmentation,
-        objects is not null, objects?.Select(SavedObject.From).ToList() ?? []);
+        objects is not null, objects?.Select(SavedObject.From).ToList() ?? [],
+        AddressInfo.RoutedNetworkOf(d.Address), AddressInfo.RoutedMacOf(d.Address));
 
     public DiscoveredDevice ToDiscovered() => new()
     {
         InstanceId = Instance,
-        Address = new BacnetAddress(AddressType, Network, AddressBytes),
+        Address = AddressInfo.Restore(AddressType, Network, AddressBytes, RoutedNetwork, RoutedMac),
         MaxApdu = MaxApdu, Segmentation = Segmentation, VendorId = VendorId,
         ObjectName = Name, VendorName = VendorName, ModelName = ModelName, FirmwareRevision = Firmware,
     };

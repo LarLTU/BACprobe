@@ -38,7 +38,7 @@ public static class TrendExporter
             yield return CsvWriter.Line(
             [
                 r.Time.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                r.IsValue ? r.Text : "",
+                r.IsValue ? CsvWriter.SafeText(r.ExactText) : "", // full precision; a plain number passes SafeText unchanged
                 r.IsValue ? CsvWriter.SafeText(units) : "",
                 r.IsValue ? "" : CsvWriter.SafeText(r.Text),
                 CsvWriter.SafeText(r.Flags),
@@ -58,7 +58,9 @@ public static class TrendExporter
         {
             sheet.Cell(row, 1).SetValue(r.Time);
             sheet.Cell(row, 1).Style.DateFormat.Format = "yyyy-mm-dd hh:mm:ss";
-            if (r.IsValue && r.Number is { } n) sheet.Cell(row, 2).SetValue(n); // a real number, so Excel can chart it
+            // A real number, so Excel can chart it; read back from the exact text, since a float widened to double would show as 72.40000152587891.
+            if (r.IsValue && r.Number is { } n)
+                sheet.Cell(row, 2).SetValue(double.TryParse(r.ExactText, NumberStyles.Float, CultureInfo.InvariantCulture, out var exact) ? exact : n);
             else if (r.IsValue) sheet.Cell(row, 2).SetValue(CsvWriter.StripControl(r.Text));
             if (r.IsValue && !string.IsNullOrEmpty(info?.Units)) sheet.Cell(row, 3).SetValue(CsvWriter.StripControl(info!.Units!));
             if (!r.IsValue) sheet.Cell(row, 4).SetValue(CsvWriter.StripControl(r.Text));

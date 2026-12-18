@@ -151,7 +151,7 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
             if (WriteExplainer.MayHaveLanded(request, WriteErrors.IsTimeout(ex), probe))
                 tracker.Record(new TrackedOverride(request.Device, request.DeviceName, request.Point, request.ObjectName,
                     request.Priority, request.ValueText, Unconfirmed: true));
-            return new WriteOutcome(false, text.Full, WriteExplainer.ExplainFailure(request, ex.Message, probe));
+            return new WriteOutcome(false, text.Full, WriteExplainer.ExplainFailure(request, ex.Message, probe, WriteErrors.IsTimeout(ex)));
         }
     }
 

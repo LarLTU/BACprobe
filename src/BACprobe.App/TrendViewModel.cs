@@ -82,11 +82,12 @@ public sealed partial class TrendViewModel(TrendLogReader reader, BacnetObjectId
             }
 
             var progress = new Progress<int>(n => Status = $"Reading records: {n} of {Math.Min(count, (uint)(SelectedRange.Count ?? int.MaxValue))}...");
-            _records = await reader.ReadRecordsAsync(log, count, SelectedRange.Count, progress, cts.Token);
+            var history = await reader.ReadRecordsAsync(log, count, SelectedRange.Count, progress, cts.Token);
+            _records = history.Records;
             Show(_records);
-            Status = _records.Count == 0
+            Status = (_records.Count == 0
                 ? "The device returned no records."
-                : $"Showing {_records.Count} record(s). Times are the device's own clock.";
+                : $"Showing {_records.Count} record(s). Times are the device's own clock.") + (history.Problem is { } p ? " " + p : "");
         }
         catch (OperationCanceledException)
         {
