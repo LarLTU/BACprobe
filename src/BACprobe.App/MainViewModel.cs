@@ -205,7 +205,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool IsNotStateSelected => !IsStateSelected;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowDeviceCard), nameof(ShowDeviceActions))]
+    [NotifyPropertyChangedFor(nameof(ShowDeviceCard), nameof(ShowDeviceActions), nameof(CanCheckDevice))]
     private DeviceRow? _selectedDevice;
 
     [ObservableProperty]

@@ -195,6 +195,32 @@ public sealed partial class MainViewModel
             changed: () => OnPropertyChanged(nameof(WatchButtonText))));
     }
 
+    /// <summary>Set by the window: opens "Check this device".</summary>
+    public Action<DeviceCheckViewModel> ShowDeviceCheck { get; set; } = _ => { };
+
+    /// <summary>A live connection to check through (not a saved job). Reads only, so read-only mode does not hide it.</summary>
+    public bool CanCheckDevice => _svc is not null;
+
+    /// <summary>
+    /// "Check this device": is the selected device reachable, how fast does it answer, and if not, why. Ping, Who-Is for its number
+    /// and a few timed reads, without a full rescan. Nothing is written.
+    /// </summary>
+    [RelayCommand]
+    private void CheckDevice()
+    {
+        if (_svc is null)
+        {
+            Status = "Checking a device needs a live connection. Likely cause: a saved job is open (offline). Next step: Scan (F5), then check the device.";
+            return;
+        }
+        if (_mstpLostText is not null)
+        {
+            Status = "The MS/TP adapter is gone, so nothing can be checked through it. Next step: plug it back in and join the trunk again.";
+            return;
+        }
+        ShowDeviceCheck(new DeviceCheckViewModel(_svc, SelectedDevice?.Device));
+    }
+
     /// <summary>Set by the window: opens the device comparison.</summary>
     public Action<CompareViewModel> ShowCompare { get; set; } = _ => { };
 
