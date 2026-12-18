@@ -19,12 +19,12 @@ public static class AccessibleText
     /// <summary>
     /// Text from a device (or anywhere) made fit for a name: on one line (line breaks and tabs become spaces), without control
     /// characters, bidirectional overrides or other invisible formatting marks (which could make a name read differently from what
-    /// it shows), runs of spaces collapsed, trimmed, and at most <see cref="MaxLength"/> characters.
+    /// it shows), runs of spaces collapsed, trimmed, and at most <paramref name="maxLength"/> characters.
     /// </summary>
-    public static string Clean(string? text)
+    public static string Clean(string? text, int maxLength = MaxLength)
     {
         if (string.IsNullOrEmpty(text)) return "";
-        var sb = new StringBuilder(Math.Min(text.Length, MaxLength + 1));
+        var sb = new StringBuilder(Math.Min(text.Length, maxLength) + 1);
         var space = false;
         foreach (var c in text)
         {
@@ -33,13 +33,19 @@ public static class AccessibleText
             if (c == ' ') { space = sb.Length > 0; continue; }
             if (space) { sb.Append(' '); space = false; }
             sb.Append(c);
-            if (sb.Length > MaxLength) break;
+            if (sb.Length > maxLength) break;
         }
-        if (sb.Length <= MaxLength) return sb.ToString();
-        var cut = sb.ToString(0, MaxLength - 1);
+        if (sb.Length <= maxLength) return sb.ToString();
+        var cut = sb.ToString(0, maxLength - 1);
         if (char.IsHighSurrogate(cut[^1])) cut = cut[..^1]; // never leave half a character
         return cut.TrimEnd() + "…";
     }
+
+    /// <summary>
+    /// A line for a list of plain strings (the live alarm log, the watch list's device lines), whose text is both what is shown and the name
+    /// screen readers read: cleaned like <see cref="Clean"/>, but never cut, since it is also the only copy on screen.
+    /// </summary>
+    public static string Line(string? text) => Clean(text, int.MaxValue);
 
     private static bool IsBreak(char c) => c is '\r' or '\n' or '\t' or '\v' or '\f' or '\u0085' or '\u2028' or '\u2029';
 
@@ -62,12 +68,20 @@ public static class AccessibleText
         return Clean(sb.ToString()); // the total is capped too
     }
 
-    /// <summary>The first sentence of a longer text (up to its first ". "), or all of it when it is one sentence.</summary>
+    /// <summary>
+    /// The first sentence of a longer text, or all of it when it is one sentence. A sentence ends at ". " before a capital letter, outside
+    /// double quotes, so a quoted device name ("Bldg. 2 AHU") or an abbreviation before a number does not end it.
+    /// </summary>
     public static string FirstSentence(string? text)
     {
         var t = Clean(text);
-        var end = t.IndexOf(". ", StringComparison.Ordinal);
-        return end < 0 ? t : t[..(end + 1)];
+        var quoted = false;
+        for (var i = 0; i < t.Length - 2; i++)
+        {
+            if (t[i] == '"') quoted = !quoted;
+            else if (!quoted && t[i] == '.' && t[i + 1] == ' ' && char.IsUpper(t[i + 2])) return t[..(i + 1)];
+        }
+        return t;
     }
 
     /// <summary>"Problem", "Warning" or "Info": the word for what the list shows as an icon and a colour.</summary>
@@ -124,7 +138,7 @@ public static class AccessibleText
     /// </summary>
     /// <param name="name">The name to use instead of the point's own (a folder tree entry has its own label).</param>
     public static string Point(ObjectSummary point, string? name = null) =>
-        Join(ObjectId(point.Id), name ?? point.Name, point.ValueText, OverrideWords(point), ProblemWords(point));
+        Join(ObjectId(point.Id), name ?? point.Name, point.DisplayValue.Length == 0 ? null : point.ValueText, OverrideWords(point), ProblemWords(point));
 
     /// <summary>"Device 1001, AHU-1, 192.168.1.20, Acme": a device in a list.</summary>
     public static string Device(DiscoveredDevice d) =>

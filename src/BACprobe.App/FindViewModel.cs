@@ -25,7 +25,8 @@ public sealed class FindRow
         Description = hit.Point.Description ?? "";
         Status = hit.Point.ProblemText;
         StatusTooltip = hit.Point.ProblemTooltip;
-        _name = AccessibleText.Join(AccessibleText.Point(hit.Point), $"device {Device}");
+        // The device's own name, not the list's: an unnamed device's export name is "Device 1001", which would say the number twice.
+        _name = AccessibleText.Join(AccessibleText.Point(hit.Point), $"device {hit.DeviceInstance} {hit.Device.Device.ObjectName}");
     }
 
     /// <summary>An I-Have: the device says it has the point; nothing else is known until it is read.</summary>

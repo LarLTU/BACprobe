@@ -53,6 +53,17 @@ public class AccessibleTextTests
     }
 
     [Fact]
+    public void Line_cleans_a_shown_string_but_never_cuts_it()
+    {
+        var log = "10:02:03  device 1001 AI 1: " + new string('x', 400) + "\r\n\u202Eend";
+        var line = AccessibleText.Line(log);
+        Assert.DoesNotContain('\n', line);
+        Assert.DoesNotContain('\u202E', line);
+        Assert.EndsWith(" end", line);
+        Assert.True(line.Length > AccessibleText.MaxLength);
+    }
+
+    [Fact]
     public void Join_skips_empty_parts_and_dashes()
     {
         Assert.Equal("AV 3, Zone Setpoint", AccessibleText.Join("AV 3", null, "", " ", "-", "Zone Setpoint"));
@@ -73,6 +84,7 @@ public class AccessibleTextTests
     {
         Assert.Equal("AV 1, Zone Setpoint, 72.13 °F", AccessibleText.Point(Av(1, "Zone Setpoint", "72.125", "°F", new PrioritySlot(16, "72"))));
         Assert.Equal("AV 2", AccessibleText.Point(Av(2, null, null))); // nothing else known
+        Assert.Equal("AV 4, Zone Setpoint", AccessibleText.Point(Av(4, "Zone Setpoint", null, "°F"))); // no value yet: not a bare unit
     }
 
     [Fact]
@@ -115,6 +127,9 @@ public class AccessibleTextTests
         var f = new NetworkFinding(FindingSeverity.Warning, "Duplicate device number 1001",
             "Two devices answered as 1001. Reads may go to either one.", "cause", "next");
         Assert.Equal("Warning: Duplicate device number 1001. Two devices answered as 1001.", AccessibleText.Finding(f));
+
+        var quoted = f with { Detail = "Devices \"Bldg. 2 AHU\" and Bldg. 3 AHU share a name. Rename one." };
+        Assert.Equal("Warning: Duplicate device number 1001. Devices \"Bldg. 2 AHU\" and Bldg. 3 AHU share a name.", AccessibleText.Finding(quoted));
 
         var ok = new NetworkFinding(FindingSeverity.Info, "Device 1001 is answering normally.", "", "", "");
         Assert.Equal("Info: Device 1001 is answering normally.", AccessibleText.Finding(ok));

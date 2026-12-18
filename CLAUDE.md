@@ -482,8 +482,11 @@ saw "BACprobe.App.ObjectRow" or a record dump ("PropertyRow { PropertyId = 75, .
   ConfirmFact ("Priority: 8 - Manual Operator"), PriorityChoice, Lesson; `PriorityPanelLine.Description` adds "life-safety slot" for an occupied
   1/2/5/6. App rows: FindRow (point + "device n name"; I-Have + "answered Who-Has"), WatchRow (point + read problem + device), AlarmRow,
   TrendRecordRow, CheckStepRow ("Ping ...: done, 3 of 3 replied"), LegendItem ("Zone Temp, now 72 °F"), ShortcutGroupRow/ShortcutRow, and the
-  combo choices (StateChoice, PrioritySlotChoice, PointFilterChoice, RangeChoice) say their label. String lists (write log, live alarm log,
-  network map, watch device statuses, ports) already read as their text. The results banner's ✕ is named "Dismiss this message".
+  combo choices (StateChoice, PrioritySlotChoice, PointFilterChoice, RangeChoice) say their label. A list of plain strings is named by the string
+  itself, so one holding device text keeps it on one line: the live alarm log and the watch list's device lines go through `AccessibleText.Line`
+  (`Clean` without the length cap, since it is also the text shown), the write log through `LogText.OneLine`; the network map lines and the port
+  lists hold no device text. `FirstSentence` ends a sentence only at ". " before a capital letter and outside double quotes, so "Bldg. 2" or a
+  quoted device name does not cut a finding short. The results banner's ✕ is named "Dismiss this message".
 - Cost, measured: 3.5 µs a point name (1000 in 3.5 ms). With 1017 points and live values on, the app used 688 ms of CPU in 30 s with no UIA client
   and 1188 ms while a UIA client read every visible row's name once a second (522 names, about 2 ms of it building names; the rest is WPF's UIA).
   The DataGrid's peers cover only realized rows, so a UIA script must scroll or use the filter box to reach a row far down the list.

@@ -16,14 +16,17 @@ public sealed partial class WatchRow : ObservableObject
     public WatchRow(WatchEntry entry, string deviceName)
     {
         Entry = entry;
-        Device = $"{entry.Device} - {deviceName}"; // these two never change: built once, not on every live update
+        Device = $"{entry.Device} - {deviceName}"; // these never change: built once, not on every live update
         ObjectId = $"{BacnetNames.ObjectTypeShort(entry.Point.type)} {entry.Point.instance}";
+        // The list's name for an unnamed device is already "device 1001": not "device 1001 - device 1001".
+        _deviceWords = deviceName == $"device {entry.Device}" ? deviceName : $"device {entry.Device} - {deviceName}";
     }
 
     public WatchEntry Entry { get; }
     public string Device { get; }
     public string ObjectId { get; }
     public ObjectSummary? Summary { get; private set; }
+    private readonly string _deviceWords;
 
     [ObservableProperty] private string _problem = "";
     [ObservableProperty] private string _updated = "";
@@ -37,8 +40,8 @@ public sealed partial class WatchRow : ObservableObject
     /// with a read problem ("no answer") before the device. Raised with every live update.
     /// </summary>
     public string AccessibleName => Summary is { } s
-        ? AccessibleText.Join(AccessibleText.Point(s, Name), Problem, $"device {Device}")
-        : AccessibleText.Join(ObjectId, Name, Problem, $"device {Device}");
+        ? AccessibleText.Join(AccessibleText.Point(s, Name), Problem, _deviceWords)
+        : AccessibleText.Join(ObjectId, Name, Problem, _deviceWords);
 
     public override string ToString() => AccessibleName;
 
@@ -146,10 +149,12 @@ public sealed partial class WatchViewModel : ObservableObject, IDisposable
     private void SetDeviceStatus(CancellationTokenSource cts, uint device, string text)
     {
         if (cts.IsCancellationRequested) return;
-        var prefix = $"{device} {NameOf(device)}: ";
+        // The device's name and the status text (which can quote an error) kept on one line: the string is also its screen-reader name.
+        var prefix = $"{device} {AccessibleText.Line(NameOf(device))}: ";
+        var line = prefix + AccessibleText.Line(text);
         for (var i = 0; i < DeviceStatuses.Count; i++)
-            if (DeviceStatuses[i].StartsWith(prefix, StringComparison.Ordinal)) { DeviceStatuses[i] = prefix + text; return; }
-        DeviceStatuses.Add(prefix + text);
+            if (DeviceStatuses[i].StartsWith(prefix, StringComparison.Ordinal)) { DeviceStatuses[i] = line; return; }
+        DeviceStatuses.Add(line);
     }
 
     private void Stop()
