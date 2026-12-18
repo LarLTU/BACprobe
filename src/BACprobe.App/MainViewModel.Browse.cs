@@ -52,9 +52,11 @@ public sealed partial class MainViewModel
             if (ct.IsCancellationRequested) return;
             foreach (var node in tree) Structure.Add(node);
             // A point can sit in several views: every node showing it is refreshed with its row (RefreshTreeNodes).
-            _treeNodes = tree.SelectMany(n => n.SelfAndDescendants()).Where(n => n.Point is not null)
-                .GroupBy(n => n.Point!, ReferenceEqualityComparer.Instance)
-                .ToDictionary(g => (ObjectSummary)g.Key, g => g.ToList(), (IEqualityComparer<ObjectSummary>)ReferenceEqualityComparer.Instance);
+            IEqualityComparer<ObjectSummary> sameSummary = ReferenceEqualityComparer.Instance;
+            _treeNodes = tree.SelectMany(n => n.SelfAndDescendants())
+                .Where(n => n.Point is not null)
+                .GroupBy(n => n.Point!, sameSummary)
+                .ToDictionary(g => g.Key, g => g.ToList(), sameSummary);
             OnPropertyChanged(nameof(HasStructure));
         }
         catch (Exception) when (!ct.IsCancellationRequested) { /* the flat list still has every point */ }

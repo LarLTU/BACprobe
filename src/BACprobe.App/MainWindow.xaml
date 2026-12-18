@@ -529,7 +529,7 @@
                       Visibility="{Binding ShowTree, Converter={StaticResource BoolToVis}}">
               <TreeView.ItemTemplate>
                 <HierarchicalDataTemplate DataType="{x:Type browsing:StructureNode}" ItemsSource="{Binding Children}">
-                  <!-- The text says "overridden" or the problem too; the colour follows the same (override, else the worst problem) -->
+                  <!-- The text says "overridden" and the problem too; the colour is the worst problem's, else the override's -->
                   <TextBlock Text="{Binding Text}" app:MeaningColour.Of="{Binding Meaning}">
                     <TextBlock.Style>
                       <Style TargetType="TextBlock">

@@ -22,9 +22,10 @@
   <SolidColorBrush x:Key="DataGridRowSelectedBackgroundThemeBrush" Color="#CCE4F7" />
   <SolidColorBrush x:Key="DataGridRowSelectedForegroundThemeBrush" Color="#000000" />
   <!-- Lists (devices, lessons) select the same way as grids, instead of the accent colour -->
-  <SolidColorBrush x:Key="ListBoxItemSelectedBackgroundThemeBrush" Color="#CCE4F7" />
-  <SolidColorBrush x:Key="ListBoxItemSelectedBackgroundPointerOverThemeBrush" Color="#BBDAF2" />
-  <SolidColorBrush x:Key="ListBoxItemSelectedBackgroundPressedThemeBrush" Color="#A9D0EE" />
+  <!-- A list sits on #F2F2F2, darker than a grid, so its selection is a step darker than the grid's to stand out as much (lists show plain text only) -->
+  <SolidColorBrush x:Key="ListBoxItemSelectedBackgroundThemeBrush" Color="#BBDAF2" />
+  <SolidColorBrush x:Key="ListBoxItemSelectedBackgroundPointerOverThemeBrush" Color="#AFD3F0" />
+  <SolidColorBrush x:Key="ListBoxItemSelectedBackgroundPressedThemeBrush" Color="#A3CCEC" />
   <SolidColorBrush x:Key="ListBoxItemSelectedForegroundThemeBrush" Color="#000000" />
   <Thickness x:Key="ListBoxItemPadding">10,6</Thickness>
 </ResourceDictionary>

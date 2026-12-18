@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using BACprobe.Core.Browsing;
 using BACprobe.Core.Display;
 
 namespace BACprobe.Core.Tests;
@@ -16,7 +17,9 @@ public class ThemeColourTests
 
     private sealed record Surface(string Name, string Colour, string? Over = null);
 
-    // What Fluent draws under our text. A translucent brush is blended over the window base (or the brush named in Over).
+    // What Fluent draws under our text. A translucent brush is blended over the window base (or the brush named in Over). Read from
+    // Microsoft.WindowsDesktop.App 10.0.16: the DataGrid's and ListBox's Background, the theme's list and tree item brushes, and the
+    // Button brushes (the pre-flight and network-check labels are buttons with meaning-coloured text). A TreeView is transparent.
     private static readonly Surface[] FluentLight =
     [
         new("window (SolidBackgroundFillColorBase, the Mica fallback)", "#F3F3F3"),
@@ -28,7 +31,10 @@ public class ThemeColourTests
         new("ListBoxBackground", "#F2F2F2"),
         new("tooltip", "#F9F9F9"),
         new("list item hover", "#0F000000"),
-        new("tree item hover / selected", "#09000000", Over: "#B3FFFFFF"),
+        new("tree item hover / selected", "#09000000"),
+        new("button", "#B3FFFFFF"),
+        new("button hover", "#80F9F9F9"),
+        new("button pressed", "#4DF9F9F9"),
     ];
 
     private static readonly Surface[] FluentDark =
@@ -37,11 +43,14 @@ public class ThemeColourTests
         new("SolidBackgroundFillColorSecondary", "#1C1C1C"),
         new("SolidBackgroundFillColorTertiary (drop-downs)", "#282828"),
         new("SolidBackgroundFillColorQuarternary", "#2C2C2C"),
-        new("DataGrid background", "#0DFFFFFF"),
+        new("DataGrid background", "#0FFFFFFF"),
         new("ListBoxBackground", "#0DFFFFFF"),
         new("tooltip", "#2C2C2C"),
         new("list item hover", "#0BFFFFFF"),
-        new("tree item hover / selected", "#0FFFFFFF", Over: "#0DFFFFFF"),
+        new("tree item hover / selected", "#0FFFFFFF"),
+        new("button", "#0FFFFFFF"),
+        new("button hover", "#15FFFFFF"),
+        new("button pressed", "#08FFFFFF"),
     ];
 
     private static readonly string FluentTextLight = "#E4000000"; // TextFillColorPrimary
@@ -86,12 +95,32 @@ public class ThemeColourTests
                         && !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal)
                         && !f.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             .Select(File.ReadAllText));
-        var meaningKeys = Meanings.Coloured.Select(m => Meanings.BrushKey(m)!).ToHashSet();
+        // A mention in a comment does not count.
+        text = Regex.Replace(text, "<!--.*?-->", "", RegexOptions.Singleline);
+        text = Regex.Replace(text, @"^\s*///?.*$", "", RegexOptions.Multiline);
+        // Meanings that reach a brush only through app:MeaningColour.Of (no key named in the app): what Meanings.ForPoint can return.
+        var dynamicKeys = new HashSet<string>();
+        if (text.Contains("MeaningColour.Of", StringComparison.Ordinal))
+            foreach (var kind in Enum.GetValues<PointProblemKind>().Cast<PointProblemKind?>().Append(null))
+                foreach (var overridden in new[] { false, true })
+                {
+                    var p = new ObjectSummary { Id = new(System.IO.BACnet.BacnetObjectTypes.OBJECT_ANALOG_VALUE, 1), StatusFlags = FlagsFor(kind) };
+                    if (overridden) { p.PrioritySlots = [new PrioritySlot(8, "1")]; p.PriorityArrayRead = true; }
+                    if (Meanings.BrushKey(Meanings.ForPoint(p)) is { } key) dynamicKeys.Add(key);
+                }
         var unused = Brushes("Light").Keys
-            .Where(k => !meaningKeys.Contains(k) && !FluentKeys.Contains(k) && !Regex.IsMatch(text, $@"\b{Regex.Escape(k)}\b"))
+            .Where(k => !dynamicKeys.Contains(k) && !FluentKeys.Contains(k) && !Regex.IsMatch(text, $@"\b{Regex.Escape(k)}\b"))
             .ToList();
         Assert.True(unused.Count == 0, "Never used, so remove them from both themes: " + string.Join(", ", unused));
     }
+
+    private static System.IO.BACnet.BacnetStatusFlags FlagsFor(PointProblemKind? kind) => kind switch
+    {
+        PointProblemKind.Fault => System.IO.BACnet.BacnetStatusFlags.STATUS_FLAG_FAULT,
+        PointProblemKind.Alarm => System.IO.BACnet.BacnetStatusFlags.STATUS_FLAG_IN_ALARM,
+        PointProblemKind.OutOfService => System.IO.BACnet.BacnetStatusFlags.STATUS_FLAG_OUT_OF_SERVICE,
+        _ => 0,
+    };
 
     [Theory]
     [MemberData(nameof(Themes))]
@@ -142,11 +171,12 @@ public class ThemeColourTests
         const double minimum = 1.25; // the light theme's stock selection, #CCE4F7 on the grid, is 1.27
         var brushes = Brushes(theme);
         var window = Rgba.Parse(Fluent(theme)[0].Colour);
-        var grid = ColourContrast.Over(Rgba.Parse(Fluent(theme).Single(s => s.Name == "DataGrid background").Colour), window);
-        foreach (var key in new[] { "DataGridRowSelectedBackgroundThemeBrush", "ListBoxItemSelectedBackgroundThemeBrush" })
+        // Each selection against the background of its own control: a grid row against the grid, a list item against the list.
+        foreach (var (key, surface) in new[] { ("DataGridRowSelectedBackgroundThemeBrush", "DataGrid background"), ("ListBoxItemSelectedBackgroundThemeBrush", "ListBoxBackground") })
         {
-            var ratio = ColourContrast.Ratio(ColourContrast.Over(brushes[key], window), grid);
-            Assert.True(ratio >= minimum, $"{theme}: {key} is only {ratio:0.00}:1 against an unselected row");
+            var under = ColourContrast.Over(Rgba.Parse(Fluent(theme).Single(s => s.Name == surface).Colour), window);
+            var ratio = ColourContrast.Ratio(ColourContrast.Over(brushes[key], window), under);
+            Assert.True(ratio >= minimum, $"{theme}: {key} is only {ratio:0.00}:1 against an unselected item ({surface})");
         }
     }
 

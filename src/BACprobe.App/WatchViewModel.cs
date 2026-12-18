@@ -34,9 +34,12 @@ public sealed partial class WatchRow : ObservableObject
 
     public string Name => Summary?.Name ?? Entry.Label;
     public string Value => Summary is null ? "-" : Summary.ValueText;
-    /// <summary>A read that failed; else the override and the point's problems ("P8 Manual Operator; Fault: open loop").</summary>
+    /// <summary>
+    /// A read that failed; else the point's problems, then its override ("Fault: open loop; P8 Manual Operator"). The problem comes first
+    /// because it decides the colour, and a narrow column cuts the end off (the whole text is the cell's tooltip).
+    /// </summary>
     public string Status => Problem.Length > 0 ? Problem : Summary is null ? ""
-        : string.Join("; ", new[] { Summary.IsOverridden ? Summary.OverrideText : "", Summary.ProblemText }.Where(t => t.Length > 0));
+        : string.Join("; ", new[] { Summary.ProblemText, Summary.IsOverridden ? Summary.OverrideText : "" }.Where(t => t.Length > 0));
 
     /// <summary>
     /// The colour of <see cref="Status"/>: a read that failed is a fault; a problem's colour wins over an override's, since a fault behind

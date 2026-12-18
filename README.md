@@ -24,7 +24,7 @@ It has not yet been run against real controllers. Expect rough edges, and please
 - **Live values** - switch on "Live values" and the point list keeps itself up to date, so you can watch a damper move, see a write take effect, or catch someone else's override appear. It asks the device to push changes (COV) and polls only the points or devices that refuse; changed values flash teal. Subscriptions are renewed automatically, and a slow safety poll catches anything missed.
 - **Override indicator** - points held at manual-operator priority (8) or higher show in violet with the priority, whoever set the override.
 - **One colour per meaning, in every window** - red = fault, amber = alarm or warning, magenta = out of service, violet = overridden,
-  green = OK, blue = information, teal = just changed (or different, in Compare). The words always say it too, so nothing depends on
+  green = OK, blue = information, teal = just changed (or different, in Compare). The words say it too (a value that just changed is also bold), so nothing depends on
   telling colours apart, and every colour is checked for contrast in the light and dark themes, selected rows included.
 - **Trend logs** - select a trend log and open it to see its recorded history as a chart (with hover read-out) and a table, for the latest 100, 500, 2000 or all records. Shows what the log records, how often, and whether it is switched off or has overwritten old data. Save the records to Excel (real dates and numbers, so Excel can chart them) or CSV.
 - **Safe writes** - a confirmation in plain English that names the priority (8 = Manual Operator is the default),

@@ -33,7 +33,14 @@
         <DataGridTextColumn Header="Object" Binding="{Binding PointId}" Width="70" />
         <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*" />
         <DataGridTextColumn Header="Value" Binding="{Binding Value}" Width="110" />
-        <DataGridTextColumn Header="Override" Binding="{Binding Override}" Width="150" />
+        <DataGridTextColumn Header="Override" Binding="{Binding Override}" Width="150">
+          <DataGridTextColumn.ElementStyle>
+            <Style TargetType="TextBlock">
+              <!-- Override text in the override colour, as in the main point list (empty when not overridden) -->
+              <Setter Property="Foreground" Value="{DynamicResource OverrideBrush}" />
+            </Style>
+          </DataGridTextColumn.ElementStyle>
+        </DataGridTextColumn>
         <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="150">
           <DataGridTextColumn.ElementStyle>
             <Style TargetType="TextBlock">

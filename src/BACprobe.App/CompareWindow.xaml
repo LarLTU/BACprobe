@@ -79,6 +79,8 @@
             <Style TargetType="TextBlock">
               <Style.Triggers>
                 <DataTrigger Binding="{Binding Kind}" Value="Different"><Setter Property="Foreground" Value="{DynamicResource ChangedBrush}" /></DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="OnlyInA"><Setter Property="Foreground" Value="{DynamicResource InfoBrush}" /></DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="OnlyInB"><Setter Property="Foreground" Value="{DynamicResource InfoBrush}" /></DataTrigger>
               </Style.Triggers>
             </Style>
           </DataGridTextColumn.ElementStyle>

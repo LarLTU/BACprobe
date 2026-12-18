@@ -41,7 +41,7 @@ public sealed class StructureNode : INotifyPropertyChanged
             }.Where(s => s.Length > 0))
         : Label;
 
-    /// <summary>The colour of <see cref="Text"/>: the point's override, else its worst problem; none for folders.</summary>
+    /// <summary>The colour of <see cref="Text"/>: the point's worst problem, else its override (<see cref="Meanings.ForPoint"/>); none for folders.</summary>
     public Meaning Meaning => Point is { } p ? Meanings.ForPoint(p) : Meaning.None;
 
     /// <summary>

@@ -198,20 +198,22 @@ problem first, else the override); `PointHealth.Worst` / `ObjectSummary.WorstPro
 | Fault | FaultBrush | #B91C1C | #FFA28C | point in fault, Problem findings, pre-flight Fail, damaged MS/TP frames, a watch read that failed, life-safety alarms, prompt danger box |
 | Alarm / warning | AlarmBrush | #8F5300 | #FFB940 | point in alarm, Warning findings and pre-flight, alarm state, life-safety priority numbers and their ⚠, offline banner border |
 | Out of service | OutOfServiceBrush | #A8107A | #FF9CD5 | Status column and detail when out of service is the worst problem |
-| Override | OverrideBrush | #6A35C9 | #C4B5FF | overridden name/value/Override column, priority panel ▶ and "you", release box, Watch status of an overridden point with no problem |
+| Override | OverrideBrush | #6A35C9 | #C4B5FF | overridden name/value/Override column (point list and Find), priority panel ▶ and "you", release box, Watch status of an overridden point with no problem |
 | OK | OkBrush | #0E700E | #80D66D | pre-flight pass, result banner |
 | Info | InfoBrush | #005FB8 | #7CC5FF | Info findings, Compare "only on A/B", device check marks, MS/TP connection label |
 | Changed | ChangedBrush | #006B61 | #40D8C8 | live value just changed, Compare "different" (was alarm orange) |
 
-Selected rows (grids and lists): light #CCE4F7 (Fluent-era value, kept), dark #244C76 (was #2D5B8C: darker so every meaning colour reads on it,
+Selected rows: grids light #CCE4F7 (Fluent-era value, kept), lists light #BBDAF2 (a list sits on #F2F2F2, darker than a grid), both dark #244C76 (was #2D5B8C: darker so every meaning colour reads on it,
 and the dark meaning colours were lightened to match; the meaning colour stays the cell's text colour on a selected row). A selected row must
-also stand out from the rows around it: at least 1.25:1 against an unselected grid row (light 1.27, dark 1.59; a first try at #1E3E60 was 1.28
-and hard to spot, which is why the test exists). List hover/pressed while selected: light #BBDAF2 / #A9D0EE, dark #2B5784 / #1F4268; lists show
-plain text only, so those are checked against the item text, not the meaning colours. Status-like text takes its colour from the row: `app:MeaningColour.Of="{Binding StatusMeaning}"`
+also stand out from the items around it, each against its own control's background: at least 1.25:1 (grid light 1.27 / dark 1.55, list light
+1.30 / dark 1.59; a first try at #1E3E60 was 1.28 and hard to spot, and #CCE4F7 in a list is only 1.17, which is why the test exists). List
+hover/pressed while selected: light #AFD3F0 / #A3CCEC, dark #2B5784 / #1F4268; lists show plain text only, so those are checked against the item
+text, not the meaning colours. Status-like text takes its colour from the row: `app:MeaningColour.Of="{Binding StatusMeaning}"`
 (`App/MeaningColour`, an attached property that calls `SetResourceReference`, so a theme switch repaints it): `ObjectRow`/`FindRow.StatusMeaning`
-(worst problem), `WatchRow.StatusMeaning` (failed read = Fault, else `ForPoint`; `Status` names both the override and the problems), `StructureNode.Meaning`,
-`MainViewModel.SelectionProblemMeaning` (worst among the selected points). `PointFlags` carries `WorstProblem` too, so alarm -> fault recounts
-the multi-point card (the Show filter still tests only HasProblem/IsOverridden); the card's problem line says which ("3 with a problem: 1 in fault, 2 in alarm"). Colour is never the only signal: status columns say the state in
+(worst problem), `WatchRow.StatusMeaning` (failed read = Fault, else `ForPoint`; `Status` names the problems, then the override, so a narrow column
+cuts the override off rather than the problem that decides the colour, and the whole text is the cell's tooltip), `StructureNode.Meaning`,
+`MainViewModel.SelectionProblemMeaning` (worst among the selected points). `PointFlags` carries each problem kind (fault, alarm, out of service) too, so alarm -> fault, or a
+second problem on a faulted point, recounts the multi-point card (the Show filter still tests only HasProblem/IsOverridden); the card's problem line says which ("3 with a problem: 1 in fault, 2 in alarm"). Colour is never the only signal: status columns say the state in
 words, findings and pre-flight start with ✖ ⚠ ℹ ✔, the folder tree now adds "overridden" and the problem ("Fault: open loop") to each point
 (also in `objects --tree`; tree nodes now notify, and `MainViewModel.RefreshTreeNodes` refreshes every node showing a point after a live update or
 a write's read-back), damaged MS/TP frames say "Damaged frame", life-safety slots in the priority panel get a ⚠ (5 and 6 are not named "life
@@ -219,9 +221,11 @@ safety"); the Value column's brief "just changed" colour is also bold (an overri
 Override column says so in words).
 Contrast rule: `Core/Display/ColourContrast` (pure: `Rgba.Parse` for #RGB/#ARGB/#RRGGBB/#AARRGGBB, `Over` alpha blend, WCAG `Luminance`/`Ratio`,
 CIEDE2000 `DeltaE2000`, checked against Sharma's published pairs) and `ThemeColourTests` read both theme XAML files (no WPF): same keys in both,
-every `Meaning` has a brush, every brush is used somewhere (that is how BannerBrush/BannerTextBrush, never used, were found and removed),
-every meaning colour reaches 4.5:1 on every surface (Fluent's window/grid/list/tooltip/hover colours, pinned in the test as read from
-PresentationFramework.Fluent on .NET 10, plus our pane header, banners and selected row), selected-row and list text 4.5:1, the selected row 1.25:1 against the rows around it, plain text on our
+every `Meaning` has a brush, every brush is named somewhere in the app outside comments, or is a meaning `Meanings.ForPoint` can give to `app:MeaningColour.Of` (that is
+how BannerBrush/BannerTextBrush, never used, were found and removed),
+every meaning colour reaches 4.5:1 on every surface (Fluent's window/grid/list/tooltip/hover/button colours, the button ones because the
+pre-flight and network-check labels are buttons, pinned in the test as read from Microsoft.WindowsDesktop.App 10.0.16 (a TreeView is transparent,
+so its item hover sits on the window), plus our pane header, banners and selected row), selected-row and list text 4.5:1, a selection 1.25:1 against the items around it, plain text on our
 banners 4.5:1, and every pair of meaning colours at least 18 apart (CIEDE2000; closest now 19.7 light / 18.7 dark, both out of service vs override). A new colour or surface goes in
 the theme files AND the test; if Fluent's own colours change in a .NET update, re-read them and update the test's table. The chart line colours
 (`TrendChart`, `MultiTrendChart`) are series colours, not meanings, and are outside this rule.
