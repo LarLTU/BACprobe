@@ -13,11 +13,38 @@ namespace BACprobe.App;
 /// </summary>
 public sealed partial class BbmdCheckViewModel(AdapterInfo adapter, BbmdTarget target) : ObservableObject
 {
-    public string Title => $"BBMD check - {target}";
+    private AdapterInfo _adapter = adapter;
+    private BbmdTarget _target = target;
+
+    public string Title => $"BBMD check - {_target}";
 
     public string Heading =>
-        $"Reading the tables of BBMD {target} from {adapter.Address} ({adapter.Name}), and the broadcast table of every peer it lists. " +
+        $"Reading the tables of BBMD {_target} from {_adapter.Address} ({_adapter.Name}), and the broadcast table of every peer it lists. " +
         "Nothing on the BBMDs is changed.";
+
+    /// <summary>Whether this window already checks this BBMD (address and port) from this adapter address.</summary>
+    public bool Checks(AdapterInfo adapter, BbmdTarget target) =>
+        _target.Address.Equals(target.Address) && _target.Port == target.Port && _adapter.Address.Equals(adapter.Address);
+
+    /// <summary>
+    /// Check BBMD pressed again with another BBMD (or adapter) while this window is open: check that one here instead of opening a
+    /// second window. Its results are a one-off reading, not a live session, so nothing is lost that Check again would not redo.
+    /// While a check is running it is left alone and the status says to press again once it has finished.
+    /// </summary>
+    public void Retarget(AdapterInfo adapter, BbmdTarget target)
+    {
+        if (Checks(adapter, target)) return;
+        if (IsBusy)
+        {
+            Status = $"Still reading {_target}. Next step: when it has finished, press Check BBMD in the main window again to check {target}.";
+            return;
+        }
+        _adapter = adapter;
+        _target = target;
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(Heading));
+        _ = CheckAsync();
+    }
 
     public ObservableCollection<FindingRow> Findings { get; } = [];
     public ObservableCollection<BdtRow> BroadcastTable { get; } = [];
@@ -37,13 +64,13 @@ public sealed partial class BbmdCheckViewModel(AdapterInfo adapter, BbmdTarget t
     public async Task CheckAsync()
     {
         IsBusy = true;
-        Status = $"Reading the tables of {target}...";
+        Status = $"Reading the tables of {_target}...";
         Findings.Clear();
         BroadcastTable.Clear();
         ForeignDevices.Clear();
         try
         {
-            var report = await BbmdChecker.CheckAsync(target.EndPoint, adapter);
+            var report = await BbmdChecker.CheckAsync(_target.EndPoint, _adapter);
             foreach (var f in report.Findings.OrderByDescending(f => f.Severity)) Findings.Add(new FindingRow(f));
             foreach (var r in report.BdtRows) BroadcastTable.Add(r);
             foreach (var r in report.FdtRows) ForeignDevices.Add(r);

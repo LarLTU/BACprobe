@@ -39,11 +39,20 @@ internal static class WindowFit
         w.MaxHeight = Math.Min(w.MaxHeight, area.Height); // a window that sizes to its content must still fit
     }
 
+    /// <summary>
+    /// A tool window brought forward again (<see cref="ToolWindows"/>): it may have been dragged past an edge, or left on a monitor
+    /// that is no longer there. Pull it back inside the monitor it is on (or the nearest one), never over to the owner's: a tech who
+    /// keeps the alarm list on a second screen keeps it there.
+    /// </summary>
+    public static void BringOnScreen(Window w) => KeepOnScreen(w, WorkAreaOf(w));
+
     /// <summary>Centring on the owner can still push a window past an edge: pull it back onto its own monitor so the title bar can be grabbed.</summary>
-    private static void KeepOnScreen(Window w)
+    private static void KeepOnScreen(Window w) => KeepOnScreen(w, (w.Owner is { } owner ? WorkAreaOf(owner) : null) ?? WorkAreaOf(w));
+
+    private static void KeepOnScreen(Window w, ScreenRect? onto)
     {
         if (w.WindowState != WindowState.Normal) return;
-        if (((w.Owner is { } owner ? WorkAreaOf(owner) : null) ?? WorkAreaOf(w)) is not { } area) return;
+        if (onto is not { } area) return;
         Clamp(w, area); // the monitor it opened on may be smaller than the one Apply guessed
         w.UpdateLayout();
         var (left, top) = ScreenFit.KeepInside(new ScreenRect(w.Left, w.Top, w.ActualWidth, w.ActualHeight), area);

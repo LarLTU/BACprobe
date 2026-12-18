@@ -166,5 +166,14 @@ public sealed partial class WatchViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private Task RefreshAsync() => StartAsync();
 
+    /// <summary>
+    /// Watch list pressed again while this window is open: it keeps its live session (restarting it would read every point again),
+    /// and when points were added or taken off since it read the list, the status says so and names Refresh.
+    /// </summary>
+    public void NoteListChanges()
+    {
+        if (_list.ChangedSince(Rows.Select(r => r.Entry)) is { } changed) Status = changed;
+    }
+
     public void Dispose() => Stop();
 }

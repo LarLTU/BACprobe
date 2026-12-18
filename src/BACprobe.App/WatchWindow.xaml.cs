@@ -1,11 +1,15 @@
 using System.Windows;
+using BACprobe.Core.ToolWindows;
 using BACprobe.Core.Trends;
 
 namespace BACprobe.App;
 
 /// <summary>The points being watched across devices, kept current. Reads only.</summary>
-public partial class WatchWindow : Window, IToolWindow
+public partial class WatchWindow : Window, IToolWindow, IReusedToolWindow
 {
+    /// <summary>Watch list pressed again: this window is reused, and says so when the list has changed since it read it.</summary>
+    void IReusedToolWindow.BroughtForward() => (DataContext as WatchViewModel)?.NoteListChanges();
+
     public WatchWindow(WatchViewModel viewModel)
     {
         InitializeComponent();
@@ -33,7 +37,23 @@ public partial class WatchWindow : Window, IToolWindow
             vm.Status = $"A chart shows at most {MultiTrend.MaxSeries} lines. Select up to {MultiTrend.MaxSeries} rows (Ctrl+click), then Chart.";
             return;
         }
-        new MultiTrendWindow(new MultiTrendViewModel(rows, PickCsv)) { Owner = this }.Show();
+        // One chart from the watch list: the same rows bring it forward; other rows replace it, asking first when that would
+        // discard samples (Keep is the safe answer).
+        var key = ToolWindowKey.ForOpener(ToolKind.Chart, ToolWindowKey.WatchListOpener);
+        var open = ToolWindows.Find(key);
+        var openVm = open?.DataContext as MultiTrendViewModel;
+        var requested = rows.Select(r => (r.Entry.Device.ToString(System.Globalization.CultureInfo.InvariantCulture), r.Entry.Point)).ToList();
+        switch (ChartReuse.Decide(openVm?.Points, openVm?.SampleCount ?? 0, requested))
+        {
+            case ChartReuseChoice.BringForward:
+                ToolWindows.BringForward(key);
+                return;
+            case ChartReuseChoice.AskFirst when !MultiTrendWindow.AskReplace(open!, openVm!.SampleCount, openVm.Points.Count, requested.Count):
+                ToolWindows.BringForward(key);
+                vm.Status = "Kept the open chart and its samples. Next step: Export in the chart to keep them, then Chart again.";
+                return;
+        }
+        ToolWindows.Show(key, new MultiTrendWindow(new MultiTrendViewModel(rows, PickCsv)) { Owner = this });
     }
 
     /// <summary>

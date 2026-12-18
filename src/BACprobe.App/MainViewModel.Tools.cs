@@ -13,6 +13,7 @@ using BACprobe.Core.Live;
 using BACprobe.Core.Networking;
 using BACprobe.Core.Reporting;
 using BACprobe.Core.Shortcuts;
+using BACprobe.Core.ToolWindows;
 using BACprobe.Core.Writing;
 using System.IO.BACnet;
 using System.Windows;
@@ -26,7 +27,14 @@ public sealed partial class MainViewModel
 {
     /// <summary>Open the Find window: search every point on every device read so far.</summary>
     [RelayCommand]
-    private void OpenFind() => ShowFind(new FindViewModel(
+    private void OpenFind()
+    {
+        var key = ToolWindowKey.ForApp(ToolKind.Find);
+        if (BringForward(key)) return; // its words and results stay
+        ShowFind(key, NewFind());
+    }
+
+    private FindViewModel NewFind() => new(
         getIndex: () => [.. _pointCache.Values],
         deviceCount: () => Devices.Count,
         readAllDevices: async progress =>
@@ -40,7 +48,7 @@ public sealed partial class MainViewModel
             finally { IsExporting = false; }
         },
         goTo: GoToPointAsync,
-        askNetwork: _svc is null ? null : (name, id) => _svc.WhoHasAsync(name, id, TimeSpan.FromSeconds(3))));
+        askNetwork: _svc is null ? null : (name, id) => _svc.WhoHasAsync(name, id, TimeSpan.FromSeconds(3)));
 
     // Each Go to point gets a number: a newer one (another double-click) takes over from one still waiting for a device to load.
     private int _goToRequest;
@@ -105,8 +113,10 @@ public sealed partial class MainViewModel
     {
         if (_svc is null || SelectedObject is null || SelectedDevice is null) return;
         var device = SelectedDevice;
+        var key = ToolWindowKey.ForPoint(ToolKind.LiveTrend, DeviceKey.Of(device.Device), SelectedObject.Summary.Id);
+        if (BringForward(key)) return; // this point's samples stay; another point gets its own window
         var name = device.ExportName;
-        ShowLiveTrend(new LiveTrendViewModel(_svc.OpenDevice(device.Device), SelectedObject.Summary, name, device.Instance, PickTrendFile));
+        ShowLiveTrend(key, new LiveTrendViewModel(_svc.OpenDevice(device.Device), SelectedObject.Summary, name, device.Instance, PickTrendFile));
     }
 
     [RelayCommand(CanExecute = nameof(IsTrendSelected))]
@@ -114,8 +124,10 @@ public sealed partial class MainViewModel
     {
         if (_svc is null || SelectedObject is null || SelectedDevice is null) return;
         var device = SelectedDevice;
+        var key = ToolWindowKey.ForPoint(ToolKind.Trend, DeviceKey.Of(device.Device), SelectedObject.Summary.Id);
+        if (BringForward(key)) return; // already read; Refresh in it reads again
         var name = device.ExportName;
-        ShowTrend(new TrendViewModel(_svc.OpenTrendLogs(device.Device), SelectedObject.Summary.Id, name, device.Instance, PickTrendFile));
+        ShowTrend(key, new TrendViewModel(_svc.OpenTrendLogs(device.Device), SelectedObject.Summary.Id, name, device.Instance, PickTrendFile));
     }
     // Quick-copy (right-click a device or point): things a tech pastes into a ticket, a chat or Wireshark.
     private void CopyText(string? text, string what, bool showText = true)
@@ -179,14 +191,14 @@ public sealed partial class MainViewModel
 
 
     /// <summary>Set by the window: opens the BBMD check.</summary>
-    public Action<BbmdCheckViewModel> ShowBbmdCheck { get; set; } = _ => { };
+    public Action<ToolWindowKey, BbmdCheckViewModel> ShowBbmdCheck { get; set; } = (_, _) => { };
 
     // Watch list: points to keep an eye on across devices, saved with the job.
     public WatchList Watch { get; } = new();
     public string WatchButtonText => Watch.Count > 0 ? $"Watch list ({Watch.Count})..." : "Watch list...";
 
     /// <summary>Set by the window: opens the watch list.</summary>
-    public Action<WatchViewModel> ShowWatch { get; set; } = _ => { };
+    public Action<ToolWindowKey, WatchViewModel> ShowWatch { get; set; } = (_, _) => { };
 
     private bool CanWatchSelected() => SelectedDevice is not null && (SelectedObject is not null || IsMultiSelection);
 
@@ -220,14 +232,17 @@ public sealed partial class MainViewModel
     [RelayCommand]
     private void OpenWatch()
     {
-        ShowWatch(new WatchViewModel(Watch, _svc, Devices.ToDictionary(r => r.Instance, r => r.Device), Devices.ToDictionary(r => r.Instance, r => r.Name),
+        // The open window keeps its live session; when points were added or taken off since it read the list, it says so (Refresh).
+        var key = ToolWindowKey.ForApp(ToolKind.Watch);
+        if (BringForward(key)) return;
+        ShowWatch(key, new WatchViewModel(Watch, _svc, Devices.ToDictionary(r => r.Instance, r => r.Device), Devices.ToDictionary(r => r.Instance, r => r.Name),
             saved: (device, id) => _pointCache.TryGetValue(device, out var saved) ? saved.Objects.FirstOrDefault(s => s.Id == id) : null,
             new LiveOptions(TimeSpan.FromSeconds(LiveIntervalSeconds), UseCov),
             changed: WatchChanged));
     }
 
     /// <summary>Set by the window: opens "Check this device".</summary>
-    public Action<DeviceCheckViewModel> ShowDeviceCheck { get; set; } = _ => { };
+    public Action<ToolWindowKey, DeviceCheckViewModel> ShowDeviceCheck { get; set; } = (_, _) => { };
 
     /// <summary>A live connection to check through (not a saved job). Reads only, so read-only mode does not hide it.</summary>
     public bool CanCheckDevice => _svc is not null;
@@ -255,11 +270,14 @@ public sealed partial class MainViewModel
             Status = "The MS/TP adapter is gone, so nothing can be checked through it. Next step: plug it back in and join the trunk again.";
             return;
         }
-        ShowDeviceCheck(new DeviceCheckViewModel(_svc, SelectedDevice?.Device));
+        // One window per device (number and address), one more for "no device picked"; an open one keeps its steps and verdict.
+        var key = ToolWindowKey.ForDevice(ToolKind.DeviceCheck, SelectedDevice is { } d ? DeviceKey.Of(d.Device) : null);
+        if (BringForward(key)) return;
+        ShowDeviceCheck(key, new DeviceCheckViewModel(_svc, SelectedDevice?.Device));
     }
 
     /// <summary>Set by the window: opens the device comparison.</summary>
-    public Action<CompareViewModel> ShowCompare { get; set; } = _ => { };
+    public Action<ToolWindowKey, CompareViewModel> ShowCompare { get; set; } = (_, _) => { };
 
     /// <summary>Line two devices up point by point to find what is set differently. Reads only.</summary>
     [RelayCommand]
@@ -270,7 +288,10 @@ public sealed partial class MainViewModel
             Status = "Comparing needs two devices. Scan first (or open a saved job with two or more devices).";
             return;
         }
-        ShowCompare(new CompareViewModel(Devices.ToList(), SelectedDevice,
+        // An open compare keeps its pair and results: the device picked in the main window is not pushed over a finished compare.
+        var key = ToolWindowKey.ForApp(ToolKind.Compare);
+        if (BringForward(key)) return;
+        ShowCompare(key, new CompareViewModel(Devices.ToList(), SelectedDevice,
             getPoints: async (row, progress) =>
             {
                 if (_svc is null)
@@ -287,7 +308,7 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Set by the window: opens the alarm list.</summary>
-    public Action<AlarmsViewModel> ShowAlarms { get; set; } = _ => { };
+    public Action<ToolWindowKey, AlarmsViewModel> ShowAlarms { get; set; } = (_, _) => { };
 
     /// <summary>Set by the window: confirm acknowledging an alarm.</summary>
     public Func<AlarmAckRequest, bool> ConfirmAck { get; set; } = _ => false;
@@ -301,6 +322,10 @@ public sealed partial class MainViewModel
             Status = "Alarms are read live from the devices. Scan first (a saved job does not store alarms).";
             return;
         }
+        // One alarm list: an acknowledgement in it is the only copy, and a second list would read every device again.
+        // Brought forward as it is (Refresh reads again).
+        var key = ToolWindowKey.ForApp(ToolKind.Alarms);
+        if (BringForward(key)) return;
         var alarms = new AlarmsViewModel([.. Devices.Select(d => d.Device)], _svc.CreateAlarmReader(), AcknowledgeAlarmAsync, GoToPointAsync,
             readOnly: () => ReadOnlyMode, live: _writer is null ? null : new AlarmLiveSession(_svc, _writer, r => ConfirmAlarmListen(r)),
             onRead: all => _lastAlarms = new AlarmSnapshot(DateTimeOffset.Now, all)); // for the handover report
@@ -308,7 +333,7 @@ public sealed partial class MainViewModel
         Action follow = alarms.ReadOnlyChanged;
         ReadOnlyModeChanged += follow;
         alarms.Closed += () => ReadOnlyModeChanged -= follow;
-        ShowAlarms(alarms);
+        ShowAlarms(key, alarms);
     }
 
     /// <summary>Set by the window: confirm adding BACprobe to these devices' alarm recipient lists.</summary>
@@ -327,11 +352,17 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Set by the window: opens the MS/TP monitor.</summary>
-    public Action<MstpViewModel> ShowMstp { get; set; } = _ => { };
+    public Action<ToolWindowKey, MstpViewModel> ShowMstp { get; set; } = (_, _) => { };
 
     /// <summary>Listen to an MS/TP trunk through a USB-RS485 adapter (receive-only). Needs no scan and no IP network.</summary>
     [RelayCommand]
-    private void OpenMstp() => ShowMstp(new MstpViewModel());
+    private void OpenMstp()
+    {
+        // One monitor: a second one could not open the COM port the first is listening on.
+        var key = ToolWindowKey.ForApp(ToolKind.MstpMonitor);
+        if (BringForward(key)) return;
+        ShowMstp(key, new MstpViewModel());
+    }
 
     private bool CanCheckBbmd() => SelectedAdapter is not null && BbmdText.Trim().Length > 0;
 
@@ -345,6 +376,14 @@ public sealed partial class MainViewModel
             Status = error;
             return;
         }
-        ShowBbmdCheck(new BbmdCheckViewModel(SelectedAdapter.Info, target!));
+        // One BBMD check: the same BBMD brings it forward; another BBMD (or adapter) is checked in the open window.
+        var key = ToolWindowKey.ForApp(ToolKind.BbmdCheck);
+        if (FindOpenTool(key) is BbmdCheckViewModel open)
+        {
+            open.Retarget(SelectedAdapter.Info, target!);
+            BringForward(key);
+            return;
+        }
+        ShowBbmdCheck(key, new BbmdCheckViewModel(SelectedAdapter.Info, target!));
     }
 }
