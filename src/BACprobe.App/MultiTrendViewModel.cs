@@ -1,3 +1,4 @@
+using BACprobe.Core.Accessibility;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Media;
@@ -14,7 +15,14 @@ public sealed partial class LegendItem(Brush color, string title) : ObservableOb
 {
     public Brush Color { get; } = color;
     public string Title { get; } = title;
-    [ObservableProperty] private string _now = "-";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
+    private string _now = "-";
+
+    /// <summary>What screen readers say for the entry: "Zone Temp, now 72.5 °F" (the chart itself is only lines).</summary>
+    public string AccessibleName => AccessibleText.Join(Title, Now is "-" or "" ? null : $"now {Now}");
+
+    public override string ToString() => AccessibleName;
 }
 
 /// <summary>

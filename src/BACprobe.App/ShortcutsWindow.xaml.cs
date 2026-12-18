@@ -27,7 +27,11 @@ public partial class ShortcutsWindow : Window, IToolWindow
     private void OnClose(object sender, RoutedEventArgs e) => Close();
 }
 
-public sealed record ShortcutGroupRow(string Group, IReadOnlyList<ShortcutRow> Entries);
+public sealed record ShortcutGroupRow(string Group, IReadOnlyList<ShortcutRow> Entries)
+{
+    /// <summary>What screen readers say for the group: "Scanning, 5 shortcuts".</summary>
+    public override string ToString() => $"{Group}, {Entries.Count} shortcut{(Entries.Count == 1 ? "" : "s")}";
+}
 
 public sealed class ShortcutRow(Shortcut s)
 {
@@ -36,5 +40,8 @@ public sealed class ShortcutRow(Shortcut s)
     public string Detail => s.Detail;
     /// <summary>Where it works, when that is not simply the main window.</summary>
     public string WhereSuffix => s.Scope == ShortcutScope.MainWindow ? "" : $"  ·  {s.Where}";
-    public string Automation => $"{Keys}: {Name}{WhereSuffix}";
+    /// <summary>What screen readers say for the entry: "Ctrl+D: Watch or unwatch the point, in the point list" (the list shows "where" after a dot).</summary>
+    public string Automation => s.Scope == ShortcutScope.MainWindow ? $"{Keys}: {Name}" : $"{Keys}: {Name}, {s.Where}";
+
+    public override string ToString() => Automation;
 }

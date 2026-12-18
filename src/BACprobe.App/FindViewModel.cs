@@ -1,3 +1,4 @@
+using BACprobe.Core.Accessibility;
 using System.Collections.ObjectModel;
 using System.IO.BACnet;
 using BACprobe.Core.Browsing;
@@ -24,6 +25,8 @@ public sealed class FindRow
         Description = hit.Point.Description ?? "";
         Status = hit.Point.ProblemText;
         StatusTooltip = hit.Point.ProblemTooltip;
+        // The device's own name, not the list's: an unnamed device's export name is "Device 1001", which would say the number twice.
+        _name = AccessibleText.Join(AccessibleText.Point(hit.Point), $"device {hit.DeviceInstance} {hit.Device.Device.ObjectName}");
     }
 
     /// <summary>An I-Have: the device says it has the point; nothing else is known until it is read.</summary>
@@ -35,7 +38,14 @@ public sealed class FindRow
         Device = $"{reply.DeviceInstance}  ({reply.AddressText})";
         Name = reply.ObjectName;
         Description = "answered Who-Has";
+        _name = AccessibleText.Join(PointId, Name, $"device {Device}", Description);
     }
+
+    // A snapshot, like the row's other text: built once.
+    private readonly string _name;
+
+    /// <summary>What screen readers say for the row: "AV 3, Zone Setpoint, 72.5 °F, ..., device 1001 AHU-1".</summary>
+    public override string ToString() => _name;
 
     public uint DeviceInstance { get; }
     /// <summary>The device this row came from, number and address: Go to point selects exactly that one.</summary>

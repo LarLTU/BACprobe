@@ -1,3 +1,4 @@
+using BACprobe.Core.Accessibility;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -202,7 +203,7 @@ public sealed partial class MainViewModel
         StateChoices.Clear();
         if (value is not null)
             foreach (var (label, text) in StateText.Choices(value.Summary.Id.type, value.Summary.StateNames))
-                StateChoices.Add(new StateChoice(label, text));
+                StateChoices.Add(new StateChoice(AccessibleText.Line(label), text)); // the device's state name, shown and read: one line
         IsStateSelected = StateChoices.Count > 0;
         IsTrendSelected = value?.Summary.Id.type == BacnetObjectTypes.OBJECT_TRENDLOG && _svc is not null;
         CanTrendLive = value is not null && _svc is not null && BacnetNames.HasLivePresentValue(value.Summary.Id.type);

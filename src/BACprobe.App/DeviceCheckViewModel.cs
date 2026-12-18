@@ -1,3 +1,4 @@
+using BACprobe.Core.Accessibility;
 using System.Collections.ObjectModel;
 using System.IO.BACnet;
 using System.Windows;
@@ -24,7 +25,34 @@ public sealed partial class CheckStepRow(int index, string title) : ObservableOb
         _ => "·",
     };
 
-    partial void OnStateChanged(CheckStepState value) => OnPropertyChanged(nameof(Mark));
+    /// <summary>"waiting", "running", "done" or "skipped": the words for <see cref="Mark"/>.</summary>
+    public string StateWord => State switch
+    {
+        CheckStepState.Running => "running",
+        CheckStepState.Done => "done",
+        CheckStepState.Skipped => "skipped",
+        _ => "waiting",
+    };
+
+    /// <summary>What screen readers say for the step: "Ping 192.168.1.20: done, 3 of 3 replied".</summary>
+    // "waiting" is the detail a step starts with: once it runs, it would contradict the state.
+    // A detail that starts with the state word ("skipped: MS/TP has no ping") is not said twice.
+    public string AccessibleName => AccessibleText.Join($"{AccessibleText.Clean(Title)}: {StateWord}",
+        Detail == StateWord || Detail == "waiting" ? null
+        : Detail.StartsWith(StateWord + ":", StringComparison.Ordinal) ? Detail[(StateWord.Length + 1)..] : Detail);
+
+    public override string ToString() => AccessibleName;
+
+    partial void OnStateChanged(CheckStepState value)
+    {
+        OnPropertyChanged(nameof(Mark));
+        OnPropertyChanged(nameof(StateWord));
+        OnPropertyChanged(nameof(AccessibleName));
+    }
+
+    partial void OnTitleChanged(string value) => OnPropertyChanged(nameof(AccessibleName));
+
+    partial void OnDetailChanged(string value) => OnPropertyChanged(nameof(AccessibleName));
 }
 
 /// <summary>

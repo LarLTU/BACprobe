@@ -4,7 +4,11 @@ using BACprobe.Core.Discovery;
 namespace BACprobe.Core.Learning;
 
 /// <summary>A short, plain-English lesson. Paragraphs are shown in order; a paragraph starting "- " is a bullet.</summary>
-public sealed record Lesson(string Id, string Title, string Summary, IReadOnlyList<string> Paragraphs);
+public sealed record Lesson(string Id, string Title, string Summary, IReadOnlyList<string> Paragraphs)
+{
+    /// <summary>What screen readers say for the lesson in the list.</summary>
+    public override string ToString() => Title;
+}
 
 /// <summary>
 /// Short built-in lessons, and the matching of a finding to the lesson that explains it (checklist item 25).
