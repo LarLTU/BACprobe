@@ -131,6 +131,25 @@ public class ThemeColourTests
         }
     }
 
+    // ListBox items (the device list, drop-down lists) show plain text only, never a meaning colour, so their selected hover and
+    // pressed colours are checked above against the selected-item text and are not in Surfaces.
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void A_selected_row_stands_out_from_the_rows_around_it(string theme)
+    {
+        // Dark enough (light theme) or light enough (dark theme) for meaning colours is not all: the tech must still see which row is picked.
+        const double minimum = 1.25; // the light theme's stock selection, #CCE4F7 on the grid, is 1.27
+        var brushes = Brushes(theme);
+        var window = Rgba.Parse(Fluent(theme)[0].Colour);
+        var grid = ColourContrast.Over(Rgba.Parse(Fluent(theme).Single(s => s.Name == "DataGrid background").Colour), window);
+        foreach (var key in new[] { "DataGridRowSelectedBackgroundThemeBrush", "ListBoxItemSelectedBackgroundThemeBrush" })
+        {
+            var ratio = ColourContrast.Ratio(ColourContrast.Over(brushes[key], window), grid);
+            Assert.True(ratio >= minimum, $"{theme}: {key} is only {ratio:0.00}:1 against an unselected row");
+        }
+    }
+
     [Theory]
     [MemberData(nameof(Themes))]
     public void Plain_text_reads_on_our_own_backgrounds(string theme)

@@ -44,7 +44,10 @@ public static class Meanings
         _ => Meaning.None,
     };
 
-    /// <summary>One colour for a whole point, where only one fits (the folder tree): an override first, else its worst problem.</summary>
+    /// <summary>
+    /// One colour for a whole point, where only one fits (the folder tree, the watch list's Status): its worst problem first, since a fault
+    /// behind an override is what needs looking at, else the override. The words beside it name both.
+    /// </summary>
     public static Meaning ForPoint(ObjectSummary point) =>
-        point.IsOverridden ? Meaning.Override : ForProblem(point.WorstProblem);
+        point.WorstProblem is { } worst ? ForProblem(worst) : point.IsOverridden ? Meaning.Override : Meaning.None;
 }

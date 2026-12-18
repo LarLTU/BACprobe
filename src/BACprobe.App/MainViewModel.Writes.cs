@@ -226,6 +226,7 @@ public sealed partial class MainViewModel
             var fresh = (await _svc.OpenDevice(deviceRow.Device).ReadSummariesAsync([obj.Id]))[0];
             obj.UpdateFrom(fresh);
             row.Refresh(obj);
+            RefreshTreeNodes(obj);
             UpdateOverrideSummary();
             await LoadPropertiesAsync(row);
         }
@@ -312,6 +313,7 @@ public sealed partial class MainViewModel
             var fresh = (await _svc.OpenDevice(deviceRow.Device).ReadSummariesAsync([obj.Id]))[0];
             obj.UpdateFrom(fresh); // in place: Find and Live hold this same object
             row.Refresh(obj);
+            RefreshTreeNodes(obj);
             UpdateOverrideSummary();
             await LoadPropertiesAsync(row);
         }

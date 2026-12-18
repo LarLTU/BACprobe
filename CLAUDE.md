@@ -190,33 +190,39 @@ window headers).
 
 Meaning colours (Dec 2026; checked in the app against `simulate --first 7651 --devices 3 --faults --stuck --differ --dup --skew 30` with a
 scratch startup hook at 1093x580 and 1366x728 DIP (tool windows 1038x547), light and dark; not on real hardware): one meaning per colour, in
-every window. `Core/Display/Meaning` (enum + `Meanings`: `BrushKey` = "<Meaning>Brush", `ForProblem(PointProblemKind?)`, `ForPoint` = override
-first, else the worst problem); `PointHealth.Worst` / `ObjectSummary.WorstProblem` = fault, then alarm, then out of service.
+every window. `Core/Display/Meaning` (enum + `Meanings`: `BrushKey` = "<Meaning>Brush", `ForProblem(PointProblemKind?)`, `ForPoint` = the worst
+problem first, else the override); `PointHealth.Worst` / `ObjectSummary.WorstProblem` = fault, then alarm, then out of service.
 
 | Meaning | Key | Light | Dark | Used for |
 |---|---|---|---|---|
-| Fault | FaultBrush | #B91C1C | #FF8A70 | point in fault, Problem findings, pre-flight Fail, damaged MS/TP frames, a watch read that failed, life-safety alarms, prompt danger box |
-| Alarm / warning | AlarmBrush | #8F5300 | #FFB43C | point in alarm, Warning findings and pre-flight, alarm state, life-safety priority numbers, offline banner border |
-| Out of service | OutOfServiceBrush | #A8107A | #FF85C8 | Status column and detail when out of service is the worst problem |
-| Override | OverrideBrush | #6A35C9 | #B4A0FF | overridden name/value/Override column, priority panel ▶ and "you", release box, Watch status |
-| OK | OkBrush | #0E700E | #7ED36A | pre-flight pass, result banner |
-| Info | InfoBrush | #005FB8 | #5CB2FF | Info findings, Compare "only on A/B", device check marks, MS/TP connection label |
-| Changed | ChangedBrush | #006B61 | #3DD6C6 | live value just changed, Compare "different" (was alarm orange) |
+| Fault | FaultBrush | #B91C1C | #FFA28C | point in fault, Problem findings, pre-flight Fail, damaged MS/TP frames, a watch read that failed, life-safety alarms, prompt danger box |
+| Alarm / warning | AlarmBrush | #8F5300 | #FFB940 | point in alarm, Warning findings and pre-flight, alarm state, life-safety priority numbers and their ⚠, offline banner border |
+| Out of service | OutOfServiceBrush | #A8107A | #FF9CD5 | Status column and detail when out of service is the worst problem |
+| Override | OverrideBrush | #6A35C9 | #C4B5FF | overridden name/value/Override column, priority panel ▶ and "you", release box, Watch status of an overridden point with no problem |
+| OK | OkBrush | #0E700E | #80D66D | pre-flight pass, result banner |
+| Info | InfoBrush | #005FB8 | #7CC5FF | Info findings, Compare "only on A/B", device check marks, MS/TP connection label |
+| Changed | ChangedBrush | #006B61 | #40D8C8 | live value just changed, Compare "different" (was alarm orange) |
 
-Selected rows (grids and lists): light #DCEBF8, dark #1E3E60 (paler / darker than before so every meaning colour reads on them; the meaning
-colour stays the cell's text colour on a selected row). Status-like text takes its colour from the row: `app:MeaningColour.Of="{Binding StatusMeaning}"`
+Selected rows (grids and lists): light #CCE4F7 (Fluent-era value, kept), dark #244C76 (was #2D5B8C: darker so every meaning colour reads on it,
+and the dark meaning colours were lightened to match; the meaning colour stays the cell's text colour on a selected row). A selected row must
+also stand out from the rows around it: at least 1.25:1 against an unselected grid row (light 1.27, dark 1.59; a first try at #1E3E60 was 1.28
+and hard to spot, which is why the test exists). List hover/pressed while selected: light #BBDAF2 / #A9D0EE, dark #2B5784 / #1F4268; lists show
+plain text only, so those are checked against the item text, not the meaning colours. Status-like text takes its colour from the row: `app:MeaningColour.Of="{Binding StatusMeaning}"`
 (`App/MeaningColour`, an attached property that calls `SetResourceReference`, so a theme switch repaints it): `ObjectRow`/`FindRow.StatusMeaning`
-(worst problem), `WatchRow.StatusMeaning` (failed read = Fault, else override, else worst problem), `StructureNode.Meaning`,
+(worst problem), `WatchRow.StatusMeaning` (failed read = Fault, else `ForPoint`; `Status` names both the override and the problems), `StructureNode.Meaning`,
 `MainViewModel.SelectionProblemMeaning` (worst among the selected points). `PointFlags` carries `WorstProblem` too, so alarm -> fault recounts
-the multi-point card (the Show filter still tests only HasProblem/IsOverridden). Colour is never the only signal: status columns say the state in
+the multi-point card (the Show filter still tests only HasProblem/IsOverridden); the card's problem line says which ("3 with a problem: 1 in fault, 2 in alarm"). Colour is never the only signal: status columns say the state in
 words, findings and pre-flight start with ✖ ⚠ ℹ ✔, the folder tree now adds "overridden" and the problem ("Fault: open loop") to each point
-(also in `objects --tree`), damaged MS/TP frames say "Damaged frame"; the value's brief "just changed" colour is also bold.
+(also in `objects --tree`; tree nodes now notify, and `MainViewModel.RefreshTreeNodes` refreshes every node showing a point after a live update or
+a write's read-back), damaged MS/TP frames say "Damaged frame", life-safety slots in the priority panel get a ⚠ (5 and 6 are not named "life
+safety"); the Value column's brief "just changed" colour is also bold (an overridden value is bold in the override colour instead, and the
+Override column says so in words).
 Contrast rule: `Core/Display/ColourContrast` (pure: `Rgba.Parse` for #RGB/#ARGB/#RRGGBB/#AARRGGBB, `Over` alpha blend, WCAG `Luminance`/`Ratio`,
 CIEDE2000 `DeltaE2000`, checked against Sharma's published pairs) and `ThemeColourTests` read both theme XAML files (no WPF): same keys in both,
 every `Meaning` has a brush, every brush is used somewhere (that is how BannerBrush/BannerTextBrush, never used, were found and removed),
 every meaning colour reaches 4.5:1 on every surface (Fluent's window/grid/list/tooltip/hover colours, pinned in the test as read from
-PresentationFramework.Fluent on .NET 10, plus our pane header, banners and selected row), selected-row and list text 4.5:1, plain text on our
-banners 4.5:1, and every pair of meaning colours at least 18 apart (CIEDE2000; closest now 20 light / 21 dark). A new colour or surface goes in
+PresentationFramework.Fluent on .NET 10, plus our pane header, banners and selected row), selected-row and list text 4.5:1, the selected row 1.25:1 against the rows around it, plain text on our
+banners 4.5:1, and every pair of meaning colours at least 18 apart (CIEDE2000; closest now 19.7 light / 18.7 dark, both out of service vs override). A new colour or surface goes in
 the theme files AND the test; if Fluent's own colours change in a .NET update, re-read them and update the test's table. The chart line colours
 (`TrendChart`, `MultiTrendChart`) are series colours, not meanings, and are outside this rule.
 
@@ -532,8 +538,7 @@ saw "BACprobe.App.ObjectRow" or a record dump ("PropertyRow { PropertyId = 75, .
   other text, builds its name once per result). Rows that change in place raise
   PropertyChanged for `AccessibleName` too (`ObjectRow.Refresh`/`DeviceRow.Refresh` raise `string.Empty`; WatchRow, CheckStepRow, LegendItem name
   it), for any binding to it. No UIA name-changed event is raised: a screen reader re-reading the focused row on every live update would be noise.
-  Known gap, older than this: the folder tree's VISIBLE text (`StructureNode.Text`) does not refresh on live updates (the node does not notify), so
-  an expanded tree can show an old value while its name, built when asked, has the new one.
+  The folder tree's visible text (`StructureNode.Text`) used to show an old value after live updates; nodes now notify (see "Meaning colours").
 - Words: `Core/Accessibility/AccessibleText` (pure, `AccessibleTextTests`): `Clean` (one line: breaks/tabs to spaces, control characters,
   bidi overrides and zero-width marks dropped, spaces collapsed, capped at 300 with "…"; unlike `LogText.OneLine` nothing is escaped, since a
   name has no fields), `Field` (a device's text for one part: `Clean` at 100 chars, so a long name cannot push the value, override or alarm past

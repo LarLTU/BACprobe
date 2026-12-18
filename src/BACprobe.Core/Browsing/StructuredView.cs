@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.IO.BACnet;
 using BACprobe.Core.Accessibility;
 using BACprobe.Core.Display;
@@ -8,8 +9,19 @@ namespace BACprobe.Core.Browsing;
 public sealed record SubordinateRef(BacnetObjectId Point, uint? Device = null);
 
 /// <summary>A node in the device's own folder tree: a view (folder), a point, or a point on another device.</summary>
-public sealed class StructureNode
+public sealed class StructureNode : INotifyPropertyChanged
 {
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>
+    /// The point's summary changed in place (a live update, a write read back): its text, colour and name are worked out again.
+    /// Without this the tree kept saying "Out of service" after the point was put back in service.
+    /// </summary>
+    public void Refresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+
+    /// <summary>This node and every node below it.</summary>
+    public IEnumerable<StructureNode> SelfAndDescendants() => Children.SelectMany(c => c.SelfAndDescendants()).Prepend(this);
+
     public required BacnetObjectId Id { get; init; }
     public required string Label { get; init; }
     public ObjectSummary? Point { get; init; }

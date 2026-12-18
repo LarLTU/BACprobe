@@ -39,9 +39,11 @@ public class MeaningTests
     }
 
     [Fact]
-    public void An_override_colours_the_whole_point_before_its_problems()
+    public void A_problem_colours_the_whole_point_before_its_override()
     {
         var p = new ObjectSummary { Id = Ai1, StatusFlags = Fault, PrioritySlots = [new PrioritySlot(8, "60")], PriorityArrayRead = true };
+        Assert.Equal(Meaning.Fault, Meanings.ForPoint(p));
+        p.StatusFlags = 0;
         Assert.Equal(Meaning.Override, Meanings.ForPoint(p));
     }
 

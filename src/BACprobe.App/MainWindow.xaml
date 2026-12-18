@@ -870,7 +870,13 @@
                             </Style>
                           </TextBlock.Style>
                         </TextBlock>
-                        <TextBlock Grid.Column="2" Text="{Binding NameText}" VerticalAlignment="Center" Opacity="0.75" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                        <!-- A life-safety slot (1, 2, 5, 6) says so with a glyph as well as the amber number: 5 and 6 are not named "life safety" -->
+                        <DockPanel Grid.Column="2" Margin="0,0,8,0">
+                          <TextBlock DockPanel.Dock="Left" Text="⚠ " VerticalAlignment="Center" Foreground="{DynamicResource AlarmBrush}"
+                                     Visibility="{Binding IsLifeSafety, Converter={StaticResource BoolToVis}}"
+                                     ToolTip="A life-safety priority: normally left to the building's safety systems" />
+                          <TextBlock Text="{Binding NameText}" VerticalAlignment="Center" Opacity="0.75" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
                         <TextBlock Grid.Column="3" Text="{Binding ValueText}" VerticalAlignment="Center" MaxWidth="140" TextTrimming="CharacterEllipsis">
                           <TextBlock.Style>
                             <Style TargetType="TextBlock">

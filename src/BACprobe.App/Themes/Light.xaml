@@ -18,13 +18,13 @@
   <SolidColorBrush x:Key="SuccessBackgroundBrush" Color="#1A107C10" />
   <SolidColorBrush x:Key="WarningBackgroundBrush" Color="#26FF8C00" />
   <SolidColorBrush x:Key="DangerBackgroundBrush" Color="#1AC42B1C" />
-  <!-- The Fluent DataGrid's own keys: a selected row is pale blue under black text. Kept light enough for every meaning colour. -->
-  <SolidColorBrush x:Key="DataGridRowSelectedBackgroundThemeBrush" Color="#DCEBF8" />
+  <!-- The Fluent DataGrid's own keys: a selected row is pale blue under black text, light enough for every meaning colour. -->
+  <SolidColorBrush x:Key="DataGridRowSelectedBackgroundThemeBrush" Color="#CCE4F7" />
   <SolidColorBrush x:Key="DataGridRowSelectedForegroundThemeBrush" Color="#000000" />
   <!-- Lists (devices, lessons) select the same way as grids, instead of the accent colour -->
-  <SolidColorBrush x:Key="ListBoxItemSelectedBackgroundThemeBrush" Color="#DCEBF8" />
-  <SolidColorBrush x:Key="ListBoxItemSelectedBackgroundPointerOverThemeBrush" Color="#CDE3F5" />
-  <SolidColorBrush x:Key="ListBoxItemSelectedBackgroundPressedThemeBrush" Color="#BFDAF1" />
+  <SolidColorBrush x:Key="ListBoxItemSelectedBackgroundThemeBrush" Color="#CCE4F7" />
+  <SolidColorBrush x:Key="ListBoxItemSelectedBackgroundPointerOverThemeBrush" Color="#BBDAF2" />
+  <SolidColorBrush x:Key="ListBoxItemSelectedBackgroundPressedThemeBrush" Color="#A9D0EE" />
   <SolidColorBrush x:Key="ListBoxItemSelectedForegroundThemeBrush" Color="#000000" />
   <Thickness x:Key="ListBoxItemPadding">10,6</Thickness>
 </ResourceDictionary>

@@ -34,13 +34,17 @@ public sealed partial class WatchRow : ObservableObject
 
     public string Name => Summary?.Name ?? Entry.Label;
     public string Value => Summary is null ? "-" : Summary.ValueText;
-    public string Status => Problem.Length > 0 ? Problem : Summary is null ? "" : Summary.IsOverridden ? Summary.OverrideText : Summary.HasProblem ? Summary.ProblemText : "";
+    /// <summary>A read that failed; else the override and the point's problems ("P8 Manual Operator; Fault: open loop").</summary>
+    public string Status => Problem.Length > 0 ? Problem : Summary is null ? ""
+        : string.Join("; ", new[] { Summary.IsOverridden ? Summary.OverrideText : "", Summary.ProblemText }.Where(t => t.Length > 0));
 
-    /// <summary>The colour of <see cref="Status"/>: a read that failed is a fault; else the override or the worst problem it shows.</summary>
+    /// <summary>
+    /// The colour of <see cref="Status"/>: a read that failed is a fault; a problem's colour wins over an override's, since a fault behind
+    /// an override is the one that needs looking at (the words name both).
+    /// </summary>
     public Meaning StatusMeaning => Problem.Length > 0 ? Meaning.Fault
         : Summary is null ? Meaning.None
-        : Summary.IsOverridden ? Meaning.Override
-        : Meanings.ForProblem(Summary.WorstProblem);
+        : Meanings.ForPoint(Summary);
 
     /// <summary>
     /// What screen readers say for the row: "AV 3, Zone Setpoint, 72.5 °F, overridden at priority 8 (Manual Operator), device 1001 - AHU-1",

@@ -82,7 +82,14 @@ public sealed partial class MainViewModel
         var problems = points.Count(p => p.HasProblem);
         var watched = points.Count(p => Watch.Contains(d.Instance, p.Summary.Id));
         SelectionOverriddenText = overridden == 0 ? "" : $"{overridden} overridden (priority 8 or higher)";
-        SelectionProblemText = problems == 0 ? "" : $"{problems} with a problem (fault, alarm or out of service)";
+        // The words say which problems (the line's colour is the worst one's): "3 with a problem: 1 in fault, 2 in alarm".
+        var kinds = new[]
+        {
+            (Count: points.Count(p => p.Summary.IsFault), Words: "in fault"),
+            (Count: points.Count(p => p.Summary.IsInAlarm), Words: "in alarm"),
+            (Count: points.Count(p => p.Summary.IsOutOfService), Words: "out of service"),
+        }.Where(k => k.Count > 0).Select(k => $"{k.Count} {k.Words}");
+        SelectionProblemText = problems == 0 ? "" : $"{problems} with a problem: {string.Join(", ", kinds)}";
         // Fault sorts first in PointProblemKind, so the lowest kind present is the worst.
         SelectionProblemMeaning = Meanings.ForProblem(points.Select(p => p.Summary.WorstProblem).Where(k => k is not null).Min());
         SelectionWatchText = (overridden == 0 && problems == 0 ? "None overridden, none with a problem. " : "") +
