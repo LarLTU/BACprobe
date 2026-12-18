@@ -74,6 +74,27 @@ internal sealed class FakeTransport : IBacnetTransport
         return b.buffer.AsSpan(0, b.offset).ToArray();
     }
 
+    /// <summary>A complex ack carrying <paramref name="serviceData"/> exactly as given (bytes a test wrote by hand).</summary>
+    public static byte[] ComplexAck(BacnetConfirmedServices service, byte invokeId, byte[] serviceData)
+    {
+        var b = new EncodeBuffer();
+        NPDU.Encode(b, BacnetNpduControls.PriorityNormalMessage, null, null);
+        APDU.EncodeComplexAck(b, BacnetPduTypes.PDU_TYPE_COMPLEX_ACK, service, invokeId);
+        b.Add(serviceData, serviceData.Length);
+        return b.buffer.AsSpan(0, b.offset).ToArray();
+    }
+
+    /// <summary>The device refusing <paramref name="request"/> with an Error PDU.</summary>
+    public static byte[] Error(Sent request, BacnetErrorClasses errorClass = BacnetErrorClasses.ERROR_CLASS_PROPERTY,
+        BacnetErrorCodes errorCode = BacnetErrorCodes.ERROR_CODE_UNKNOWN_PROPERTY)
+    {
+        var b = new EncodeBuffer();
+        NPDU.Encode(b, BacnetNpduControls.PriorityNormalMessage, null, null);
+        APDU.EncodeError(b, BacnetPduTypes.PDU_TYPE_ERROR, (BacnetConfirmedServices)request.Service, request.InvokeId);
+        Services.EncodeError(b, errorClass, errorCode);
+        return b.buffer.AsSpan(0, b.offset).ToArray();
+    }
+
     public static byte[] SimpleAck(BacnetConfirmedServices service, byte invokeId)
     {
         var b = new EncodeBuffer();

@@ -37,6 +37,12 @@ public sealed class ActiveEvent
     /// <summary>When each transition last happened, indexed by <see cref="EventTransition"/>, exactly as the device sent them (an acknowledgement must echo them).</summary>
     public required BacnetGenericTime[] TimeStamps { get; set; }
 
+    /// <summary>
+    /// The same three stamps as the bytes the device sent (see <see cref="WireTimeStamp"/>), indexed like <see cref="TimeStamps"/>.
+    /// Null, or a null entry, where BACprobe has no bytes from the device (an event built by hand); the decoded stamp is encoded then.
+    /// </summary>
+    public byte[]?[]? StampBytes { get; set; }
+
     /// <summary>Alarm (needs attention) or event (informational); null when the device did not say.</summary>
     public BacnetNotifyTypes? NotifyType { get; init; }
 
@@ -175,7 +181,7 @@ public static class EventText
     /// <summary>
     /// Every transition waiting for an acknowledgement, in BACnet order. The state sent with each has to fit its transition:
     /// an alarm state for "to alarm" (the current one while the point is still in alarm; off-normal once it has cleared, since
-    /// the device no longer says which), Fault, or Normal. The time stamp is echoed exactly as the device sent it.
+    /// the device no longer says which), Fault, or Normal. The time stamp is echoed exactly as the device sent it: its own bytes.
     /// </summary>
     public static IReadOnlyList<AckTarget> AckTargets(ActiveEvent e) =>
         Unacked(e).Select(t => new AckTarget(t, t switch
@@ -183,7 +189,7 @@ public static class EventText
             EventTransition.ToFault => BacnetEventStates.EVENT_STATE_FAULT,
             EventTransition.ToNormal => BacnetEventStates.EVENT_STATE_NORMAL,
             _ => IsAlarmState(e.State) ? e.State : BacnetEventStates.EVENT_STATE_OFFNORMAL,
-        }, e.TimeStamps[(int)t])).ToList();
+        }, e.TimeStamps[(int)t], e.StampBytes is { } bytes && (int)t < bytes.Length ? bytes[(int)t] : null)).ToList();
 
     /// <summary>"to alarm", "to alarm (high limit)", "to fault", "to normal".</summary>
     public static string Describe(EventTransition t, BacnetEventStates state) =>

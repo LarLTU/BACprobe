@@ -5,9 +5,13 @@ namespace BACprobe.Core.Alarms;
 
 /// <summary>
 /// One transition to acknowledge, as the device must be told it: the transition's state and its exact time stamp.
+/// <paramref name="StampBytes"/> is the stamp as the device sent it; <see cref="Stamp"/> is only for showing it.
 /// </summary>
-public sealed record AckTarget(EventTransition Transition, BacnetEventStates StateAcked, BacnetGenericTime Stamp)
+public sealed record AckTarget(EventTransition Transition, BacnetEventStates StateAcked, BacnetGenericTime Stamp, byte[]? StampBytes = null)
 {
+    /// <summary>What goes into the acknowledgement's time stamp [3]: the device's own bytes, or the decoded stamp encoded when there are none.</summary>
+    public byte[] WireStamp => StampBytes ?? EventWire.EncodeStamp(Stamp);
+
     /// <summary>"to alarm (high limit), 2026-10-05 14:02:11"</summary>
     public string Text => EventText.Describe(Transition, StateAcked) + (EventText.FormatStamp(Stamp) is { Length: > 0 } when ? $", {when}" : "");
 }
