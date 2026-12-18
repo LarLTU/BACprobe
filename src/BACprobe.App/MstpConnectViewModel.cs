@@ -73,8 +73,11 @@ public sealed partial class MstpConnectViewModel : ObservableObject, IDisposable
         if (port is null || !OperatingSystem.IsWindows()) return;
         _latencies ??= await Task.Run(() => FtdiLatency.ReadAll());
         if (!string.Equals(SelectedPort, port, StringComparison.Ordinal)) return; // another port was picked while the registry was read
-        var bad = _latencies.FirstOrDefault(l => string.Equals(l.PortName, port, StringComparison.OrdinalIgnoreCase) && l.IsTooHigh);
-        if (bad is not null) LatencyWarning = bad.Verdict;
+        var known = _latencies.FirstOrDefault(l => string.Equals(l.PortName, port, StringComparison.OrdinalIgnoreCase));
+        if (known is null)
+            LatencyWarning = $"{port} is not listed as an FTDI adapter, so its latency timer cannot be checked. Likely cause: another make of adapter. " +
+                             "Next step: if it is FTDI, set Latency Timer to 1 ms in Device Manager; otherwise prove the adapter on a bench trunk before joining a live one.";
+        else if (known.IsTooHigh) LatencyWarning = known.Verdict;
     }
 
     [RelayCommand]
@@ -140,7 +143,7 @@ public sealed partial class MstpConnectViewModel : ObservableObject, IDisposable
             var s = survey.Survey;
             var masters = string.Join(", ", s.Nodes.Where(n => n.Role == "master").Select(n => n.Mac));
             Summary = $"Heard {s.Frames} good frames ({s.Errors} damaged). Masters: {(masters.Length > 0 ? masters : "none")}. " +
-                      $"All addresses seen: {(s.Nodes.Count > 0 ? string.Join(", ", s.Nodes.Select(n => n.Mac)) : "none")}.";
+                      $"Addresses in use: {(s.Nodes.Count > 0 ? string.Join(", ", s.Nodes.Select(n => n.Mac)) : "none")}.";
             foreach (var note in survey.Plan.Notes) Findings.Add(new FindingRow(note));
             if (survey.Plan.CanJoin)
             {
@@ -168,6 +171,19 @@ public sealed partial class MstpConnectViewModel : ObservableObject, IDisposable
 
     [RelayCommand(CanExecute = nameof(IsBusy))]
     private void CancelListen() => _cts?.Cancel();
+
+    /// <summary>
+    /// False (and the choice cleared, so Join greys out until the next listen) when the listen is too old to trust.
+    /// The window asks before the JOIN prompt and again after it, since typing JOIN can take a while.
+    /// </summary>
+    public bool EnsureFresh()
+    {
+        if (Choice is not { } c) return false;
+        if (!c.Plan.IsExpired(DateTimeOffset.UtcNow)) return true;
+        Status = c.Plan.ExpiredText(DateTimeOffset.UtcNow) + " Press Listen.";
+        Choice = null;
+        return false;
+    }
 
     public void Dispose() => _cts?.Cancel();
 }

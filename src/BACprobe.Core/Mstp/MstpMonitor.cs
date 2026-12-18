@@ -26,7 +26,8 @@ public sealed record MstpSnapshot(
             if (Frames == 0 && Errors == 0) return TotalBytes == 0 ? "Listening... nothing heard yet." : $"{TotalBytes} bytes heard, no valid frames yet.";
             if (!TimingKnown) return $"{Frames} good frames, {Errors} damaged (a recording has no clock, so load and token time are not shown).";
             var loop = AverageTokenLoop is { } l ? $", token goes round in about {l.TotalMilliseconds:0} ms" : "";
-            return $"{Frames} good frames, {Errors} damaged, bus {Utilisation:P0} busy{loop}.";
+            var load = ElapsedSeconds >= MstpBusAnalyzer.MinLoadSeconds ? $"bus {Utilisation:P0} busy" : "measuring bus load";
+            return $"{Frames} good frames, {Errors} damaged, {load}{loop}.";
         }
     }
 }
@@ -38,7 +39,7 @@ public sealed record MstpSnapshot(
 public sealed class MstpMonitor
 {
     private readonly Lock _lock = new();
-    private readonly MstpFrameParser _parser = new();
+    private readonly MstpFrameParser _parser;
     private readonly MstpBusAnalyzer _analyzer;
     private readonly LinkedList<MstpLogLine> _log = [];
     private readonly int _keep;
@@ -50,10 +51,12 @@ public sealed class MstpMonitor
     /// <summary>The most frames kept for export (about 15 minutes of a busy 38400 baud trunk). Older ones are dropped from the export only.</summary>
     public const int MaxExportFrames = 300_000;
 
-    public MstpMonitor(int baud, bool timingKnown = true, int keepFrames = 2000, long ticksPerSecond = 0)
+    /// <param name="listenerLatencyMs">The listening adapter's USB latency timer if known (see <see cref="MstpBusAnalyzer.ListenerLatencyMs"/>).</param>
+    public MstpMonitor(int baud, bool timingKnown = true, int keepFrames = 2000, long ticksPerSecond = 0, int? listenerLatencyMs = null)
     {
         _ticksPerSecond = ticksPerSecond > 0 ? ticksPerSecond : Stopwatch.Frequency;
-        _analyzer = new MstpBusAnalyzer(baud, _ticksPerSecond) { TimingKnown = timingKnown };
+        _analyzer = new MstpBusAnalyzer(baud, _ticksPerSecond) { TimingKnown = timingKnown, ListenerLatencyMs = listenerLatencyMs };
+        _parser = new MstpFrameParser(timingKnown ? MstpFrameParser.AbortTicksFor(baud, _ticksPerSecond) : 0); // a recording has no real gaps
         _keep = keepFrames;
     }
 
@@ -108,6 +111,7 @@ public sealed class MstpMonitor
     {
         MstpErrorKind.HeaderCrc => "Damaged frame: bad header CRC (noise, termination, baud rate, or two senders at once)",
         MstpErrorKind.DataCrc => "Damaged frame: bad data CRC",
+        MstpErrorKind.Truncated => "Damaged frame: the sender stopped part-way through",
         _ => "Damaged frame: impossible length",
     };
 

@@ -23,7 +23,7 @@ public static class MstpPcap
         var startMicros = start.ToUnixTimeMilliseconds() * 1000L;
         foreach (var (seconds, frame) in frames)
         {
-            var bytes = MstpCrc.Encode(frame.Type, frame.Destination, frame.Source, frame.Data);
+            var bytes = frame.WireImage();
             var micros = startMicros + (long)(seconds * 1_000_000);
             w.Write((uint)(micros / 1_000_000));
             w.Write((uint)(micros % 1_000_000));

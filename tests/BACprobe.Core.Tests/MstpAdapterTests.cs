@@ -5,6 +5,14 @@ namespace BACprobe.Core.Tests;
 
 public class MstpAdapterTests
 {
+    [Fact]
+    public void Auto_detect_tries_every_rate_ms_tp_allows_including_57600()
+        => Assert.Equal([9600, 19200, 38400, 57600, 76800, 115200], MstpBaudDetector.Candidates);
+
+    [Fact]
+    public void A_57600_trunk_is_picked()
+        => Assert.Equal(57600, MstpBaudDetector.Pick([T(38400, 0, 3, 200), T(57600, 150, 0), T(76800, 1, 4, 300)]));
+
     private static BaudTrial T(int baud, int good, int bad = 0, long junk = 0) => new(baud, good, bad, junk);
 
     [Fact]

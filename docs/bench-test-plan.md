@@ -119,6 +119,33 @@ Listening first; joining only once listening is clean.
 | ☐ | 4.6 Through MS/TP | `objects --device <n> --mstp COMn --baud 38400` | Reads work through the trunk | Note timeouts |
 | ☐ | 4.7 Leave | Ctrl+C / close | The ring recovers within seconds (watch with the monitor from another adapter if you have one) | Note how long the trunk took to settle |
 
+### Part 4b – MS/TP pre-bench fixes (Dec 2026 review)
+These changes were checked only with unit tests, an in-memory wire (`LoopbackSerial`) and made-up captures. Each row is something only a
+real FTDI adapter and a bench trunk can confirm. If you have a second adapter, run `mstp-monitor` on it during the join steps: it is the
+only way to see what BACprobe actually put on the wire. Note the bench masters' MACs and Max_Master (vendor tool) before you start.
+
+| ✓ | Step | What to do | What you should see | If not |
+|---|---|---|---|---|
+| ☐ | 4b.1 Free MAC | Masters set to Max_Master 127 (so they poll every empty address). `mstp-discover --port COMn --baud 38400`, stop at the JOIN prompt | "addresses in use" lists only the real devices, not the empty addresses the masters poll; the chosen MAC is the lowest free one | Note the list and the masters' MACs |
+| ☐ | 4b.2 Max_Master | Same listen, then type JOIN and watch the second adapter | The plan says "join as master MAC x with Max_Master y", y = highest master MAC (or x if higher) + 4, with a first-turn time. On the wire, BACprobe's first-turn polls stop at y and it passes the token on; the ring pauses for about what the plan said (polls × 95 ms) | Note y, the polls seen and how long the ring paused |
+| ☐ | 4b.3 Latency high | Device Manager: set the adapter's Latency Timer to 16 ms, replug, listen | The join is refused ("latency timer is too high") | If it is not refused, note `mstp-monitor --list` output and the registry key under `HKLM\SYSTEM\CurrentControlSet\Enum\FTDIBUS` (the path was written from memory) |
+| ☐ | 4b.4 Latency good | Set it back to 1 ms, replug, listen | No latency note in the plan; the join is allowed | As above |
+| ☐ | 4b.5 Latency unknown | If you have a non-FTDI adapter (CH340, Prolific...), listen on it | A Warning "latency timer could not be checked", the join still allowed. **An FTDI adapter must never show this**: if it does, the registry lookup is wrong | Note the adapter make and what Device Manager shows |
+| ☐ | 4b.6 Old listen (app) | MS/TP... > Listen, wait 3 minutes, press Join | Refused: "only trusted for 2 minutes ... listen again"; Join greys out; nothing transmitted (second adapter) | Note what was sent |
+| ☐ | 4b.7 Old listen (CLI) | At the JOIN prompt wait 3 minutes, then type JOIN | Refused the same way, nothing transmitted | As above |
+| ☐ | 4b.8 Unplug while listening | Pull the USB adapter during the 15 s listen | "stopped answering during the listen ... Nothing was transmitted"; no plan, no join | Note the message |
+| ☐ | 4b.9 Unplug while joined (app) | Join, read a point, then pull the USB adapter | Within a couple of seconds the status says "Lost the MS/TP adapter on COMn" with cause and next step; the device list clears; the app stays responsive; CPU normal in Task Manager. If you had an override, the message says it is still on the device | Note any hang, crash file (`crash-*.txt` next to the write log) or CPU spin |
+| ☐ | 4b.10 Replug and rejoin | Plug it back in, MS/TP... > Listen > Join | Joins again; an override left by 4b.9 is offered for release when you leave | Note the error |
+| ☐ | 4b.11 Unplug while joined (CLI) | `bacprobe watch --device <n> --mstp COMn --baud 38400`, then pull the adapter | The "Lost the MS/TP adapter" text, and the command ends; `echo %ERRORLEVEL%` prints 6 | Note what happened instead |
+| ☐ | 4b.12 Ring after unplug | Second adapter listening during 4b.9 | The other masters carry on within a second or so | Note how long the trunk took to settle |
+| ☐ | 4b.13 Echo | Join with the CLI | Either nothing, or "Note: This adapter echoes what it sends". Both are fine; with an echo, discovery and reads must still work (the app's status bar says "adapter echo removed") | Note the adapter model and whether it echoes; if discovery fails only with this adapter, it may echo in a way the filter misses |
+| ☐ | 4b.14 Clean trunk findings | `mstp-monitor` 60 s on a healthy trunk | No "slow to use the token", "busy" or "stray bytes" findings that the trunk does not deserve. A "Max Master on MAC n is m" Info appears only if the highest master's Max_Master is below 127, and m must equal its setting in the vendor tool | Note any finding you disagree with, with the capture |
+| ☐ | 4b.15 Short listen | `mstp-monitor --seconds 2` | No "busy" finding; the summary says "measuring bus load" | Note the findings |
+| ☐ | 4b.16 Slow listener | Listen with the adapter's latency at 16 ms | No "slow to use the token" findings at all (pickup times cannot be measured that way) | Note them |
+| ☐ | 4b.17 57600 | If a bench device can run at 57600: set the trunk to it, `--baud auto` | Detects 57600 | Note what it picked |
+| ☐ | 4b.18 Extended frames | If a device sends extended frames (Wireshark shows MS/TP frame type 32/33, usually newer firmware with big messages) | They are not counted as damaged and the frames after them are still decoded | Note the device and firmware; save the capture: BACprobe skips these frames without decoding them |
+| ☐ | 4b.19 Only slaves | Power off every master except a slave device (if the bench has one), listen 30 s | "No token passing heard, only slaves" (or "Heard nothing" if the slave stays silent) | Note the findings |
+
 ## Part 5 – The app end to end
 | ✓ | Step | What to do | What you should see |
 |---|---|---|---|
