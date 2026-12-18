@@ -105,9 +105,16 @@ public sealed partial class MainViewModel
         WatchChanged();
     }
 
+    private const string NothingPicked = "Nothing to copy: no point is selected. Next step: click a point (Ctrl+click or Shift+click to pick several), then copy.";
+
     // Copying several points: the status bar says how many, not the whole text.
     private void CopyMany(string? text, int count, string what)
     {
+        if (count == 0)
+        {
+            Status = NothingPicked;
+            return;
+        }
         if (count == 1)
         {
             CopyText(text, $"the {what}");
@@ -123,7 +130,7 @@ public sealed partial class MainViewModel
         var points = PickedPoints;
         if (points.Count == 0)
         {
-            Status = "Pick one or more points first (Ctrl+click or Shift+click to pick several), then copy them as a table.";
+            Status = NothingPicked;
             return;
         }
         CopyText(PointTable.TabSeparated(points.Select(p => p.Summary)),

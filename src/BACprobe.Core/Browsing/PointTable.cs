@@ -34,8 +34,16 @@ public static class PointTable
     /// <summary>One line per item (names, values, object IDs), each flattened to one line.</summary>
     public static string Lines(IEnumerable<string?> items) => string.Join("\r\n", items.Select(i => OneLine(i ?? "")));
 
-    /// <summary>A cell: on one line, no tabs, no control characters, and not a formula.</summary>
-    public static string Cell(string? text) => CsvWriter.SafeText(OneLine(text ?? ""));
+    /// <summary>
+    /// A cell: on one line, no tabs, no control characters, and not a formula. A cell with a double quote in it is quoted (inner
+    /// quotes doubled): Excel reads a pasted cell that starts with a quote as a quoted field, so an unpaired one would swallow
+    /// the tabs and line ends after it and shift every column and row that follows.
+    /// </summary>
+    public static string Cell(string? text)
+    {
+        var cell = CsvWriter.SafeText(OneLine(text ?? ""));
+        return cell.Contains('"') ? "\"" + cell.Replace("\"", "\"\"") + "\"" : cell;
+    }
 
     // Line and paragraph separators (U+2028, U+2029) end a line in some programs too.
     private static readonly char[] Breaks = ['\t', '\r', '\n', (char)0x2028, (char)0x2029];

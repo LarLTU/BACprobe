@@ -150,22 +150,31 @@ public sealed partial class MainViewModel
     [RelayCommand]
     private void CopyObjectName()
     {
-        if (PickedPoints.Count == 1) CopyText(SelectedObject?.Summary.Name, "the point name");
+        if (PickedPoints.Count == 0) Status = NothingPicked;
+        else if (PickedPoints.Count == 1) CopyText(SelectedObject?.Summary.Name, "the point name");
         else CopyMany(PointTable.Lines(PickedPoints.Select(o => o.Summary.Name ?? o.Summary.Label)), PickedPoints.Count, "point name");
     }
 
     [RelayCommand]
     private void CopyObjectValue()
     {
-        if (PickedPoints.Count == 1) CopyText(SelectedObject?.Value, "the value");
+        if (PickedPoints.Count == 0) Status = NothingPicked;
+        else if (PickedPoints.Count == 1) CopyText(SelectedObject?.Value, "the value");
         else CopyMany(PointTable.Lines(PickedPoints.Select(o => o.Value)), PickedPoints.Count, "value");
     }
 
     [RelayCommand]
-    private void CopyObjectFilter() =>
+    private void CopyObjectFilter()
+    {
+        if (PickedPoints.Count == 0)
+        {
+            Status = NothingPicked;
+            return;
+        }
         CopyText(SelectedDevice is { } d && PickedPoints.Count > 0
             ? QuickCopy.WiresharkFilterForObjects(d.Address, PickedPoints.Select(o => ((uint)o.Summary.Id.type, o.Summary.Id.instance))) : null,
             PickedPoints.Count > 1 ? $"a Wireshark filter for the {PickedPoints.Count} points" : "a Wireshark filter for the point");
+    }
 
 
     /// <summary>Set by the window: opens the BBMD check.</summary>

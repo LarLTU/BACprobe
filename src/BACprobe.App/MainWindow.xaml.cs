@@ -144,7 +144,13 @@ public partial class MainWindow : Window
     {
         if (PointsGrid.SelectedItems.Count == 1 && ReferenceEquals(PointsGrid.SelectedItem, row)) return;
         _syncingPoints = true;
-        try { PointsGrid.SelectedItem = row; } // in a multi-select grid this clears every other row
+        try
+        {
+            // Clear first: when the row is already the grid's SelectedItem (the first of several), setting it again changes nothing
+            // and the other rows would stay selected under one point's detail pane.
+            PointsGrid.UnselectAll();
+            PointsGrid.SelectedItem = row;
+        }
         finally { _syncingPoints = false; }
     }
 

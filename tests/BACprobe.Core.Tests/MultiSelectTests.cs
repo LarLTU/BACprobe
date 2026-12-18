@@ -130,8 +130,12 @@ public class MultiSelectTests
         Assert.Equal(3, lines.Length);
         var cells = lines[1].Split('\t');
         Assert.Equal(PointTable.Columns.Count, cells.Length);
-        Assert.StartsWith("'=", cells[1]);
+        Assert.StartsWith("\"'=", cells[1]); // guarded against the formula, and quoted because of the quotes inside
         Assert.Equal("a b c", PointTable.Lines(["a\tb\nc"]));
+        // An unpaired quote would make Excel read on past the tab and line end: the cell is quoted instead.
+        Assert.Equal("\"\"\"Zone 1\"", PointTable.Cell("\"Zone 1"));
+        Assert.Equal("\"say \"\"hi\"\"\"", PointTable.Cell("say \"hi\""));
+        Assert.Equal("Zone 1", PointTable.Cell("Zone 1"));
         Assert.Equal("x\r\ny", PointTable.Lines(["x", "y"]));
     }
 
