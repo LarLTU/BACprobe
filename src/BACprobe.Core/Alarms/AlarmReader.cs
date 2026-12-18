@@ -126,9 +126,12 @@ public sealed class AlarmReader(BacnetClient client, bool sharedMedium = false)
     private static BacnetGenericTime[] ThreeStamps(IReadOnlyList<WireTimeStamp>? stamps) =>
         [.. Enumerable.Range(0, 3).Select(i => stamps is not null && i < stamps.Count ? stamps[i].Decoded : EventText.Never)];
 
-    /// <summary>The device's bytes for each of the three stamps; null for one it did not send.</summary>
+    /// <summary>
+    /// The device's bytes for each of the three stamps; null for one it did not send, and for a Null (not a BACnetTimeStamp, so
+    /// echoing it would make the acknowledgement malformed: the "never" stamp is sent instead).
+    /// </summary>
     private static byte[]?[]? ThreeStampBytes(IReadOnlyList<WireTimeStamp>? stamps) =>
-        stamps is null ? null : [.. Enumerable.Range(0, 3).Select(i => i < stamps.Count ? stamps[i].Bytes : null)];
+        stamps is null ? null : [.. Enumerable.Range(0, 3).Select(i => i < stamps.Count && !stamps[i].IsNull ? stamps[i].Bytes : null)];
 
     /// <summary>The fallback: points that say they are in alarm or fault, with their event properties where the device has them.</summary>
     private async Task<List<ActiveEvent>> FromStatusFlagsAsync(DiscoveredDevice device, CancellationToken ct)
@@ -168,7 +171,7 @@ public sealed class AlarmReader(BacnetClient client, bool sharedMedium = false)
         return events;
     }
 
-    /// <summary>Event_Time_Stamps read without the library decoding it, so the bytes are the device's; null if that read fails.</summary>
+    /// <summary>Event_Time_Stamps read without the library decoding it, so the bytes are the device's; null if that read fails (the decoded ones are used then).</summary>
     private async Task<List<WireTimeStamp>?> ReadStampBytesAsync(DiscoveredDevice device, BacnetObjectId id, CancellationToken ct)
     {
         try
@@ -177,7 +180,8 @@ public sealed class AlarmReader(BacnetClient client, bool sharedMedium = false)
                 BacnetConfirmedServices.SERVICE_CONFIRMED_READ_PROPERTY, cancellationToken: ct);
             return value is not null && EventWire.TryReadPropertyStamps(value, out var stamps) ? stamps : null;
         }
-        catch (Exception ex) when (!ct.IsCancellationRequested && !BacnetFailure.IsTimeout(ex)) { return null; }
+        // Any failure, a timeout included: the stamps were already read decoded, so an extra read must not cost the whole list.
+        catch (Exception) when (!ct.IsCancellationRequested) { return null; }
     }
 
     /// <summary>Name, value, status and (for limit alarms) the limits of each event's point.</summary>

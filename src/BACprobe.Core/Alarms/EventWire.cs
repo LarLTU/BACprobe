@@ -7,7 +7,11 @@ namespace BACprobe.Core.Alarms;
 /// One event time stamp exactly as the device sent it (<see cref="Bytes"/>: the whole BACnetTimeStamp CHOICE, tag included), and what
 /// the library decoded from those bytes (for showing and sorting). An acknowledgement echoes <see cref="Bytes"/>, never a re-encoding.
 /// </summary>
-public sealed record WireTimeStamp(BacnetGenericTime Decoded, byte[] Bytes);
+public sealed record WireTimeStamp(BacnetGenericTime Decoded, byte[] Bytes)
+{
+    /// <summary>The device sent an application Null instead of a time stamp (some do for a transition that never happened).</summary>
+    public bool IsNull => Bytes is [0x00];
+}
 
 /// <summary>One entry of a GetEventInformation answer, with its time stamps kept as sent.</summary>
 public sealed record EventSummary(BacnetObjectId Point, BacnetEventStates State, BacnetBitString Acked, IReadOnlyList<WireTimeStamp> Stamps,
@@ -31,7 +35,7 @@ public static class EventWire
 
     /// <summary>
     /// The BACnetTimeStamp CHOICE at <paramref name="pos"/>: time [0], sequence number [1] or date-time [2]. Some devices send an
-    /// application Null for a transition that never happened; that is kept too (decoded as an empty stamp).
+    /// application Null for a transition that never happened; that is kept too (decoded as an empty stamp, <see cref="WireTimeStamp.IsNull"/>).
     /// </summary>
     public static bool TryReadStamp(byte[] b, int pos, int end, out WireTimeStamp stamp, out int next)
     {
@@ -42,7 +46,7 @@ public static class EventWire
         {
             if (t.Number != (int)BacnetApplicationTags.BACNET_APPLICATION_TAG_NULL || t.Opening) return false;
             next = pos + t.Size;
-            stamp = new WireTimeStamp(default, b[pos..next]);
+            stamp = new WireTimeStamp(new BacnetGenericTime { Tag = BacnetTimestampTags.TIME_STAMP_NONE }, b[pos..next]);
             return true;
         }
         var choiceOk = t.Number switch

@@ -151,7 +151,7 @@ public class AlarmStampBytesTests
         Assert.Equal(0x3F, request[pos + 1 + sent.Length]);
 
         // And the whole request is well formed: the library (as a device would) decodes every field. (It has no decoder for a Null
-        // stamp, which is not a BACnetTimeStamp; a device that sent one gets it back as it sent it.)
+        // stamp, which is not a BACnetTimeStamp; the reader never passes one here, see A_null_stamp_is_acknowledged_as_never.)
         if (sent.SequenceEqual(Null)) return;
         Assert.True(Services.DecodeAlarmAcknowledge(request, 0, request.Length, out var processId, out var point, out var state, out var source,
             out _, out var ackStamp) > 0);
@@ -236,5 +236,52 @@ public class AlarmStampBytesTests
             var end = BacnetTags.SkipConstructed(request, pos, request.Length);
             return request[(pos + 1)..(end - 1)];
         }
+    }
+
+    [Fact]
+    public async Task A_null_stamp_is_acknowledged_as_never()
+    {
+        // A device that sends Null for a transition's stamp gets the "never" stamp back, not the Null: an ack carrying [3] Null [3]
+        // is not a BACnetTimeStamp and a strict device rejects it as malformed.
+        var wire = new FakeTransport();
+        var device = new DiscoveredDevice
+        {
+            InstanceId = 5001, Address = FakeTransport.Ip("10.0.0.1:47808"), MaxApdu = 1476,
+            Segmentation = BacnetSegmentations.SEGMENTATION_BOTH, VendorId = 999,
+        };
+        var page = EventInformationAck(false, Entry(Ai1, 3, 0x60, Null, Never, Never));
+        var acks = new List<byte[]>();
+        wire.OnSend = sent =>
+        {
+            if (sent.Pdu != BacnetPduTypes.PDU_TYPE_CONFIRMED_SERVICE_REQUEST) return;
+            var data = sent.Apdu[sent.ServiceOffset..];
+            byte[] reply = (BacnetConfirmedServices)sent.Service switch
+            {
+                BacnetConfirmedServices.SERVICE_CONFIRMED_GET_EVENT_INFORMATION =>
+                    FakeTransport.ComplexAck(BacnetConfirmedServices.SERVICE_CONFIRMED_GET_EVENT_INFORMATION, sent.InvokeId, page),
+                BacnetConfirmedServices.SERVICE_CONFIRMED_ACKNOWLEDGE_ALARM => Record(data, sent),
+                _ => FakeTransport.Error(sent),
+            };
+            _ = Task.Run(() => wire.Deliver(reply, device.Address));
+        };
+        byte[] Record(byte[] data, FakeTransport.Sent sent)
+        {
+            lock (acks) acks.Add(data);
+            return FakeTransport.SimpleAck(BacnetConfirmedServices.SERVICE_CONFIRMED_ACKNOWLEDGE_ALARM, sent.InvokeId);
+        }
+
+        using var client = new BacnetClient(wire, 500, 1);
+        client.Start();
+        var result = await new AlarmReader(client).ReadAsync(device);
+        var ai = Assert.Single(result.Events);
+        var outcome = await new DeviceWriter(client, new WriteLog(), new OverrideTracker()) { ReadOnly = false }
+            .AcknowledgeAsync(new AlarmAckRequest(ai, "AHU-1", "BACprobe (test)"));
+        Assert.True(outcome.Success, outcome.Message);
+
+        var request = Assert.Single(acks);
+        var pos = 0;
+        for (var i = 0; i < 3; i++) pos = BacnetTags.SkipElement(request, pos, request.Length);
+        var end = BacnetTags.SkipConstructed(request, pos, request.Length);
+        Assert.Equal(Never, request[(pos + 1)..(end - 1)]);
     }
 }
