@@ -441,6 +441,8 @@
                      AutomationProperties.Name="Devices">
               <ListBox.ContextMenu>
                 <ContextMenu>
+                  <MenuItem Header="Check device..." Command="{Binding CheckDeviceCommand}" />
+                  <Separator />
                   <MenuItem Header="Copy address" Command="{Binding CopyDeviceAddressCommand}" />
                   <MenuItem Header="Copy Wireshark filter" Command="{Binding CopyDeviceFilterCommand}" />
                 </ContextMenu>
@@ -684,6 +686,10 @@
                 <TextBlock Grid.Row="6" Text="Segmentation" Opacity="0.75" /><TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding SelectedDevice.Segmentation}" />
                 <TextBlock Grid.Row="7" Text="Clock" Opacity="0.75" /><TextBlock Grid.Row="7" Grid.Column="1" Text="{Binding SelectedDevice.Clock}" />
               </Grid>
+              <!-- Reads and Who-Is only, so it stays in read-only mode; only a live connection can check -->
+              <Button Content="Check device..." Margin="0,12,0,0" Padding="12,4" HorizontalAlignment="Left" Command="{Binding CheckDeviceCommand}"
+                      Visibility="{Binding CanCheckDevice, Converter={StaticResource BoolToVis}}" AutomationProperties.Name="Check device"
+                      ToolTip="Is it reachable, how fast does it answer, and if not, why? Ping, Who-Is for its number and a few timed reads, without a full scan. Nothing is written." />
               <TextBlock Margin="0,14,0,0" Opacity="0.7" TextWrapping="Wrap" Text="Pick a point in the middle to see its value, override it, or trend it." />
 
               <!-- Device actions: each asks first and is logged; restart and mute need the device number typed in -->

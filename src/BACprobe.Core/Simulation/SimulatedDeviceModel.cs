@@ -356,6 +356,7 @@ public sealed class SimulatedDeviceModel
         Set(_device, BacnetPropertyIds.PROP_PROTOCOL_VERSION, Uint(1));
         Set(_device, BacnetPropertyIds.PROP_PROTOCOL_REVISION, Uint(14));
         Set(_device, BacnetPropertyIds.PROP_MAX_APDU_LENGTH_ACCEPTED, Uint(480));
+        Set(_device, BacnetPropertyIds.PROP_SYSTEM_STATUS, Enum((uint)BacnetDeviceStatus.OPERATIONAL));
     }
 
     private static BacnetValue Str(string s) => new(BacnetApplicationTags.BACNET_APPLICATION_TAG_CHARACTER_STRING, s);

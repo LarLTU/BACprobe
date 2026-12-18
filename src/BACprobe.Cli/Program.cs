@@ -16,7 +16,7 @@ internal static partial class Program
           bacprobe adapters
           bacprobe preflight [--adapter <ip>]
           bacprobe discover  [--adapter <ip>] [--low <n> --high <n>] [--wait <seconds>] [--no-details] [--job <site.bacprobe>] [--bbmd <ip[:port]> [--ttl <s>]]
-          bacprobe simulate  [--adapter <ip>] [--devices <n>] [--first <instance>] [--no-rpm] [--no-cov] [--cov-limit <n>] [--router <net:devices,...;...>] [--dup] [--unassigned] [--stuck] [--protected] [--still] [--objects <n>] [--outage <after,seconds>] [--faults] [--no-events] [--skew <minutes>] [--password <p>] [--differ] [--bbmd [--bbmd-refuse] [--bbmd-port <n>] [--bbmd-peer]]
+          bacprobe simulate  [--adapter <ip>] [--devices <n>] [--first <instance>] [--no-rpm] [--no-cov] [--cov-limit <n>] [--router <net:devices,...;...>] [--dup] [--unassigned] [--stuck] [--protected] [--still] [--objects <n>] [--outage <after,seconds>] [--faults] [--no-events] [--skew <minutes>] [--slow <ms>] [--password <p>] [--differ] [--bbmd [--bbmd-refuse] [--bbmd-port <n>] [--bbmd-peer]]
           bacprobe objects   --device <instance> [--tree] [--adapter <ip>]
           bacprobe read      --device <instance> --object <type:n> [--property <name>] [--adapter <ip>]
           bacprobe job save  --out <site.bacprobe> (--all | --device <n>) [--name <text>] [--notes <text>] [--bbmd <ip>] [--force]
@@ -25,12 +25,13 @@ internal static partial class Program
           bacprobe export    (--device <instance> | --all) [--format csv|xlsx|ede] [--out <file>] [--force] [--bbmd <ip>]
           bacprobe report    --job <site.bacprobe> [--out <report.html>] [--force]
           bacprobe routers   [--adapter <ip>] [--wait <seconds>]
+          bacprobe check     --device <instance> [--address <ip[:port]>] [--count 5] [--bbmd <ip[:port]>]
           bacprobe bbmd      <ip[:port]> [--adapter <ip>] [--no-peers]
           bacprobe lesson    [<name>]
           bacprobe mstp-monitor (--port <COMn> | --list | --replay <capture.bin>) [--baud 38400|auto] [--seconds 30] [--frames] [--record <capture.bin>] [--pcap <frames.pcap> [--force]]
           bacprobe mstp-monitor --make-sample <capture.bin> [--force]
           bacprobe mstp-discover --port <COMn> [--baud 38400|auto] [--mac <0-127>] [--survey 15] [--wait 10] [--low <n> --high <n>] [--yes]
-          (objects, read, write, release, watch, trend, compare, routers and export also accept --mstp <COMn> [--baud ..] [--mac ..] [--yes] to connect through an MS/TP trunk)
+          (objects, read, write, release, watch, trend, compare, routers, export and check also accept --mstp <COMn> [--baud ..] [--mac ..] [--yes] to connect through an MS/TP trunk)
           bacprobe compare   --device <a> --with <b> [--object <type:n>] [--all] [--inputs]
           bacprobe alarms    [--device <instance>] [--wait <seconds>]
           bacprobe alarms    --device <instance> --ack <type:n> [--yes]
@@ -59,6 +60,13 @@ internal static partial class Program
                    network check, alarms and what this session left in place, is made in the app: File > Handover report.
         routers    Ask for routers and list the networks each one says it can reach. 'discover' also prints a network map
                    (which devices are on which network) and flags networks that look wrong.
+        check      "Check this device": is one device reachable, how fast does it answer, and if not, why? Pings its IP (or its
+                   router's), sends a Who-Is for exactly that number to --address and as a broadcast (and through --bbmd), then times
+                   --count small reads (default 5; 3 over MS/TP, where the address is the device's MAC and nothing is pinged). Prints
+                   each step, then a verdict with likely cause and next step: answers ping but not BACnet, answers reads but not
+                   Who-Is, Who-Is but no reads, slow for its medium, duplicate number, moved, not operational. No elevation needed for
+                   ping. Reads only. Exit code 5 means problems were found, 0 that it answers normally. With --mstp it first waits
+                   (up to --wait 30 s) until any device answers a Who-Is, so BACprobe holds the token before anything is timed.
         bbmd       Read a BBMD's broadcast and foreign device tables (and each listed peer's broadcast table) and flag what looks
                    wrong: one-way peers, missing or duplicate entries, one-hop masks, two BBMDs on one subnet. Read-only.
         mstp-monitor  Listen to an MS/TP trunk through a USB-RS485 adapter WITHOUT transmitting. Reports the masters seen, how busy the
@@ -123,6 +131,7 @@ internal static partial class Program
                    --no-events makes the first device refuse GetEventInformation, so 'alarms' falls back to the points' status.
                    --differ makes the second device differ from the first (Zone Setpoint 68, an extra point), to try 'bacprobe compare'.
                    --skew 47 sets the first device's clock 47 minutes ahead of this PC, for the device clock check.
+                   --slow 1500 makes the first device hold every answer 1.5 s, for 'bacprobe check' and the slow-device check.
                    --password p makes every device ask for that password before a restart or mute.
                    --still stops the sensors drifting (by default analog inputs wander and Fan Status follows Fan Command).
                    --bbmd also runs a fake BBMD (port 47809); --bbmd-refuse makes it refuse registrations. --bbmd-peer adds a second
@@ -156,6 +165,7 @@ internal static partial class Program
                 "find" => await FindAsync(opts),
                 "who-has" => await WhoHasAsync(opts),
                 "routers" => await RoutersAsync(opts),
+                "check" => await DeviceCheckAsync(opts),
                 "bbmd" => await BbmdCheckAsync(opts),
                 "compare" => await CompareAsync(opts),
                 "alarms" => await AlarmsAsync(opts),
@@ -326,6 +336,8 @@ internal static partial class Program
                 var model = SimulatedDeviceModel.CreateSample((uint)(first + i), null, stuck: opts.ContainsKey("stuck"), protectedSetpoint: opts.ContainsKey("protected"));
                 if (i == 0 && opts.ContainsKey("faults")) model.AddSampleProblems();
                 if (i == 0 && opts.ContainsKey("skew")) model.ClockSkew = TimeSpan.FromMinutes(IntOpt(opts, "skew", 0));
+                var slow = i == 0 ? IntOpt(opts, "slow", 0) : 0;
+                if (slow > 60000) throw new ArgumentException("--slow is in milliseconds, at most 60000.");
                 if (i == 1 && opts.ContainsKey("differ")) // for 'bacprobe compare': the second device was set up differently
                 {
                     model.Write(new BacnetObjectId(BacnetObjectTypes.OBJECT_ANALOG_VALUE, 1), BacnetPropertyIds.PROP_PRESENT_VALUE,
@@ -341,9 +353,11 @@ internal static partial class Program
                     Password = opts.GetValueOrDefault("password"),
                     Log = line => Console.WriteLine($"{DateTime.Now:HH:mm:ss} {line}"),
                 };
+                if (slow > 0) sim.ResponseDelay = TimeSpan.FromMilliseconds(slow);
                 sim.Start();
                 sims.Add(sim);
                 Console.WriteLine($"Simulating device {first + i}{(legacy ? " (refuses ReadPropertyMultiple)" : "")}" +
+                                  $"{(slow > 0 ? $" (holds every answer {slow} ms)" : "")}" +
                                   $"{(opts.ContainsKey("no-events") && i == 0 ? " (refuses GetEventInformation)" : "")} on {adapter.Address}");
             }
 

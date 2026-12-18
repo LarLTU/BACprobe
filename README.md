@@ -13,6 +13,7 @@ It has not yet been run against real controllers. Expect rough edges, and please
 - **Discovery** - Who-Is (optionally an instance range), then reads name, vendor, model and firmware for each device.
 - **Network check** - after every scan, flags two devices using the same device number, a device that was never given one (4194303), two MS/TP devices with the same MAC, and a gateway answering as several devices. Open a saved job first and the scan also reports what is missing, new, moved or changed since. Each finding says the likely cause and what to do.
 - **Network map and routers** - which devices are on which BACnet network, and which router serves each one, so a missing MS/TP trunk shows up as "router announces network 1001 but no devices answered" with the usual causes (wiring, baud rate, max-master) instead of just silence. Also flags two routers announcing one network number and devices on a network no router announced. `bacprobe routers` lists them.
+- **Check this device** - one click on the device card (or right-click a device) answers "is it there, how fast, and if not, why?" without a rescan: it pings the device (or its router), sends a Who-Is for exactly that number to its address and as a broadcast, then times a few small reads. The verdict comes in plain English with a likely cause and next step: answers ping but not BACnet (port, firewall, muted), answers reads but not Who-Is (broadcasts or BBMD), answers Who-Is but its reads time out (busy, router path), slow for its medium, a duplicate number, a moved device. Reads only, so it works in read-only mode, and it sends less over MS/TP. `bacprobe check --device <n>` does the same.
 - **Write explainer** - when a write is refused, or the device says yes but the point does not change, BACprobe reads the point back and tells you why in plain English: value outside the allowed range, wrong kind of value, point not commandable, priority 6 reserved, write-protected, or a higher priority (named) holding the point. Every explanation ends with a likely cause and a next step. Try it with `bacprobe simulate --stuck --protected`.
 - **Find a point** (Ctrl+F) - type words and see every matching point on every device: `zone temp`, `"supply fan"`, `damper is:overridden`. All words must match the name, description, type, units, value or device name, with name matches first. Double-click a result to jump to it. Works from a saved job offline too.
 - **Object browser** - object list with names, values and units; every property of an object. Vendor-specific
@@ -75,6 +76,7 @@ dotnet run --project src/BACprobe.Cli -- discover
 | `trend --device <n> --object tl:1 [--last 50 \| --all] [--out file.xlsx]` | Show a trend log and save its records |
 | `find <words> [--device <n> \| --job <file>]` | Search every device (or a saved job) for points; `is:fault`, `is:overridden`... |
 | `who-has ("<point name>" \| ai:1)` | Ask the network which device has a point |
+| `check --device <n> [--address <ip[:port]>] [--count 5]` | Is one device reachable, how fast does it answer, and if not, why (ping, Who-Is to it and broadcast, timed reads). Exit 5 = problems found |
 | `routers` | List routers and the networks they announce (`discover` also prints the network map) |
 | `bbmd <ip[:port]>` | Read a BBMD's broadcast and foreign device tables and flag what looks wrong (read-only) |
 | `compare --device <a> --with <b> [--object av:1]` | Show what differs between two devices, point by point |
@@ -93,7 +95,7 @@ dotnet run --project src/BACprobe.Cli -- discover
 | `lesson [<name>]` | Short plain-English lessons (BBMDs, the MS/TP token, priorities...) |
 | `simulate [--devices n] [--first 5001] [--faults] [--bbmd] ...` | Run fake devices (and a fake BBMD) to try everything without hardware |
 
-`objects`, `read`, `write`, `release`, `watch`, `trend`, `compare`, `routers` and `export` also take `--mstp COM3 [--baud ..] [--mac ..]` to work
+`objects`, `read`, `write`, `release`, `watch`, `trend`, `compare`, `routers`, `export` and `check` also take `--mstp COM3 [--baud ..] [--mac ..]` to work
 through an MS/TP trunk instead of BACnet/IP. Commands that change a device ask you to confirm; `--yes` answers that for scripts, except `restart` and `mute`, which need `--confirm-device <n>`.
 
 Run `bacprobe --help` for every option. Write history is also appended to `%LOCALAPPDATA%\BACprobe\write-log.txt`.

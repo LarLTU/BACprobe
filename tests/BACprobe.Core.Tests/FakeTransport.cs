@@ -10,7 +10,11 @@ namespace BACprobe.Core.Tests;
 /// </summary>
 internal sealed class FakeTransport : IBacnetTransport
 {
-    public sealed record Sent(BacnetPduTypes Pdu, byte Service, byte InvokeId, byte[] Apdu, int ServiceOffset, BacnetAddress To);
+    public sealed record Sent(BacnetPduTypes Pdu, byte Service, byte InvokeId, byte[] Apdu, int ServiceOffset, BacnetAddress To)
+    {
+        /// <summary>The network and MAC the NPDU names (DNET/DADR), for a message meant for a device behind a router; null otherwise.</summary>
+        public BacnetAddress? NpduDestination { get; init; }
+    }
 
     public readonly ConcurrentQueue<Sent> Outbox = new();
 
@@ -31,7 +35,7 @@ internal sealed class FakeTransport : IBacnetTransport
 
     public int Send(byte[] buffer, int offset, int dataLength, BacnetAddress address, bool waitForTransmission, int timeout)
     {
-        var npdu = NPDU.Decode(buffer, offset, out var function, out _, out _, out _, out _, out _);
+        var npdu = NPDU.Decode(buffer, offset, out var function, out var destination, out _, out _, out _, out _);
         if ((function & BacnetNpduControls.NetworkLayerMessage) == 0 && npdu > 0)
         {
             var apdu = buffer.AsSpan(offset + npdu, dataLength - npdu).ToArray();
@@ -42,6 +46,7 @@ internal sealed class FakeTransport : IBacnetTransport
                 BacnetPduTypes.PDU_TYPE_CONFIRMED_SERVICE_REQUEST => new Sent(pdu, apdu[3], apdu[2], apdu, 4, address),
                 _ => new Sent(pdu, 0, apdu.Length > 1 ? apdu[1] : (byte)0, apdu, apdu.Length, address),
             };
+            sent = sent with { NpduDestination = destination };
             Outbox.Enqueue(sent);
             OnSend?.Invoke(sent);
         }

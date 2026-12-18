@@ -262,6 +262,7 @@ public sealed partial class MainViewModel
         _browseCts?.Cancel();
         _svc?.Dispose();
         _svc = null;
+        OnPropertyChanged(nameof(CanCheckDevice));
         _writer = null;
         SetMstp(null);
         ResetBrowsing();

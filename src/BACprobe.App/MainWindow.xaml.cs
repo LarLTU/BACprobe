@@ -300,6 +300,7 @@ public partial class MainWindow : Window
             vm.ShowBbmdCheck = check => new BbmdCheckWindow(check) { Owner = this }.Show();
             vm.ShowWatch = watch => new WatchWindow(watch) { Owner = this }.Show();
             vm.ShowCompare = compare => new CompareWindow(compare) { Owner = this }.Show();
+            vm.ShowDeviceCheck = check => new DeviceCheckWindow(check) { Owner = this }.Show();
             vm.ShowAlarms = alarms => new AlarmsWindow(alarms) { Owner = this }.Show();
             vm.ShowMstp = mstp => new MstpWindow(mstp) { Owner = this }.Show();
             vm.ShowMstpConnect = connect =>
@@ -363,7 +364,7 @@ public partial class MainWindow : Window
 
     /// <summary>Tool windows built on the current connection: they close when it is replaced.</summary>
     private static bool UsesConnection(Window w) =>
-        w is TrendWindow or LiveTrendWindow or AlarmsWindow or WatchWindow or MultiTrendWindow or CompareWindow or FindWindow;
+        w is TrendWindow or LiveTrendWindow or AlarmsWindow or WatchWindow or MultiTrendWindow or CompareWindow or FindWindow or DeviceCheckWindow;
 
     /// <summary>Set while the leave prompt (and any release) is running, so a second Alt+F4 does not start a second, concurrent release.</summary>
     private bool _resolvingClose;

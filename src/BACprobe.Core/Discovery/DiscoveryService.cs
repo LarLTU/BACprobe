@@ -112,6 +112,12 @@ public sealed class DiscoveryService : IDisposable
     public Live.LiveWatcher CreateLiveWatcher(DiscoveredDevice device, IReadOnlyList<Browsing.ObjectSummary> points, Live.LiveOptions options) =>
         new(_client, device, new Browsing.DeviceBrowser(_client, device), points, options);
 
+    /// <summary>
+    /// "Check this device" over this connection: ping, Who-Is for its number (to it, then broadcast and through the BBMD when
+    /// registered), and timed reads. Reads only. Make one per check: it takes the BBMD registration as it is now.
+    /// </summary>
+    public DeviceChecker CreateDeviceChecker() => new(_client, IsSharedMedium, BbmdRegistration);
+
     /// <summary>Writes through this service's connection; every attempt is logged and overrides are tracked.</summary>
     public Alarms.AlarmReader CreateAlarmReader() => new(_client, IsSharedMedium);
 

@@ -45,11 +45,34 @@ public class LessonsTests
     [InlineData("The USB adapter's latency timer could not be checked", "mstp-baud")]
     [InlineData("No token passing heard, only slaves", "mstp-token")]
     [InlineData("BACprobe will join as master MAC 4 with Max_Master 8", "mstp-token")]
+    // Check this device
+    [InlineData("Device 5001 did not answer at all", "device-not-answering")]
+    [InlineData("Device 5001 answers ping but not BACnet", "device-not-answering")]
+    [InlineData("Device 5001 does not answer BACnet, though its router answers ping", "device-not-answering")]
+    [InlineData("Device 5001 answers reads but not Who-Is", "bbmd")]
+    [InlineData("Device 5001 answers a Who-Is sent to it, but not a broadcast one", "bbmd")]
+    [InlineData("Device 5001 did not answer a Who-Is sent to its address", "device-not-answering")]
+    [InlineData("Device 5001 answers Who-Is, but its reads time out", "device-not-answering")]
+    [InlineData("Device 5001 missed 2 of 5 reads", "device-not-answering")]
+    [InlineData("Device 5001 refuses to be read", "device-not-answering")]
+    [InlineData("Device 5001 rejects reads as an unknown service", "device-not-answering")]
+    [InlineData("The router rejects reads for device 17931", "routers")]
+    [InlineData("Device 5001 answers from 2 places", "device-numbers")]
+    [InlineData("The device at 10.0.0.5:47808 is not device 5001", "device-numbers")]
+    [InlineData("Device 5001 now answers from 10.0.0.7:47808", "device-not-answering")]
+    [InlineData("Device 5001 answers more slowly than usual for BACnet/IP", "slow-device")]
+    [InlineData("Device 5001 is sometimes slow to answer", "slow-device")]
+    [InlineData("Device 5001 reports its status as non-operational", "device-not-answering")]
+    [InlineData("Device 5001 does not answer ping", "device-not-answering")]
+    [InlineData("The router 10.0.0.9 does not answer ping", "device-not-answering")]
     public void A_finding_title_points_at_its_lesson(string title, string lessonId)
         => Assert.Equal(lessonId, Lessons.ForFinding(F(title))?.Id);
 
     [Fact]
     public void An_unknown_finding_has_no_lesson() => Assert.Null(Lessons.ForFinding(F("Something nobody wrote a lesson for")));
+
+    [Fact]
+    public void A_healthy_device_check_has_no_lesson() => Assert.Null(Lessons.ForFinding(F("Device 5001 is answering normally")));
 
     [Fact]
     public void Find_ignores_case_and_ToText_includes_the_bullets()

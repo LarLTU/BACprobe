@@ -1,0 +1,68 @@
+<Window x:Class="BACprobe.App.DeviceCheckWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{Binding Title}" Icon="Assets/app.ico" Width="860" Height="660" MinWidth="560" MinHeight="420"
+        WindowStartupLocation="CenterOwner">
+  <!-- Fits 1038x547 DIP (a tool window on a 1366x768 laptop at 125%): the steps stay in view, the findings scroll. -->
+  <Grid Margin="16,12">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" MinHeight="90" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <TextBlock Grid.Row="0" Text="{Binding Heading}" TextWrapping="Wrap" Opacity="0.85" Margin="0,0,0,8" />
+
+    <!-- What to check: prefilled from the device picked in the main window, or typed in -->
+    <WrapPanel Grid.Row="1" Margin="0,0,0,6">
+      <TextBlock Text="Device number" VerticalAlignment="Center" Margin="0,0,8,6" />
+      <TextBox Text="{Binding DeviceNumber, UpdateSourceTrigger=PropertyChanged}" Width="110" Margin="0,0,16,6"
+               AutomationProperties.Name="Device number" ToolTip="The device instance number, as the scan lists it." />
+      <TextBlock Text="{Binding AddressLabel}" VerticalAlignment="Center" Margin="0,0,8,6" />
+      <TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" MinWidth="200" MaxWidth="380" Margin="0,0,16,6"
+               AutomationProperties.Name="Address" ToolTip="{Binding AddressHint}" />
+      <Button Content="{Binding RunText}" Command="{Binding RunCommand}" IsDefault="True" Padding="14,4" Margin="0,0,6,6"
+              Style="{DynamicResource AccentButtonStyle}" AutomationProperties.Name="{Binding RunText}" />
+    </WrapPanel>
+
+    <!-- The steps, live: each fills in as it finishes -->
+    <Border Grid.Row="2" BorderThickness="1" BorderBrush="{DynamicResource PanelBorderBrush}" CornerRadius="4" Padding="10,6">
+      <ItemsControl ItemsSource="{Binding Steps}" AutomationProperties.Name="Steps">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Grid Margin="0,2">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="22" />
+                <ColumnDefinition Width="Auto" MinWidth="190" MaxWidth="330" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <TextBlock Text="{Binding Mark}" FontWeight="Bold" Foreground="{DynamicResource InfoBrush}" />
+              <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"
+                         ToolTip="{Binding Title}" />
+              <TextBlock Grid.Column="2" Text="{Binding Detail}" TextWrapping="Wrap" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </Border>
+
+    <TextBlock Grid.Row="3" Text="{Binding Summary}" Style="{DynamicResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" Margin="0,10,0,4" />
+
+    <!-- The verdict, worst first; each with its likely cause, next step and (where one fits) a lesson -->
+    <Border Grid.Row="4" BorderThickness="1" BorderBrush="{DynamicResource PanelBorderBrush}" CornerRadius="4" Padding="8,4">
+      <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <ItemsControl ItemsSource="{Binding Findings}" AutomationProperties.Name="Findings" />
+      </ScrollViewer>
+    </Border>
+
+    <DockPanel Grid.Row="5" Margin="0,10,0,0">
+      <Button DockPanel.Dock="Right" Content="Close" Padding="14,4" Margin="6,0,0,0" Click="OnClose" />
+      <Button DockPanel.Dock="Right" Content="Copy as text" Padding="14,4" Command="{Binding CopyCommand}"
+              ToolTip="Copy the steps and the verdict, to paste into a ticket, an email or the job notes." />
+      <TextBlock Text="{Binding Status}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" Opacity="0.85" />
+    </DockPanel>
+  </Grid>
+</Window>
