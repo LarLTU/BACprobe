@@ -6,8 +6,6 @@ namespace BACprobe.App;
 /// <summary>Help > Keyboard shortcuts: the Core shortcut table, grouped. One window, reused; Esc or Ctrl+W closes it.</summary>
 public partial class ShortcutsWindow : Window, IToolWindow
 {
-    private static ShortcutsWindow? _open;
-
     private ShortcutsWindow()
     {
         InitializeComponent();
@@ -18,14 +16,12 @@ public partial class ShortcutsWindow : Window, IToolWindow
         SafetyText.Text = $"No shortcut writes to a device. {ShortcutTable.KeysFor(ShortcutAction.OpenWriteConfirmation)} only opens the confirmation, " +
             "which names the priority and starts with Cancel focused. Restart, mute, out of service, releasing someone else's priority, " +
             "acknowledging alarms and turning Read-only off are buttons only.";
-        Closed += (_, _) => _open = null;
     }
 
     public static void Open()
     {
-        _open ??= new ShortcutsWindow { Owner = Application.Current.MainWindow };
-        _open.Show();
-        _open.Activate();
+        var key = Core.ToolWindows.ToolWindowKey.ForApp(Core.ToolWindows.ToolKind.Shortcuts);
+        if (!ToolWindows.BringForward(key)) ToolWindows.Show(key, new ShortcutsWindow { Owner = Application.Current.MainWindow });
     }
 
     private void OnClose(object sender, RoutedEventArgs e) => Close();

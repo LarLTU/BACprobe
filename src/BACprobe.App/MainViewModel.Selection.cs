@@ -2,6 +2,7 @@ using BACprobe.Core.Browsing;
 using BACprobe.Core.Export;
 using BACprobe.Core.Live;
 using BACprobe.Core.Shortcuts;
+using BACprobe.Core.ToolWindows;
 using BACprobe.Core.Trends;
 using CommunityToolkit.Mvvm.Input;
 
@@ -137,8 +138,34 @@ public sealed partial class MainViewModel
             points.Count == 1 ? "the point as a table row (paste into Excel)" : $"{points.Count} points as a table (paste into Excel)", showText: false);
     }
 
-    /// <summary>Set by the window: opens a chart (several points sampled together).</summary>
-    public Action<MultiTrendViewModel> ShowChart { get; set; } = _ => { };
+    /// <summary>Set by the window: opens a chart (several points sampled together), replacing the one open under the same key.</summary>
+    public Action<ToolWindowKey, MultiTrendViewModel> ShowChart { get; set; } = (_, _) => { };
+
+    /// <summary>
+    /// Set by the window: a chart of other points would replace the open one and discard its samples (samples, points open, points
+    /// asked for). True = replace; false (the focused, Esc answer) = keep the open chart.
+    /// </summary>
+    public Func<int, int, int, bool> ConfirmReplaceChart { get; set; } = (_, _, _) => false;
+
+    // Set while ChartSelectedAsync reads the points: a second press then says so instead of starting a second read and chart.
+    private bool _chartReading;
+
+    /// <summary>
+    /// Ask whether the point-list chart may be replaced, with the chart brought forward first (restored if minimised) so the tech
+    /// sees what would go. False = keep it. Says so only when the chart and the connection are still there afterwards (a reset
+    /// while the question was open closes the chart, and its own status must stay).
+    /// </summary>
+    private bool AskToReplaceChart(ToolWindowKey key, MultiTrendViewModel open, int requested, Core.Discovery.DiscoveryService svc)
+    {
+        BringForward(key);
+        if (ConfirmReplaceChart(open.SampleCount, open.Points.Count, requested)) return true;
+        if (ReferenceEquals(FindOpenTool(key), open) && ReferenceEquals(svc, _svc))
+        {
+            BringForward(key);
+            Status = "Kept the open chart and its samples. Next step: Export in the chart to keep them, then Chart again.";
+        }
+        return false;
+    }
 
     /// <summary>Set by the window: where a chart's samples are saved (CSV).</summary>
     public Func<string, string?> PickChartFile { get; set; } = _ => null;
@@ -175,13 +202,38 @@ public sealed partial class MainViewModel
             Status = $"A chart shows at most {MultiTrend.MaxSeries} lines. Select up to {MultiTrend.MaxSeries} points (Ctrl+click), then Chart.";
             return;
         }
+        if (_chartReading)
+        {
+            Status = "Still reading the points for the chart. It opens as soon as they have been read.";
+            return;
+        }
+
+        // One chart from the point list: the same points bring it forward; other points replace it, asking first when that would
+        // discard samples. Decided before anything is read, so keeping the open chart costs no traffic.
+        var key = ToolWindowKey.ForOpener(ToolKind.Chart, ToolWindowKey.PointListOpener);
+        var deviceKey = Core.Discovery.DeviceKey.Of(d.Device);
+        var open = FindOpenTool(key) as MultiTrendViewModel;
+        var requested = chartable.Select(p => (deviceKey.ToString(), p.Summary.Id)).ToList();
+        var asked = false;
+        switch (ChartReuse.Decide(open?.Points, open?.SampleCount ?? 0, requested))
+        {
+            case ChartReuseChoice.BringForward:
+                BringForward(key);
+                Status = "Those points are already on the open chart: brought it forward.";
+                return;
+            case ChartReuseChoice.AskFirst:
+                if (!AskToReplaceChart(key, open!, requested.Count, svc)) return;
+                asked = true;
+                break;
+        }
 
         var list = new WatchList();
         foreach (var p in chartable) list.Add(d.Instance, p.Summary.Id, p.Summary.Name ?? p.Summary.Label);
         var source = new WatchViewModel(list, svc, new Dictionary<uint, Core.Discovery.DiscoveredDevice> { [d.Instance] = d.Device },
-            new Dictionary<uint, string> { [d.Instance] = d.Name }, saved: (_, _) => null,
+            names: _ => d.Name, saved: (_, _) => null,
             new LiveOptions(TimeSpan.FromSeconds(LiveIntervalSeconds), UseCov), changed: () => { });
         Status = $"Reading {chartable.Count} point(s) for the chart...";
+        _chartReading = true;
         // A scan, an MS/TP rescan (same connection, new device list), Open job or closing the window while the points are read:
         // stop reading at once and open no chart for a selection that is gone.
         var reset = false;
@@ -192,8 +244,19 @@ public sealed partial class MainViewModel
         }
         ConnectionReset += OnReset;
         try { await source.StartAsync(); }
-        finally { ConnectionReset -= OnReset; }
+        finally
+        {
+            ConnectionReset -= OnReset;
+            _chartReading = false;
+        }
         if (reset || _disposed || !ReferenceEquals(svc, _svc))
+        {
+            source.Dispose();
+            return;
+        }
+        // The open chart kept sampling while these points were read: one that had nothing to lose when this press began may have
+        // samples now, so ask before closing it (once is enough).
+        if (!asked && FindOpenTool(key) is MultiTrendViewModel { SampleCount: > 0 } grown && !AskToReplaceChart(key, grown, chartable.Count, svc))
         {
             source.Dispose();
             return;
@@ -206,7 +269,11 @@ public sealed partial class MainViewModel
             Status = $"Could not read the selected points for the chart. {why}";
             return;
         }
-        try { ShowChart(new MultiTrendViewModel([.. source.Rows], PickChartFile, what: "selected point(s)", source: "the selected points", owned: source)); }
+        try
+        {
+            ShowChart(key, new MultiTrendViewModel([.. source.Rows], PickChartFile, what: "selected point(s)", source: "the selected points",
+                owned: source, device: deviceKey));
+        }
         catch
         {
             source.Dispose(); // no window took it over, so nothing else would stop its reads

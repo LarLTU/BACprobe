@@ -352,17 +352,25 @@ public partial class MainWindow : Window
             Loaded += (_, _) => Dispatcher.BeginInvoke(vm.CheckEarlierSession, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             vm.ConfirmContinueAfterFailedRelease = failed => PromptWindow.Show(this, Prompts.ReleaseFailed(failed),
                 [new PromptButton("Go back", IsCancel: true), new PromptButton("Continue anyway")]) == 1;
-            vm.ShowFind = find => new FindWindow(find) { Owner = this }.Show();
-            vm.ShowTrend = trend => new TrendWindow(trend) { Owner = this }.Show();
-            vm.ShowLiveTrend = trend => new LiveTrendWindow(trend) { Owner = this }.Show();
-            vm.ShowBbmdCheck = check => new BbmdCheckWindow(check) { Owner = this }.Show();
-            vm.ShowWatch = watch => new WatchWindow(watch) { Owner = this }.Show();
-            vm.ShowChart = chart => new MultiTrendWindow(chart) { Owner = this }.Show();
+            // Tool windows are single-instance (ToolWindows): the view model asks BringForward before it builds a new one, and each
+            // Show lists the window under its key until it closes.
+            vm.BringForward = ToolWindows.BringForward;
+            vm.FindOpenTool = key => ToolWindows.Find(key)?.DataContext;
+            vm.ShowFind = (key, find) => ToolWindows.Show(key, new FindWindow(find) { Owner = this });
+            vm.ShowTrend = (key, trend) => ToolWindows.Show(key, new TrendWindow(trend) { Owner = this });
+            vm.ShowLiveTrend = (key, trend) => ToolWindows.Show(key, new LiveTrendWindow(trend) { Owner = this });
+            vm.ShowBbmdCheck = (key, check) => ToolWindows.Show(key, new BbmdCheckWindow(check) { Owner = this });
+            vm.ShowWatch = (key, watch) => ToolWindows.Show(key, new WatchWindow(watch) { Owner = this });
+            vm.ShowChart = (key, chart) => ToolWindows.Show(key, new MultiTrendWindow(chart) { Owner = this });
+            vm.ConfirmReplaceChart = (samples, open, asked) =>
+                MultiTrendWindow.AskReplace(ToolWindows.Find(Core.ToolWindows.ToolWindowKey.ForOpener(Core.ToolWindows.ToolKind.Chart,
+                    Core.ToolWindows.ToolWindowKey.PointListOpener)) ?? this, samples, open, asked);
             vm.PickChartFile = suggested => FileDialogs.Save(FileDialogs.ActiveOwner(this), "Export chart", suggested, "CSV (*.csv)|*.csv", ".csv");
-            vm.ShowCompare = compare => new CompareWindow(compare) { Owner = this }.Show();
-            vm.ShowDeviceCheck = check => new DeviceCheckWindow(check) { Owner = this }.Show();
-            vm.ShowAlarms = alarms => new AlarmsWindow(alarms) { Owner = this }.Show();
-            vm.ShowMstp = mstp => new MstpWindow(mstp) { Owner = this }.Show();
+            vm.ShowCompare = (key, compare) => ToolWindows.Show(key, new CompareWindow(compare) { Owner = this });
+            vm.ShowDeviceCheck = (key, check) => ToolWindows.Show(key, new DeviceCheckWindow(check) { Owner = this });
+            vm.ShowAlarms = (key, alarms) => ToolWindows.Show(key, new AlarmsWindow(alarms) { Owner = this });
+            vm.ShowMstp = (key, mstp) => ToolWindows.Show(key, new MstpWindow(mstp) { Owner = this });
+            // Modal: the main window is disabled while it is open, so there is only ever one.
             vm.ShowMstpConnect = connect =>
             {
                 var window = new MstpConnectWindow(connect) { Owner = this };
@@ -374,11 +382,8 @@ public partial class MainWindow : Window
             // These windows read through the connection and the device list that opened them: close them when it is replaced
             // (a scan, a job opened, joining or leaving MS/TP), so none keeps asking a closed connection or a device that is gone.
             // Closing, not rebinding: each one holds devices, rows and sessions from the old connection, and reopening one is a
-            // click (the watch list itself is kept). The chart window belongs to the watch window, so look at every window.
-            vm.ConnectionReset += () =>
-            {
-                foreach (var w in Application.Current.Windows.OfType<Window>().Where(UsesConnection).ToList()) w.Close();
-            };
+            // click (the watch list itself is kept). They are forgotten first, so the next press opens one on the new connection.
+            vm.ConnectionReset += ToolWindows.CloseConnectionBound;
             vm.PickExportFile = suggested =>
             {
                 if (FileDialogs.SaveWithType(this, "Export point list", suggested,
@@ -422,10 +427,6 @@ public partial class MainWindow : Window
         RecentMenu.Items.Add(new System.Windows.Controls.Separator());
         RecentMenu.Items.Add(new System.Windows.Controls.MenuItem { Header = "_Clear recent list", Command = vm.ClearRecentJobsCommand });
     }
-
-    /// <summary>Tool windows built on the current connection: they close when it is replaced.</summary>
-    private static bool UsesConnection(Window w) =>
-        w is TrendWindow or LiveTrendWindow or AlarmsWindow or WatchWindow or MultiTrendWindow or CompareWindow or FindWindow or DeviceCheckWindow;
 
     /// <summary>Set while the leave prompt (and any release) is running, so a second Alt+F4 does not start a second, concurrent release.</summary>
     private bool _resolvingClose;
