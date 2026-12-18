@@ -240,6 +240,8 @@ App window fixes (Dec 2026 review; checked in the app against `simulate --first 
   Compare's closing was not driven by UI Automation (it is only on the Tools menu, which UIA could not open in that session).
 - Every export command catches any exception (`Core/Export/ExportFailure.Explain`: likely cause and next step by kind; `App/ExportErrors` adds a
   `crash-*.txt` details file when it is not a file problem). MS/TP capture/pcap saves still catch IO errors only.
-- Known noise, older than these fixes: rescans leave `crash-*.txt` "background task" entries (SocketException 995 from a UDP ReceiveFrom that was
-  aborted when the old connection was disposed; nobody observes that task, so the finalizer reports it). Logged and observed, the app keeps
-  running. Same on main (d7aa6ff): 6 scans 30 s apart gave 8 entries on main and 6 on this branch, timing set by the GC. Not fixed yet.
+- Rescan crash files (also on main before this): every closed connection left a `crash-*.txt` "background task" entry, SocketException 995.
+  Cause (repro on .NET 10): the library listens with `UdpClient.BeginReceive`; closing aborts that receive, and its callback's `EndReceive`
+  throws ObjectDisposedException BEFORE reading the receive task, so the task's error is never observed and the finalizer reports it.
+  The socket fields are private, so `App.xaml.cs` skips the crash file when `Core/BackgroundErrors.IsClosedSocketNoise` says every error
+  is an aborted socket operation (anything else, or a mix, still gets a file). Six rescans: 6-8 entries before, none after.
