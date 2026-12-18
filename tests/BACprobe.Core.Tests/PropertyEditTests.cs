@@ -135,9 +135,29 @@ public class PropertyEditTests
         var enumerated = new BacnetValue(BacnetApplicationTags.BACNET_APPLICATION_TAG_ENUMERATED, 1u);
         Assert.Contains("switches on", PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_BINARY_OUTPUT, BacnetPropertyIds.PROP_POLARITY, enumerated, "Fan", "1"));
         Assert.Contains("does not convert", PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_ANALOG_INPUT, BacnetPropertyIds.PROP_UNITS, enumerated, "Temp", "64"));
-        Assert.Contains("off the network", PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_NETWORK_PORT, BacnetPropertyIds.PROP_DESCRIPTION,
+        Assert.Contains("off the network", PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_NETWORK_PORT, BacnetPropertyIds.PROP_MAX_MASTER,
+            new BacnetValue(BacnetApplicationTags.BACNET_APPLICATION_TAG_UNSIGNED_INT, 127u), "Port 1", "127"));
+        // A label on a Network Port is only a label; its name gets the rename warning, not the network one.
+        Assert.Null(PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_NETWORK_PORT, BacnetPropertyIds.PROP_DESCRIPTION,
+            new BacnetValue(Text, "x"), "Port 1", "x"));
+        Assert.Contains("break their links", PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_NETWORK_PORT, BacnetPropertyIds.PROP_OBJECT_NAME,
             new BacnetValue(Text, "x"), "Port 1", "x"));
         foreach (var p in new[] { BacnetPropertyIds.PROP_HIGH_LIMIT, BacnetPropertyIds.PROP_DEADBAND, BacnetPropertyIds.PROP_COV_INCREMENT, BacnetPropertyIds.PROP_DESCRIPTION })
             Assert.Null(PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_ANALOG_INPUT, p, new BacnetValue(Real, 1f), "Temp", "1"));
+    }
+
+    [Fact]
+    public void Loop_action_command_limits_and_device_clock_offsets_warn()
+    {
+        var enumerated = new BacnetValue(BacnetApplicationTags.BACNET_APPLICATION_TAG_ENUMERATED, 1u);
+        Assert.Contains("away from setpoint", PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_LOOP, BacnetPropertyIds.PROP_ACTION, enumerated, "SAT Loop", "1"));
+        Assert.Null(PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_ANALOG_VALUE, BacnetPropertyIds.PROP_ACTION, enumerated, "x", "1"));
+        Assert.Contains("Damper", PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_ANALOG_OUTPUT, BacnetPropertyIds.PROP_MAX_PRES_VALUE,
+            new BacnetValue(Real, 50f), "Damper", "50"));
+        Assert.Contains("can be commanded", PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_ANALOG_OUTPUT, BacnetPropertyIds.PROP_MIN_PRES_VALUE,
+            new BacnetValue(Real, 10f), "Damper", "10"));
+        var offset = new BacnetValue(BacnetApplicationTags.BACNET_APPLICATION_TAG_SIGNED_INT, -300);
+        Assert.Contains("trend log times", PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_DEVICE, BacnetPropertyIds.PROP_UTC_OFFSET, offset, "AHU-1", "-300"));
+        Assert.Contains("trend log times", PropertyEdit.WarningFor(BacnetObjectTypes.OBJECT_DEVICE, BacnetPropertyIds.PROP_DAYLIGHT_SAVINGS_STATUS, On, "AHU-1", "True"));
     }
 }

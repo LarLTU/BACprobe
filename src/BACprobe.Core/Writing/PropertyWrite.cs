@@ -80,11 +80,12 @@ public static class PropertyEdit
         var isDevice = type == BacnetObjectTypes.OBJECT_DEVICE;
         return property switch
         {
+            BacnetPropertyIds.PROP_OBJECT_NAME =>
+                "Front-ends and other controllers may find this point by its name. Renaming it can break their links.",
+            BacnetPropertyIds.PROP_DESCRIPTION => null,
             _ when type == BacnetObjectTypes.OBJECT_NETWORK_PORT =>
                 "Network Port settings decide how this device talks on the network. A wrong MAC address, baud rate or IP setting takes it off " +
                 "the network, and you may have to go to the controller itself to get it back. Many devices only apply them after a restart.",
-            BacnetPropertyIds.PROP_OBJECT_NAME =>
-                "Front-ends and other controllers may find this point by its name. Renaming it can break their links.",
             BacnetPropertyIds.PROP_RELINQUISH_DEFAULT =>
                 $"Relinquish Default is what {objectName} does when every priority is released: when an override, a schedule or a program " +
                 $"lets go, the equipment goes to {(valueText.Length == 0 ? "the new value" : valueText)}, with nobody commanding it. It stays after a restart, " +
@@ -115,6 +116,15 @@ public static class PropertyEdit
             BacnetPropertyIds.PROP_RELIABILITY_EVALUATION_INHIBIT when TurnsOn() =>
                 "This stops the controller checking the point for faults (open or shorted sensor, out of range), so a broken sensor is no " +
                 "longer flagged, like taking fault detection out of service. BACprobe does not track it, so remember to set it back to false.",
+            BacnetPropertyIds.PROP_ACTION when type == BacnetObjectTypes.OBJECT_LOOP =>
+                "Action decides which way the loop drives its output: direct opens it more as the value rises, reverse less. The wrong way " +
+                "round drives the valve or damper away from setpoint until it is at an end stop.",
+            BacnetPropertyIds.PROP_MIN_PRES_VALUE or BacnetPropertyIds.PROP_MAX_PRES_VALUE =>
+                $"This limits what {objectName} can be commanded to. Programs and overrides outside the new range are refused or held at it, " +
+                "so the equipment may no longer reach what it needs.",
+            BacnetPropertyIds.PROP_UTC_OFFSET or BacnetPropertyIds.PROP_DAYLIGHT_SAVINGS_STATUS when isDevice =>
+                "This shifts the device's local clock: schedules, trend log times and alarm times move with it, and a device that syncs its " +
+                "clock from others can pass the wrong time on.",
             BacnetPropertyIds.PROP_UNITS =>
                 "Units only change the label. The controller does not convert the number, and front-ends and programs that read this point keep " +
                 "using it as before.",

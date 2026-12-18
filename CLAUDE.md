@@ -209,9 +209,9 @@ YABE-style batch (all checked against the simulator over UDP, and in the app by 
   reports like Status_Flags; only single values of REAL/DOUBLE/UNSIGNED/SIGNED/BOOLEAN/ENUMERATED/CHARACTER_STRING, typed from the device's own tag, kept on
   `PropertyRow.ValueTag/ValueCount`), `PropertyWriteRequest` (confirmation with old and new value; `PropertyEdit.WarningFor` adds a warning for settings with side effects:
   renaming, Relinquish_Default (what the point does when every priority is released), Polarity, Units (relabel only), Device Max_Master /
-  Max_Info_Frames / APDU_Timeout / retries (devices can drop off an MS/TP trunk), Notification_Class, Notify_Type, alarm or fault checking
+  Max_Info_Frames / APDU_Timeout / retries (devices can drop off an MS/TP trunk), Device UTC_Offset / Daylight_Savings_Status, Loop Action, Min/Max_Pres_Value, Notification_Class, Notify_Type, alarm or fault checking
   switched off (Event_Detection_Enable false, Event_Algorithm_Inhibit or Reliability_Evaluation_Inhibit true; not tracked like Out_Of_Service),
-  and anything on a Network Port object), `DeviceWriter.WritePropertyAsync`
+  and anything on a Network Port object except its Description), `DeviceWriter.WritePropertyAsync`
   (no priority, read-only blocked, read back, logged "set X: old -> new"). CLI `write --property high-limit --value 80`; app: a Change box under the
   properties. Simulator `ConfigWritable` set (names, limits, deadband, COV increment, units, min/max...) and analog points now have COV_Increment.
 - Who-Has: `Discovery/WhoHas` (`IHaveCodec`: the library sends I-Have but cannot decode it; `DiscoveryService.WhoHasAsync` listens on the raw unconfirmed
