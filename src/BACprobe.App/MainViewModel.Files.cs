@@ -228,6 +228,7 @@ public sealed partial class MainViewModel
         MakeReportCommand.NotifyCanExecuteChanged();
         ExportAllCommand.NotifyCanExecuteChanged();
         ExportSelectedCommand.NotifyCanExecuteChanged();
+        ExportPointsCommand.NotifyCanExecuteChanged();
         ConnectMstpCommand.NotifyCanExecuteChanged();
         LeaveMstpCommand.NotifyCanExecuteChanged();
     }
@@ -269,8 +270,8 @@ public sealed partial class MainViewModel
 
         Notes.Load(job.AllNotes);
         Watch.Load(job.AllWatch);
-        OnPropertyChanged(nameof(WatchButtonText));
-        Note.Target(SelectedDevice, SelectedObject);
+        WatchChanged();
+        RetargetNote();
         _openedJob = job.Info;
         _baseline = job.Devices;
         _baselineName = job.Info.Name;
