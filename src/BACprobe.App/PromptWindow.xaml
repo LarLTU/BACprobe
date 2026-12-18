@@ -5,7 +5,13 @@
         ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
   <Grid Margin="24,20,24,20">
     <Grid.RowDefinitions>
+      <RowDefinition Height="*" />
       <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+    <!-- On a short screen (1366x768 at 125% leaves about 576 DIPs) a long prompt scrolls, and the buttons below stay in view -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" IsTabStop="False">
+    <Grid>
+    <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
@@ -51,7 +57,10 @@
       </StackPanel>
     </StackPanel>
 
+    </Grid>
+    </ScrollViewer>
+
     <!-- Buttons are added in code: the caller says what each one does -->
-    <StackPanel x:Name="ButtonPanel" Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0" />
+    <StackPanel x:Name="ButtonPanel" Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0" />
   </Grid>
 </Window>

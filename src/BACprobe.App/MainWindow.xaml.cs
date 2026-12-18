@@ -43,10 +43,49 @@ public partial class MainWindow : Window
 
     private void OnNetworkCheck(object sender, RoutedEventArgs e) => NetworkCheckPopup.IsOpen = true;
 
-    /// <summary>A toolbar button that opens its drop-down (named in its Tag). Clicking outside closes it.</summary>
+    /// <summary>
+    /// A toolbar button that opens its drop-down (named in its Tag). Clicking outside closes it. Keyboard focus moves into it, since
+    /// a drop-down is its own window that Tab never reaches (the More drop-down is the only way to Alarms and Watch list on a narrow screen).
+    /// </summary>
     private void OnOpenPopup(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: string name } && FindName(name) is System.Windows.Controls.Primitives.Popup popup) popup.IsOpen = true;
+        if (sender is not FrameworkElement { Tag: string name } || FindName(name) is not System.Windows.Controls.Primitives.Popup popup) return;
+        popup.IsOpen = true;
+        Dispatcher.BeginInvoke(() => popup.Child?.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.First)),
+            System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    /// <summary>A button clicked inside a drop-down (named in the sender's Tag): close it, so it does not stay over the window the button opens.</summary>
+    private void OnClosePopup(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string name } && FindName(name) is System.Windows.Controls.Primitives.Popup popup) popup.IsOpen = false;
+    }
+
+    /// <summary>
+    /// The mouse wheel over the properties list inside the scrolling point pane: the list scrolls while it can, then the pane does.
+    /// Without this the list swallows every wheel turn, so on a short screen the pane never moved while the pointer was over it.
+    /// </summary>
+    private void OnPointScrollWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+    {
+        if (PointScroll.ScrollableHeight <= 0) return;
+        var d = e.OriginalSource as DependencyObject;
+        for (; d is not null && d != PointScroll; d = Parent(d))
+        {
+            if (d is not System.Windows.Controls.ScrollViewer inner) continue;
+            var canScroll = e.Delta > 0 ? inner.VerticalOffset > 0 : inner.VerticalOffset < inner.ScrollableHeight;
+            if (canScroll) return; // the list takes this turn
+        }
+        if (d is null) return; // an open drop-down (its own window): leave it alone
+        for (var i = 0; i < Math.Max(1, SystemParameters.WheelScrollLines); i++) // as far as a ScrollViewer's own wheel step
+        {
+            if (e.Delta > 0) PointScroll.LineUp(); else PointScroll.LineDown();
+        }
+        e.Handled = true;
+
+        static DependencyObject? Parent(DependencyObject d) =>
+            d is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D
+                ? System.Windows.Media.VisualTreeHelper.GetParent(d)
+                : LogicalTreeHelper.GetParent(d);
     }
 
     private void OnOpenLogFolder(object sender, RoutedEventArgs e)
@@ -208,6 +247,15 @@ public partial class MainWindow : Window
                 0 => OverrideChoice.Release,
                 1 => OverrideChoice.Leave,
                 _ => OverrideChoice.GoBack,
+            };
+            // A newly picked point starts at the top of the detail pane (name, value, override state), not wherever the last one
+            // was scrolled to. The same row coming back (a filter re-applied, live changes) keeps its place.
+            ObjectRow? shownPoint = null;
+            vm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName != nameof(MainViewModel.SelectedObject) || vm.SelectedObject is not { } row || ReferenceEquals(row, shownPoint)) return;
+                shownPoint = row;
+                PointScroll.ScrollToTop();
             };
             // After the window is up, so the prompt has an owner to sit over.
             Loaded += (_, _) => Dispatcher.BeginInvoke(vm.CheckEarlierSession, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
