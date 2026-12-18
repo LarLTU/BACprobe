@@ -60,9 +60,10 @@ public static class MstpJoinPlanner
 
     /// <summary>
     /// Decide from a passive survey of the trunk. <paramref name="requestedMac"/> null means "pick one for me".
-    /// <paramref name="latencyTooHigh"/> is true when the adapter's USB latency timer is over 2 ms (see <see cref="FtdiLatency"/>).
+    /// <paramref name="latencyMs"/> is the adapter's USB latency timer (see <see cref="FtdiLatency"/>), or null when it could not be
+    /// read (not an FTDI adapter, or the registry entry was not found).
     /// </summary>
-    public static MstpJoinPlan Plan(MstpSnapshot survey, int baud, byte? requestedMac, bool latencyTooHigh)
+    public static MstpJoinPlan Plan(MstpSnapshot survey, int baud, byte? requestedMac, int? latencyMs)
     {
         var notes = new List<NetworkFinding>();
         void No(string title, string detail, string cause, string next) => notes.Add(new(FindingSeverity.Problem, title, detail, cause, next));
@@ -96,11 +97,23 @@ public static class MstpJoinPlanner
                 "The trunk is usable but not clean.", "Noise, termination or a marginal node.",
                 "Joining will work, but look at the passive monitor's findings when you can."));
 
-        if (latencyTooHigh)
+        if (latencyMs > FtdiLatency.MaxGoodMs)
             No("The USB adapter's latency timer is too high",
                 "A master has to answer within milliseconds. With the FTDI default of 16 ms this PC would reply late, and the other masters would treat it as a faulty node and keep dropping the token.",
                 "The adapter's driver setting was never changed from its default.",
                 "In Device Manager open the port's Properties, Port Settings, Advanced, set Latency Timer to 1 ms, replug the adapter, and try again.");
+        else if (latencyMs is null)
+            // A warning, not a refusal: the registry lookup is unverified on real hardware (a refusal would turn a bug in it into a
+            // hard stop for every adapter), non-FTDI adapters have no such setting to read, and a master that answers late is
+            // skipped by the others while it is connected (the ring slows; it recovers when BACprobe leaves).
+            notes.Add(new(FindingSeverity.Warning, "The USB adapter's latency timer could not be checked",
+                "Windows does not list this port as an FTDI adapter, so BACprobe cannot tell how long the adapter holds the bytes it receives. " +
+                "A master has to answer within a few milliseconds: with a slow adapter the other masters treat BACprobe as missing and skip it, " +
+                "and its late answers can collide with their next frame.",
+                "A non-FTDI adapter (CH340, Prolific, a built-in RS-485 card), or an FTDI driver that keeps its settings somewhere BACprobe does not look.",
+                "If it is an FTDI adapter, set Latency Timer to 1 ms in Device Manager (port Properties, Port Settings, Advanced) and listen again. " +
+                "Otherwise look for a low-latency setting in the adapter's documentation. Until this adapter has been proven on a bench trunk, " +
+                "leave the trunk straight away if devices stop answering or the ring slows down."));
 
         if (baud <= 19200)
             notes.Add(new(FindingSeverity.Warning, $"{baud} baud is slow",

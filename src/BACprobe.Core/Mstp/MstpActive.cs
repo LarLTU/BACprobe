@@ -25,9 +25,10 @@ public static class MstpActive
             finally { capture.Stop(); } // frees the port: the library opens it again to join
         }
         var survey = monitor.Snapshot();
-        var latencyTooHigh = OperatingSystem.IsWindows() &&
-                             FtdiLatency.ReadAll().Any(l => string.Equals(l.PortName, port, StringComparison.OrdinalIgnoreCase) && l.IsTooHigh);
-        return new MstpSurveyResult(survey, MstpJoinPlanner.Plan(survey, baud, requestedMac, latencyTooHigh));
+        int? latencyMs = OperatingSystem.IsWindows()
+            ? FtdiLatency.ReadAll().FirstOrDefault(l => string.Equals(l.PortName, port, StringComparison.OrdinalIgnoreCase))?.LatencyMs
+            : null; // null: unknown, which the plan warns about
+        return new MstpSurveyResult(survey, MstpJoinPlanner.Plan(survey, baud, requestedMac, latencyMs));
     }
 
     /// <summary>

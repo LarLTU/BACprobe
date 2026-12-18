@@ -73,8 +73,11 @@ public sealed partial class MstpConnectViewModel : ObservableObject, IDisposable
         if (port is null || !OperatingSystem.IsWindows()) return;
         _latencies ??= await Task.Run(() => FtdiLatency.ReadAll());
         if (!string.Equals(SelectedPort, port, StringComparison.Ordinal)) return; // another port was picked while the registry was read
-        var bad = _latencies.FirstOrDefault(l => string.Equals(l.PortName, port, StringComparison.OrdinalIgnoreCase) && l.IsTooHigh);
-        if (bad is not null) LatencyWarning = bad.Verdict;
+        var known = _latencies.FirstOrDefault(l => string.Equals(l.PortName, port, StringComparison.OrdinalIgnoreCase));
+        if (known is null)
+            LatencyWarning = $"{port} is not listed as an FTDI adapter, so its latency timer cannot be checked. Likely cause: another make of adapter. " +
+                             "Next step: if it is FTDI, set Latency Timer to 1 ms in Device Manager; otherwise prove the adapter on a bench trunk before joining a live one.";
+        else if (known.IsTooHigh) LatencyWarning = known.Verdict;
     }
 
     [RelayCommand]
