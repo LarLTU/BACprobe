@@ -6,7 +6,15 @@ namespace BACprobe.Cli;
 
 internal static partial class Program
 {
-    private sealed record Collected(List<ExportDevice> Devices, List<string> Failed);
+    /// <param name="Hints">The likely cause and next step for the failures, each kind once (a timeout and a refusal read differently).</param>
+    private sealed record Collected(List<ExportDevice> Devices, List<string> Failed, List<string> Hints);
+
+    /// <summary>The devices left out, one line each, then why that usually happens and what to do.</summary>
+    private static void PrintLeftOut(Collected collected, string label)
+    {
+        foreach (var f in collected.Failed) Console.WriteLine($"  {label}: {f}");
+        foreach (var h in collected.Hints) Console.WriteLine(h);
+    }
 
     private static async Task<int> ExportAsync(Dictionary<string, string?> opts)
     {
@@ -29,8 +37,9 @@ internal static partial class Program
             var devices = job.Devices.Where(d => wanted is null || d.Instance == wanted).ToList();
             if (devices.Count == 0)
                 return Fail(wanted is null ? "That job has no devices." : $"Device {wanted} is not in that job.\n  Next step: run 'bacprobe job show {jobPath}' to see what it holds.");
-            var unread = devices.Where(d => !d.PointsRead).Select(d => $"device {d.Instance} ({d.Name}): points were not read when the job was saved").ToList();
-            collected = new Collected([.. devices.Where(d => d.PointsRead).Select(d => d.ToExportDevice())], unread);
+            var unread = devices.Where(d => !d.PointsRead).Select(d => $"{d.Instance} ({d.Name}): points were not read when the job was saved").ToList();
+            collected = new Collected([.. devices.Where(d => d.PointsRead).Select(d => d.ToExportDevice())], unread,
+                unread.Count == 0 ? [] : ["  Next step:    save the job again on site with 'bacprobe job save --all --force' to read them."]);
             if (collected.Devices.Count == 0)
                 return Fail("None of those devices have saved points.\n  Next step: save the job again with 'bacprobe job save --all'.");
         }
@@ -57,7 +66,7 @@ internal static partial class Program
         if (collected.Failed.Count > 0)
         {
             Console.WriteLine($"NOT included ({collected.Failed.Count}):");
-            foreach (var f in collected.Failed) Console.WriteLine("  " + f);
+            PrintLeftOut(collected, "device");
             return 4;
         }
         return 0;
@@ -101,6 +110,7 @@ internal static partial class Program
 
         var collected = new List<ExportDevice>();
         var failed = new List<string>();
+        var hints = new List<string>();
         // A few devices at a time on the IP network; one at a time behind each router network (an MS/TP trunk) or over MS/TP.
         var how = ReadLanes.Describe(ReadLanes.Plan(devices, svc.IsSharedMedium));
         if (devices.Count > 1) Console.WriteLine($"Reading {devices.Count} devices, {how}...");
@@ -115,14 +125,19 @@ internal static partial class Program
         foreach (var r in results)
         {
             if (r.Value is { } read) collected.Add(read);
-            else failed.Add($"device {r.Device.InstanceId} ({r.Device.ObjectName ?? r.Device.AddressText}): {ReadFailure(r.Error!).Split('\n')[0]}");
+            else
+            {
+                var why = ReadFailure(r.Error!).Split('\n', 2);
+                failed.Add($"{r.Device.InstanceId} ({r.Device.ObjectName ?? r.Device.AddressText}): {why[0]}");
+                if (why.Length > 1 && !hints.Contains(why[1])) hints.Add(why[1]);
+            }
         }
         Console.WriteLine();
 
         return collected.Count == 0
-            ? (null, "Could not read any device, so nothing was done.\n  " + string.Join("\n  ", failed) +
-                     "\n  Next step: check the connection and run the command again.")
-            : (new Collected(collected, failed), null);
+            ? (null, "Could not read any device, so nothing was done.\n  " + string.Join("\n  ", failed.Select(f => "device " + f)) +
+                     "\n" + string.Join("\n", hints))
+            : (new Collected(collected, failed, hints), null);
     }
 
     private static JobSnapshot LoadJob(string path)

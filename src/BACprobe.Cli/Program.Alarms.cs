@@ -97,7 +97,7 @@ internal static partial class Program
                 if (classes.Count > 0) requests.Add(new AlarmListenRequest(d, d.DisplayName, classes, me));
                 else Console.WriteLine($"Device {d.InstanceId}: no notification classes, so it does not send alarms itself. Skipped.");
             }
-            catch (Exception ex) { Console.WriteLine($"Device {d.InstanceId}: could not read its objects ({ex.Message}). Skipped."); }
+            catch (Exception ex) { Console.WriteLine($"Device {d.InstanceId}: could not read its objects, so it is skipped. " + ReadFailure(ex)); }
         }
         if (requests.Count == 0) return Fail("No device here can send its alarms to BACprobe.\n  Next step:    use 'bacprobe alarms' to read them by hand.");
 

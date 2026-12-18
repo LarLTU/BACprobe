@@ -86,7 +86,7 @@ internal static partial class Program
         }
 
         Console.WriteLine($"Saved job \"{info.Name}\": {devices.Count} device(s), {devices.Sum(d => d.Objects.Count)} object(s) to {Path.GetFullPath(path)}.");
-        foreach (var f in collected.Failed) Console.WriteLine("  NOT included: " + f);
+        PrintLeftOut(collected, "NOT included: device");
         return collected.Failed.Count > 0 ? 4 : 0;
     }
 

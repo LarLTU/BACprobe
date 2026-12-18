@@ -27,7 +27,7 @@ internal static partial class Program
             var withPoints = job.Devices.Where(d => d.PointsRead).Select(d => d.ToExportDevice()).ToList();
             if (withPoints.Count == 0)
                 return Fail("That job has no saved points to search.\n  Next step: save the job again with 'bacprobe job save --all'.");
-            collected = new Collected(withPoints, []);
+            collected = new Collected(withPoints, [], []);
             Console.WriteLine($"Searching the saved job \"{job.Info.Name}\" ({withPoints.Count} device(s)); values are from when it was saved.");
         }
         else
@@ -45,7 +45,7 @@ internal static partial class Program
         if (hits.Count == 0)
         {
             Console.WriteLine($"No points match \"{query}\" ({searched} points on {collected.Devices.Count} device(s) searched).");
-            foreach (var f in collected.Failed) Console.WriteLine("  NOT searched: " + f);
+            PrintLeftOut(collected, "NOT searched: device");
             Console.WriteLine("  Next step: try fewer or shorter words, e.g. 'temp' instead of 'temperature sensor'.");
             return 0;
         }
@@ -59,7 +59,7 @@ internal static partial class Program
                               $"{Clip(p.Name ?? "-", 27),-28} {p.ValueText,-14} {p.OverrideText,-20} {Clip(p.ProblemText, 21),-22} {p.Description}");
         }
         if (hits.Count > max) Console.WriteLine($"...and {hits.Count - max} more. Narrow the search, or raise --max.");
-        foreach (var f in collected.Failed) Console.WriteLine("  NOT searched: " + f);
+        PrintLeftOut(collected, "NOT searched: device");
         return collected.Failed.Count > 0 ? 4 : 0;
     }
 

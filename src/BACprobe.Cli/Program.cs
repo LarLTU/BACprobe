@@ -170,6 +170,11 @@ internal static partial class Program
         {
             return Fail(ex.Message);
         }
+        catch (Exception ex) when (BACprobe.Core.BacnetFailure.IsTimeout(ex))
+        {
+            // A device that stopped answering somewhere a command did not expect: the same words as every read, not a stack trace.
+            return Fail(ReadFailure(ex));
+        }
     }
 
     private static int Adapters()
