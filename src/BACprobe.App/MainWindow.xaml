@@ -424,9 +424,10 @@
       <Border Grid.Column="2" Style="{StaticResource Pane}">
         <DockPanel>
           <Border DockPanel.Dock="Top" Style="{StaticResource PaneHeader}">
-            <!-- Two groups on one line when the pane is wide; the live controls wrap onto a second line when it is narrow -->
+            <!-- Two groups on one line when the pane is wide; the live controls wrap onto a second line when it is narrow, and each group wraps
+                 inside itself when even that is too narrow (a long filter name, the live status) -->
             <WrapPanel VerticalAlignment="Center">
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,16,2">
+              <WrapPanel VerticalAlignment="Center" Margin="0,2,16,2">
                 <TextBlock Text="Show" VerticalAlignment="Center" Margin="0,0,6,0" />
                 <ComboBox ItemsSource="{Binding PointFilters}" SelectedItem="{Binding SelectedPointFilter}" DisplayMemberPath="Label"
                           MinWidth="170" AutomationProperties.Name="Show which points"
@@ -435,9 +436,9 @@
                 <ToggleButton Content="Folders" IsChecked="{Binding ShowTree}" Padding="10,4" Margin="10,0,0,0"
                               Visibility="{Binding HasStructure, Converter={StaticResource BoolToVis}}" AutomationProperties.Name="Show folders"
                               ToolTip="Show the points in this device's own folders (its Structured Views) instead of one flat list." />
-              </StackPanel>
+              </WrapPanel>
               <!-- Live values: keep this list up to date by itself -->
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2">
+              <WrapPanel VerticalAlignment="Center" Margin="0,2">
                 <ToggleButton Content="Live values" IsChecked="{Binding IsLive}" IsEnabled="{Binding CanUseLive}" Padding="10,4"
                               AutomationProperties.Name="Live values"
                               ToolTip="Keep this list up to date, so you can watch values change and see overrides appear. Needs a live connection." />
@@ -449,7 +450,7 @@
                           ToolTip="How often to re-read points that are polled (all of them if COV is off)." />
                 <TextBlock Text="{Binding LiveStatus}" Opacity="0.75" VerticalAlignment="Center" Margin="10,0,0,0" MaxWidth="220"
                            TextTrimming="CharacterEllipsis" ToolTip="{Binding LiveStatus}" />
-              </StackPanel>
+              </WrapPanel>
             </WrapPanel>
           </Border>
           <Grid>
