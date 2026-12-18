@@ -77,7 +77,8 @@ internal static partial class Program
 
         if (ConfirmOrExit(opts, "Type y to go ahead, anything else cancels: ", "Cancelled. Nothing was written.") is { } exit) return exit;
 
-        var writer = svc.CreateWriter(new WriteLog(WriteLog.DefaultPath), new OverrideTracker(), readOnly: false); // the CLI confirms each command itself
+        var log = OpenWriteLog();
+        var writer = svc.CreateWriter(log, new OverrideTracker(), readOnly: false); // the CLI confirms each command itself
         var outcome = await writer.ExecuteAsync(request);
         if (!outcome.Success)
         {
@@ -103,7 +104,7 @@ internal static partial class Program
         if (!release)
             Console.WriteLine($"\nThis override is still in place. Release it when you are done:\n" +
                               $"  bacprobe release --device {device.InstanceId} --object {spec} --priority {priority}");
-        Console.WriteLine($"Logged to {WriteLog.DefaultPath}");
+        Console.WriteLine(LoggedLine(log));
         return 0;
     }
 
@@ -145,11 +146,12 @@ internal static partial class Program
         PrintExplanation(Prompts.ForPropertyWrite(request));
         if (ConfirmOrExit(opts, "Type y to go ahead, anything else cancels: ", "Cancelled. Nothing was written.") is { } exit) return exit;
 
-        var writer = svc.CreateWriter(new WriteLog(WriteLog.DefaultPath), new OverrideTracker(), readOnly: false); // the CLI confirms each command itself
+        var log = OpenWriteLog();
+        var writer = svc.CreateWriter(log, new OverrideTracker(), readOnly: false); // the CLI confirms each command itself
         var outcome = await writer.WritePropertyAsync(request);
         if (!outcome.Success) return Fail(outcome.Message);
         Console.WriteLine($"Done: the {outcome.Message}.");
-        Console.WriteLine($"Logged to {WriteLog.DefaultPath}");
+        Console.WriteLine(LoggedLine(log));
         return 0;
     }
 

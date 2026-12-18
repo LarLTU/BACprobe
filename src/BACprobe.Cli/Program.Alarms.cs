@@ -108,7 +108,8 @@ internal static partial class Program
         // The tracker holds every list BACprobe may be on, including adds that timed out (they may have landed): all of them are
         // taken off at the end, not only the requests that fully worked.
         var tracker = new OverrideTracker();
-        var writer = svc.CreateWriter(new WriteLog(WriteLog.DefaultPath), tracker, readOnly: false); // the CLI confirms each command itself
+        var log = OpenWriteLog();
+        var writer = svc.CreateWriter(log, tracker, readOnly: false); // the CLI confirms each command itself
         svc.AlarmNotified += n => Console.WriteLine(n.Text);
         var listening = 0;
         foreach (var r in requests)
@@ -132,7 +133,7 @@ internal static partial class Program
         Console.CancelKeyPress -= stop;
 
         var failed = await TakeOffAsync(writer, tracker);
-        Console.WriteLine(failed == 0 ? "Done. Logged to " + WriteLog.DefaultPath
+        Console.WriteLine(failed == 0 ? "Done. " + LoggedLine(log)
             : $"{failed} recipient list(s) still list BACprobe.\n  Likely cause: the device stopped answering.\n" +
               $"  Next step:    run 'bacprobe alarms --listen' again later (it removes them at the end), or remove {AlarmRecipient.BacprobeProcessId:X} entries in the controller's tool.");
         return failed == 0 ? 0 : 1;
@@ -170,7 +171,8 @@ internal static partial class Program
         PrintExplanation(Prompts.ForAck(request));
         if (ConfirmOrExit(opts, "Type y to acknowledge, anything else cancels: ", "Cancelled. Nothing was sent.") is { } exit) return exit;
 
-        var writer = svc.CreateWriter(new WriteLog(WriteLog.DefaultPath), new OverrideTracker(), readOnly: false); // the CLI confirms each command itself
+        var log = OpenWriteLog();
+        var writer = svc.CreateWriter(log, new OverrideTracker(), readOnly: false); // the CLI confirms each command itself
         var outcome = await writer.AcknowledgeAsync(request);
         if (!outcome.Success) return Fail(outcome.Message);
         Console.WriteLine("Acknowledged.");
@@ -182,7 +184,7 @@ internal static partial class Program
                 : $"  Now: {after.StateText}{(after.NeedsAck ? $", still not acknowledged: {after.UnackedText}" : ", acknowledged")}.");
         }
         catch (Exception) { Console.WriteLine("  (Could not read the alarm back to check.)"); }
-        Console.WriteLine($"Logged to {WriteLog.DefaultPath}");
+        Console.WriteLine(LoggedLine(log));
         return 0;
     }
 }

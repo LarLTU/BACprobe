@@ -156,6 +156,67 @@ public class WritingTests
         }
     }
 
+    [Fact]
+    public void A_log_file_that_cannot_be_written_is_reported_once_and_never_stops_the_entry()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"bacprobe-test-{Guid.NewGuid():N}");
+        var path = Path.Combine(dir, "log.txt");
+        Directory.CreateDirectory(path); // a folder where the file should be: Windows refuses to append to it
+        try
+        {
+            var log = new WriteLog(path);
+            var reported = new List<WriteErrorText>();
+            log.FileFailed += reported.Add;
+            WriteLogEntry Entry(string action) => new(DateTimeOffset.Now, 1001, "AHU-1", "Damper (Analog Output 1)", action, 8, true, "ok");
+
+            log.Add(Entry("write 25"));
+            log.Add(Entry("write 30"));
+
+            Assert.Equal(2, log.Entries.Count); // kept in memory: the session list and Save job still have them
+            Assert.Equal(2, log.UnsavedCount);
+            var problem = Assert.Single(reported); // said once, not for every entry
+            Assert.Equal(problem, log.FileProblem); // the latest failure, worded the same
+            Assert.Contains(path, problem.Summary);
+            Assert.Contains("still went ahead", problem.Summary);
+            Assert.False(string.IsNullOrWhiteSpace(problem.Cause));
+            Assert.False(string.IsNullOrWhiteSpace(problem.NextStep));
+
+            // The file works again: nothing is said, and a later failure is reported again.
+            Directory.Delete(path);
+            log.Add(Entry("release"));
+            Assert.Null(log.FileProblem);
+            Assert.Single(File.ReadAllLines(path));
+            File.Delete(path);
+            Directory.CreateDirectory(path);
+            log.Add(Entry("write 35"));
+            Assert.Equal(2, reported.Count);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Each_kind_of_log_file_failure_gets_its_own_cause_and_next_step()
+    {
+        const string path = @"C:\Users\x\AppData\Local\BACprobe\write-log.txt";
+        var denied = WriteLogErrors.Explain(new UnauthorizedAccessException("Access denied."), path);
+        Assert.Contains("read-only", denied.Cause);
+        var locked = WriteLogErrors.Explain(new IOException("in use", unchecked((int)0x80070020)), path);
+        Assert.Contains("Another program", locked.Cause);
+        Assert.Contains("Close", locked.NextStep);
+        var full = WriteLogErrors.Explain(new IOException("full", unchecked((int)0x80070070)), path);
+        Assert.Contains("disk is full", full.Cause);
+        var other = WriteLogErrors.Explain(new DirectoryNotFoundException("gone"), path);
+        Assert.Contains(@"C:\Users\x\AppData\Local\BACprobe", other.NextStep);
+        Assert.All(new[] { denied, locked, full, other }, e => Assert.Contains("Likely cause", e.Full));
+
+        var prompt = Prompts.ForWriteLogProblem(locked);
+        Assert.Contains(prompt.Facts, f => f.Label == "Next step");
+        Assert.Contains("Save job", prompt.Body);
+    }
+
     [Theory]
     [InlineData("Zone Temp", "Zone Temp")]
     [InlineData("", "")]

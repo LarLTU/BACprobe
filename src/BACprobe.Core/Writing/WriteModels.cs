@@ -280,13 +280,28 @@ public static class LogText
         || c is '\u200E' or '\u200F' || c is >= '\u202A' and <= '\u202E' || c is >= '\u2066' and <= '\u2069'; // bidi marks and overrides
 }
 
-/// <summary>Every write attempt, success or failure. Optionally mirrored to a local text file (no cloud, no telemetry).</summary>
+/// <summary>
+/// Every write attempt, success or failure. Optionally mirrored to a local text file (no cloud, no telemetry).
+/// A file that cannot be written never stops a write (the entry stays in memory): it is reported once through
+/// <see cref="FileFailed"/>, and again only after the file has worked in between.
+/// </summary>
 public sealed class WriteLog(string? filePath = null)
 {
     private readonly List<WriteLogEntry> _entries = [];
     private readonly Lock _lock = new();
 
     public event Action<WriteLogEntry>? Added;
+
+    /// <summary>Raised when the file stops taking entries, with a likely cause and next step. Not raised again for every entry after it.</summary>
+    public event Action<WriteErrorText>? FileFailed;
+
+    /// <summary>Why the last entry could not be saved to the file; null while the file works (or there is none).</summary>
+    public WriteErrorText? FileProblem { get; private set; }
+
+    public string? FilePath => filePath;
+
+    /// <summary>How many entries could not be saved to the file (they are still in <see cref="Entries"/>).</summary>
+    public int UnsavedCount { get; private set; }
 
     public IReadOnlyList<WriteLogEntry> Entries
     {
@@ -298,6 +313,7 @@ public sealed class WriteLog(string? filePath = null)
 
     public void Add(WriteLogEntry entry)
     {
+        WriteErrorText? newProblem = null;
         lock (_lock)
         {
             _entries.Add(entry);
@@ -307,12 +323,46 @@ public sealed class WriteLog(string? filePath = null)
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
                     File.AppendAllText(filePath, entry.Text + Environment.NewLine);
+                    FileProblem = null;
                 }
-                catch (IOException) { /* the in-memory log still has it */ }
-                catch (UnauthorizedAccessException) { }
+                catch (Exception ex) // the write already happened: never let the log turn it into a failure. The in-memory log still has it.
+                {
+                    UnsavedCount++;
+                    var problem = WriteLogErrors.Explain(ex, filePath);
+                    if (FileProblem is null) newProblem = problem;
+                    FileProblem = problem;
+                }
             }
         }
         Added?.Invoke(entry);
+        if (newProblem is not null) FileFailed?.Invoke(newProblem);
+    }
+}
+
+/// <summary>Why the write log file could not be written, with a likely cause and next step. Pure.</summary>
+public static class WriteLogErrors
+{
+    private const int SharingViolation = unchecked((int)0x80070020), LockViolation = unchecked((int)0x80070021);
+    private const int DiskFull = unchecked((int)0x80070070), HandleDiskFull = unchecked((int)0x80070027);
+
+    public static WriteErrorText Explain(Exception ex, string path)
+    {
+        var summary = $"The write log could not be saved to {path} ({ex.Message.TrimEnd('.')}). The change itself still went ahead.";
+        return ex switch
+        {
+            UnauthorizedAccessException => new(summary,
+                "Windows will not let BACprobe write there: the file is marked read-only, or the folder's permissions do not allow this Windows user.",
+                $"Clear the read-only setting on {Path.GetFileName(path)} (right-click, Properties), or ask IT about the folder's permissions."),
+            IOException io when io.HResult is SharingViolation or LockViolation => new(summary,
+                "Another program has the file open and locked (Excel does this with a file it has open).",
+                "Close the program that has the write log open; the next entry is saved again."),
+            IOException io when io.HResult is DiskFull or HandleDiskFull => new(summary,
+                "The disk is full.",
+                "Free some space on the drive; the next entry is saved again."),
+            _ => new(summary,
+                "The log folder cannot be written to (it may have been removed, or the drive is not available).",
+                $"Check that {Path.GetDirectoryName(path)} exists and can be written to."),
+        };
     }
 }
 

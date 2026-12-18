@@ -287,6 +287,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         _selectedPointFilter = PointFilters[0];
         _log.Added += e => UiThread.Invoke(() => WriteLogLines.Add(e.Text));
+        // Posted, not invoked: the write that hit the broken file has already happened and must not wait for the tech to close this.
+        _log.FileFailed += p => UiThread.Post(() =>
+        {
+            WriteLogLines.Add("!! Write log file NOT saved: " + p.Summary);
+            Status = p.Summary;
+            ShowExplanation(Prompts.ForWriteLogProblem(p));
+        });
         StartKeepingLeftInPlace();
         RefreshAdapters();
     }

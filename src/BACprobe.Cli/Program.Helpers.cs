@@ -1,3 +1,5 @@
+using BACprobe.Core.Writing;
+
 namespace BACprobe.Cli;
 
 internal static partial class Program
@@ -9,6 +11,24 @@ internal static partial class Program
         "  Next step:    run 'bacprobe discover' to list the devices that do answer, or try a longer --wait.";
 
     private static string NoWhoIsAnswer(long instance) => NoWhoIsAnswer($"Device {instance} did not answer Who-Is.");
+
+    /// <summary>
+    /// The write log for one command. If the file cannot be written, that is said at once on stderr with a likely cause and next step;
+    /// the device change is neither blocked nor undone, and the exit code still describes what happened on the device.
+    /// </summary>
+    private static WriteLog OpenWriteLog()
+    {
+        var log = new WriteLog(WriteLog.DefaultPath);
+        log.FileFailed += p => Console.Error.WriteLine($"\nWARNING: {p.Full}\n");
+        return log;
+    }
+
+    /// <summary>"Logged to ...", or that some or all of it was not (the warning above says why).</summary>
+    private static string LoggedLine(WriteLog log) => log.UnsavedCount == 0
+        ? $"Logged to {WriteLog.DefaultPath}"
+        : log.UnsavedCount == log.Entries.Count
+            ? $"NOT logged to {WriteLog.DefaultPath} (see the warning above)."
+            : $"Logged to {WriteLog.DefaultPath}, except {log.UnsavedCount} entr{(log.UnsavedCount == 1 ? "y" : "ies")} (see the warning above).";
 
     private enum Consent { GoAhead, Cancelled, CannotAsk }
 
