@@ -363,11 +363,12 @@
     <!-- The three panes: devices | points | the selected point (or device) -->
     <Grid Margin="12,0,12,10">
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="250" MinWidth="170" />
+        <!-- In proportion (about 250 | 620 | 430 at 1366 wide), so a small screen narrows all three instead of pushing the detail pane off the edge -->
+        <ColumnDefinition Width="2*" MinWidth="160" />
         <ColumnDefinition Width="8" />
-        <ColumnDefinition Width="*" MinWidth="380" />
+        <ColumnDefinition Width="5*" MinWidth="340" />
         <ColumnDefinition Width="8" />
-        <ColumnDefinition Width="430" MinWidth="340" />
+        <ColumnDefinition Width="3.5*" MinWidth="320" />
       </Grid.ColumnDefinitions>
 
       <!-- Devices -->
@@ -481,7 +482,7 @@
                 </ContextMenu>
               </DataGrid.ContextMenu>
               <DataGrid.Columns>
-                <DataGridTextColumn Header="Object" Binding="{Binding Id}" Width="72">
+                <DataGridTextColumn Header="Object" Binding="{Binding Id}" Width="72" MinWidth="72">
                   <DataGridTextColumn.ElementStyle>
                     <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding Type}" /></Style>
                   </DataGridTextColumn.ElementStyle>
@@ -499,7 +500,7 @@
                     </Style>
                   </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
-                <DataGridTextColumn Header="Value" Binding="{Binding Value}" Width="110">
+                <DataGridTextColumn Header="Value" Binding="{Binding Value}" Width="110" MinWidth="110">
                   <DataGridTextColumn.ElementStyle>
                     <Style TargetType="TextBlock">
                       <Style.Triggers>
@@ -515,7 +516,7 @@
                     </Style>
                   </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
-                <DataGridTextColumn Header="Override" Binding="{Binding Override}" Width="95">
+                <DataGridTextColumn Header="Override" Binding="{Binding Override}" Width="130" MinWidth="130">
                   <DataGridTextColumn.ElementStyle>
                     <Style TargetType="TextBlock">
                       <Setter Property="Foreground" Value="{DynamicResource OverrideBrush}" />
@@ -524,7 +525,7 @@
                     </Style>
                   </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
-                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="150">
+                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="150" MinWidth="150">
                   <DataGridTextColumn.ElementStyle>
                     <Style TargetType="TextBlock">
                       <Setter Property="Foreground" Value="{DynamicResource FaultBrush}" />
@@ -534,7 +535,7 @@
                     </Style>
                   </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
-                <DataGridTextColumn Header="Description" Binding="{Binding Description}" Width="2*">
+                <DataGridTextColumn Header="Description" Binding="{Binding Description}" Width="2*" MinWidth="80">
                   <DataGridTextColumn.ElementStyle>
                     <Style TargetType="TextBlock">
                       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
