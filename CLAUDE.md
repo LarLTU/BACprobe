@@ -357,13 +357,40 @@ scaling on a real console session, not on real hardware):
   (long text) column may break anywhere.
 - Esc: `App/EscapeToClose` (one class handler on every Window, registered in `App.OnStartup`). Esc first closes an open drop-down/popup of the
   window (not tooltips, context menus or ComboBox lists, which handle Esc themselves); otherwise it closes a window that implements `IToolWindow`
-  (Find, Watch, Compare, Alarms, Trend, Live trend, Chart, MS/TP monitor, MS/TP connect, Lessons, BBMD check), never the main window, and does
+  (Find, Watch, Compare, Alarms, Trend, Live trend, Chart, MS/TP monitor, MS/TP connect, Lessons, BBMD check, Keyboard shortcuts), never the main window, and does
   nothing while the event is handled, a modifier is held, the mouse is captured or a ComboBox list is open (an IME composing sends ImeProcessed, not
   Escape). `IToolWindow.OnEscape()` lets a window with work to lose ask (`EscapeToClose.AskFirst`: the keep button is IsCancel and focused, so a
   second Esc keeps it) or ignore: Live trend and Chart ask before discarding samples, MS/TP monitor asks while listening/detecting, Alarms ignores Esc
   while busy, MS/TP connect ignores it during its listen (its Close button is no longer IsCancel), and the Watch list asks when a chart
   opened from it has samples (WPF closes owned windows with their owner). Prompts: Esc = the IsCancel button; a prompt with
   none closes with -1, and every caller maps -1 to the safe choice (Go back / Cancel / remind later), never a confirm.
+
+Keyboard shortcuts (Dec 2026; checked in the app against `simulate --first 6001 --faults` by raising key events inside the app, not on real hardware):
+- One table: `Core/Shortcuts/ShortcutTable` (pure, `ShortcutTableTests`): action, `KeyChord` (our own `ShortcutKey`/`ShortcutModifiers`, no WPF),
+  scope (MainWindow, DeviceList, PointList, ValueBox, ToolWindow, AnyWindow), group, name, detail. Everything else is built from it:
+  `MainWindow.Shortcuts.cs` (`BindShortcuts`: main-window keys are window `InputBindings`, so they work from a list, a text box, a drop-down and for
+  toolbar buttons hidden in More; scoped keys are bindings on the device list, point grid and tree, the override boxes and the property Change box),
+  `{app:Gesture Action}` for menu `InputGestureText`, `{app:Tip Action, Text='...'}` for tooltips (`ShortcutTable.WithKeys` adds "(F5)"),
+  `ShortcutsWindow` (Help > Keyboard shortcuts, an `IToolWindow`), and `EscapeToClose` reads Esc and Ctrl+W (`ShortcutKeys.Matches`).
+  A key whose command cannot run says why in the status bar (`RunOrSay`) instead of doing nothing.
+- The set: F5 scan, Ctrl+O/S jobs, Ctrl+E export device, Ctrl+F Find, Ctrl+Shift+A Alarms, Ctrl+Shift+D Watch list, Ctrl+D watch/unwatch the
+  point, Ctrl+L live values, Ctrl+1/2/3 and F6/Shift+F6 panes (`FocusPane`: the selected list item or grid cell, else the first; the detail pane's
+  first control, or the pane itself when it has none), F2 override value box (says why when the form is hidden), Ctrl+Enter in the value/priority
+  boxes or the Change box = the Write... / Change... command, Ctrl+C device address (device list) / point name (point list), Ctrl+Shift+C point
+  value, Ctrl+Shift+R Read-only ON (never off), F1 Lessons, Esc, Ctrl+W (tool windows only, same `OnEscape` rules, skipping the drop-down step).
+  Ctrl+Shift+F is kept free for the filter boxes (Ctrl+F stays Find, as shipped). A new shortcut: add it to the table (tests forbid duplicate
+  gestures per scope, main-window keys on text-box keys (Ctrl+A/C, Enter...), Alt or bare letters, and action names for anything risky).
+- No shortcut writes or confirms. `ShortcutAction` has no member for restart, mute, out of service, release of others' slots, acknowledge,
+  Read-only off or MS/TP join (tested by name). Every confirmation that sends something to a device (write/release, property change, out of
+  service, device actions, acknowledge, alarm listen) opens with Cancel focused (`MainWindow.CancelFocused`); the leave/earlier-session prompts
+  keep Release focused (giving control back is the safe answer there). `PromptWindow` ignores Enter and Space while a key that was down when it
+  opened is still held, when repeating, or with a modifier: WPF's `IsRepeat` only compares with the previous key-down, so holding Ctrl+Enter
+  would otherwise reach a button. This was seen in testing: a posted Enter on a deliberately focused confirm button wrote to the simulator.
+- Testing tip: several agent threads share this desktop (and `%LOCALAPPDATA%\BACprobe`), and Larry may be using it, so never SendInput keys.
+  The shortcut checks used a scratch `DOTNET_STARTUP_HOOKS` assembly with a named pipe that raises PreviewKeyDown/KeyDown on a chosen element on
+  the UI thread, with modifiers set by `SetKeyboardState` on that thread (KeyGesture reads `GetKeyState`). It needs no foreground window. Keys into an
+  open modal prompt were posted to the prompt's HWND with `AttachThreadInput` + `SetKeyboardState`. A hook call that opens a modal blocks until it
+  closes, so open prompts with a fire-and-forget call. An exception in a hook call reaches the app's handler and writes a `crash-*.txt`: delete it.
 - Testing tip: this PC's console session renders WPF normally at 125% (DPI 120), but focus-steal prevention blocks SetForegroundWindow, so keys sent
   with keybd_event go to another window. Post WM_KEYDOWN/WM_KEYUP to the window's HWND after putting focus inside it with UIA `SetFocus()`.
   Owned tool windows and prompts are UIA DESCENDANTS of the main window, not children of the desktop. The Windows 11 file dialog's name box

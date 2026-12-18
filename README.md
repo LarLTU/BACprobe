@@ -23,6 +23,10 @@ It has not yet been run against real controllers. Expect rough edges, and please
 - **Trend logs** - select a trend log and open it to see its recorded history as a chart (with hover read-out) and a table, for the latest 100, 500, 2000 or all records. Shows what the log records, how often, and whether it is switched off or has overwritten old data. Save the records to Excel (real dates and numbers, so Excel can chart them) or CSV.
 - **Safe writes** - a confirmation in plain English that names the priority (8 = Manual Operator is the default),
   a write log, and a prompt before you disconnect that lists the overrides you left in place and offers to release them.
+- **Keyboard shortcuts** - F5 scan, Ctrl+O / Ctrl+S jobs, Ctrl+E export, Ctrl+F find, Ctrl+Shift+A alarms, Ctrl+Shift+D watch list,
+  Ctrl+D watch this point, Ctrl+L live values, Ctrl+1/2/3 or F6 to move between the panes, F2 to the override value, Ctrl+C / Ctrl+Shift+C
+  to copy a point's name / value, Ctrl+Shift+R read-only on, F1 lessons, Esc or Ctrl+W to close a tool window. Help > Keyboard shortcuts
+  lists them all. No shortcut writes: Ctrl+Enter in the override box only opens the confirmation, which starts with Cancel focused.
 - **BBMD foreign-device registration** - reach devices on other subnets; renews automatically and explains refusals and timeouts.
 - **Export** - CSV, Excel (.xlsx) and EDE point lists. Text that came from devices is neutralised so a point named `=...` cannot run as a spreadsheet formula.
 - **Job files** (`.bacprobe`, SQLite) - save a site visit (devices, points, notes, write history) and reopen it later, offline.
