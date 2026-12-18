@@ -199,6 +199,18 @@ public partial class MainWindow : Window
                 1 => OverrideChoice.Leave,
                 _ => OverrideChoice.GoBack,
             };
+            vm.AskAboutEarlierSession = left => PromptWindow.Show(this, Prompts.LeftFromEarlierSession(left),
+                [new PromptButton("Remind me after the scan"), new PromptButton("Forget them", IsCancel: false)]) != 1;
+            vm.AskAboutFoundFromEarlierSession = found => PromptWindow.Show(this, Prompts.FoundFromEarlierSession(found),
+                [new PromptButton(found.Count == 1 ? "Release it" : "Release them"), new PromptButton("Leave in place"),
+                    new PromptButton("Decide later", IsCancel: true)]) switch
+            {
+                0 => OverrideChoice.Release,
+                1 => OverrideChoice.Leave,
+                _ => OverrideChoice.GoBack,
+            };
+            // After the window is up, so the prompt has an owner to sit over.
+            Loaded += (_, _) => Dispatcher.BeginInvoke(vm.CheckEarlierSession, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             vm.ConfirmContinueAfterFailedRelease = failed => PromptWindow.Show(this, Prompts.ReleaseFailed(failed),
                 [new PromptButton("Go back", IsCancel: true), new PromptButton("Continue anyway")]) == 1;
             vm.ShowFind = find => new FindWindow(find) { Owner = this }.Show();
@@ -234,19 +246,50 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Set while the leave prompt (and any release) is running, so a second Alt+F4 does not start a second, concurrent release.</summary>
+    private bool _resolvingClose;
+
     /// <summary>Disconnecting: list any overrides this session left and offer to release them first.</summary>
     protected override async void OnClosing(CancelEventArgs e)
     {
+        if (_resolvingClose)
+        {
+            e.Cancel = true;
+            return;
+        }
         // Nothing to ask about: close normally (calling Close() from inside OnClosing is not allowed).
-        if (_closeApproved || DataContext is not MainViewModel { HasOverrides: true } vm)
+        // A write still in progress counts too: it is only on the list once the device answers.
+        if (_closeApproved || DataContext is not MainViewModel vm || (!vm.HasOverrides && !vm.IsWriting))
         {
             base.OnClosing(e);
             return;
         }
 
         e.Cancel = true; // hold the window open while we ask (and possibly release)
-        await Task.Yield();
-        if (await vm.ResolveOverridesAsync())
+        _resolvingClose = true;
+        var approved = false;
+        try
+        {
+            await Task.Yield();
+            IsEnabled = false; // no new write while the releases go out; the prompts are their own windows
+            approved = await vm.ResolveOverridesAsync();
+        }
+        catch (Exception ex)
+        {
+            // async void: an exception here would end the app with nothing released and nothing said. Ask instead.
+            var file = CrashLog.Write(ex, "closing");
+            approved = MessageBox.Show(this,
+                $"BACprobe could not finish giving back what this session left in place: {ex.Message}" + Environment.NewLine + Environment.NewLine +
+                "Likely cause: a bug, or the connection broke. Next step: choose No to stay and release them from each point, or Yes to close anyway " +
+                "(the list is kept, and the next start reminds you)." + (file is null ? "" : $"{Environment.NewLine}{Environment.NewLine}Details: {file}"),
+                "Close anyway?", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+        }
+        finally
+        {
+            IsEnabled = true;
+            _resolvingClose = false;
+        }
+        if (approved)
         {
             _closeApproved = true;
             Close();

@@ -105,16 +105,23 @@ internal static partial class Program
         foreach (var r in requests) PrintExplanation(Prompts.ForAlarmListen(r));
         if (ConfirmOrExit(opts, $"Type y to add BACprobe to {requests.Sum(r => r.NotificationClasses.Count)} recipient list(s) on {requests.Count} device(s): ", "Cancelled. Nothing was changed.") is { } exit) return exit;
 
-        var writer = svc.CreateWriter(new WriteLog(WriteLog.DefaultPath), new OverrideTracker());
+        // The tracker holds every list BACprobe may be on, including adds that timed out (they may have landed): all of them are
+        // taken off at the end, not only the requests that fully worked.
+        var tracker = new OverrideTracker();
+        var writer = svc.CreateWriter(new WriteLog(WriteLog.DefaultPath), tracker, readOnly: false); // the CLI confirms each command itself
         svc.AlarmNotified += n => Console.WriteLine(n.Text);
-        var listening = new List<AlarmListenRequest>();
+        var listening = 0;
         foreach (var r in requests)
         {
             var outcome = await writer.ListenForAlarmsAsync(r);
-            if (outcome.Success) listening.Add(r);
+            if (outcome.Success) listening++;
             else Console.WriteLine($"Device {r.Device.InstanceId}: {outcome.Message}");
         }
-        if (listening.Count == 0) return Fail("No device accepted BACprobe as a recipient.");
+        if (listening == 0)
+        {
+            if (tracker.Active.Count > 0) await TakeOffAsync(writer, tracker);
+            return Fail("No device accepted BACprobe as a recipient.");
+        }
 
         Console.WriteLine($"\nListening for alarms for {minutes} minute(s). Ctrl+C stops early; BACprobe then takes itself off the lists.");
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(minutes));
@@ -124,19 +131,22 @@ internal static partial class Program
         catch (OperationCanceledException) { }
         Console.CancelKeyPress -= stop;
 
-        Console.WriteLine("\nTaking BACprobe off the recipient lists...");
-        var failed = 0;
-        foreach (var r in listening)
-        {
-            var outcome = await writer.ListenForAlarmsAsync(r with { Stop = true });
-            if (!outcome.Success)
-            {
-                failed++;
-                Console.WriteLine($"Device {r.Device.InstanceId}: {outcome.Message}");
-            }
-        }
-        Console.WriteLine(failed == 0 ? "Done. Logged to " + WriteLog.DefaultPath : $"{failed} device(s) still list BACprobe: remove it in the controller's tool.");
+        var failed = await TakeOffAsync(writer, tracker);
+        Console.WriteLine(failed == 0 ? "Done. Logged to " + WriteLog.DefaultPath
+            : $"{failed} recipient list(s) still list BACprobe.\n  Likely cause: the device stopped answering.\n" +
+              $"  Next step:    run 'bacprobe alarms --listen' again later (it removes them at the end), or remove {AlarmRecipient.BacprobeProcessId:X} entries in the controller's tool.");
         return failed == 0 ? 0 : 1;
+    }
+
+    /// <summary>Take BACprobe off every recipient list it may be on (the tracker's list). Returns how many could not be removed.</summary>
+    private static async Task<int> TakeOffAsync(DeviceWriter writer, OverrideTracker tracker)
+    {
+        Console.WriteLine("\nTaking BACprobe off the recipient lists...");
+        foreach (var o in tracker.Active.Where(o => o.Unconfirmed))
+            Console.WriteLine($"Device {o.Device.InstanceId} {o.ObjectName}: the add timed out, so it may have landed; removing it to be sure.");
+        var (_, failed) = await writer.ReleaseAllAsync();
+        foreach (var o in tracker.Active) Console.WriteLine($"Device {o.Device.InstanceId} {o.ObjectName}: still lists BACprobe (see the write log).");
+        return failed;
     }
 
     private static async Task<int> AcknowledgeAsync(DiscoveryService svc, AlarmReader reader, DiscoveredDevice device, BacnetObjectId point,
@@ -160,7 +170,7 @@ internal static partial class Program
         PrintExplanation(Prompts.ForAck(request));
         if (ConfirmOrExit(opts, "Type y to acknowledge, anything else cancels: ", "Cancelled. Nothing was sent.") is { } exit) return exit;
 
-        var writer = svc.CreateWriter(new WriteLog(WriteLog.DefaultPath), new OverrideTracker());
+        var writer = svc.CreateWriter(new WriteLog(WriteLog.DefaultPath), new OverrideTracker(), readOnly: false); // the CLI confirms each command itself
         var outcome = await writer.AcknowledgeAsync(request);
         if (!outcome.Success) return Fail(outcome.Message);
         Console.WriteLine("Acknowledged.");

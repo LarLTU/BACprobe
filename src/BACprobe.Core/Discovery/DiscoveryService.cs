@@ -105,7 +105,9 @@ public sealed class DiscoveryService : IDisposable
     /// <summary>Writes through this service's connection; every attempt is logged and overrides are tracked.</summary>
     public Alarms.AlarmReader CreateAlarmReader() => new(_client, IsSharedMedium);
 
-    public Writing.DeviceWriter CreateWriter(Writing.WriteLog log, Writing.OverrideTracker tracker) => new(_client, log, tracker);
+    /// <param name="readOnly">Whether the writer refuses new writes (see <see cref="Writing.DeviceWriter.ReadOnly"/>): every caller says.</param>
+    public Writing.DeviceWriter CreateWriter(Writing.WriteLog log, Writing.OverrideTracker tracker, bool readOnly) =>
+        new(_client, log, tracker) { ReadOnly = readOnly };
 
     private void OnIam(BacnetClient sender, BacnetAddress adr, uint deviceId, uint maxApdu,
         BacnetSegmentations segmentation, ushort vendorId)

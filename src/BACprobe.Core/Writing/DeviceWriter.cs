@@ -21,20 +21,86 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
 
     /// <summary>
     /// Read-only mode, enforced here and not only by hiding buttons: no new write and no Out_Of_Service on goes out, whoever asks.
-    /// Releasing an override and putting a point back in service still work, because giving control back is cleanup, not a change.
+    /// Giving back what THIS session left in place (its override, out of service, mute) still works, because that is cleanup;
+    /// releasing anyone else's command is a change, and is refused. On unless the caller switches it off, so a new code path that
+    /// forgets to ask starts safe.
     /// </summary>
-    public bool ReadOnly { get; set; }
+    public bool ReadOnly { get; set; } = true;
+
+    // Writes in progress. A write that reached the device is only tracked once the device answers, which with retries can take many
+    // seconds: until then, leaving (scan, open job, close) must wait, or the override is left behind with no prompt.
+    private int _inFlight;
+    private readonly Lock _busyLock = new();
+    private TaskCompletionSource _idle = Done();
+
+    private static TaskCompletionSource Done()
+    {
+        var t = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        t.SetResult();
+        return t;
+    }
+
+    /// <summary>True while any write, release, device action, acknowledgement or recipient change is waiting for its device.</summary>
+    public bool IsBusy => Volatile.Read(ref _inFlight) > 0;
+
+    /// <summary>Raised (on any thread) when <see cref="IsBusy"/> changes.</summary>
+    public event Action? BusyChanged;
+
+    /// <summary>Completes once nothing is in progress.</summary>
+    public Task WhenIdleAsync()
+    {
+        lock (_busyLock) return _idle.Task;
+    }
+
+    private Busy Begin()
+    {
+        bool first;
+        lock (_busyLock)
+        {
+            first = _inFlight++ == 0;
+            if (first) _idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+        if (first) BusyChanged?.Invoke();
+        return new Busy(this);
+    }
+
+    private void End()
+    {
+        TaskCompletionSource? done = null;
+        lock (_busyLock)
+        {
+            if (--_inFlight == 0) done = _idle;
+        }
+        if (done is null) return;
+        done.TrySetResult();
+        BusyChanged?.Invoke();
+    }
+
+    private readonly struct Busy(DeviceWriter writer) : IDisposable
+    {
+        public void Dispose() => writer.End();
+    }
 
     private static readonly WriteOutcome ReadOnlyOutcome = new(false,
-        "Read-only mode is on, so nothing was written.\n  Likely cause: the Read-only box at the top of the app is ticked (it starts ticked).\n  Next step:    untick Read-only if you mean to make a change.");
+        "Read-only mode is on, so nothing was written.\n  Likely cause: the Read-only switch in the toolbar is on (it starts on).\n  Next step:    switch Read-only off if you mean to make a change.");
+
+    private static readonly WriteOutcome ReadOnlyNotMineOutcome = new(false,
+        "Read-only mode is on, so nothing was released.\n  Likely cause: this session did not leave that in place, so giving it back is a change, not cleanup.\n" +
+        "  Next step:    switch Read-only off if you mean to release someone else's command.");
 
     public async Task<WriteOutcome> ExecuteAsync(WriteRequest request, CancellationToken ct = default)
     {
-        var action = request.IsRelease ? "release" : $"write {request.ValueText}";
+        using var busy = Begin();
+        var action = request.IsRelease ? (request.NotMine ? "release (not set by this session)" : "release") : $"write {request.ValueText}";
         if (ReadOnly && !request.IsRelease)
         {
             Record(request, action, false, "blocked: read-only mode");
             return ReadOnlyOutcome;
+        }
+        if (ReadOnly && !tracker.Contains(request.Device.InstanceId, request.Point, request.Priority))
+        {
+            Record(request, action, false, "blocked: read-only mode (not this session's override)");
+            return ReadOnlyNotMineOutcome;
         }
         try
         {
@@ -95,11 +161,18 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
     /// </summary>
     public async Task<WriteOutcome> SetOutOfServiceAsync(OutOfServiceRequest request, CancellationToken ct = default)
     {
+        using var busy = Begin();
         var action = request.TurnOn ? "out of service: on" : "out of service: off";
         if (ReadOnly && request.TurnOn)
         {
             LogOutOfService(request, action, false, "blocked: read-only mode");
             return ReadOnlyOutcome;
+        }
+        // Putting back in service is cleanup only for a point THIS session took out: someone else may have taken it out on purpose.
+        if (ReadOnly && !tracker.Contains(request.Device.InstanceId, request.Point, TrackedOverride.OutOfServicePriority))
+        {
+            LogOutOfService(request, action, false, "blocked: read-only mode (not taken out of service by this session)");
+            return ReadOnlyNotMineOutcome;
         }
         var held =new TrackedOverride(request.Device, request.DeviceName, request.Point, request.ObjectName,
             TrackedOverride.OutOfServicePriority, "out of service");
@@ -130,6 +203,7 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
     /// </summary>
     public async Task<WriteOutcome> WritePropertyAsync(PropertyWriteRequest request, CancellationToken ct = default)
     {
+        using var busy = Begin();
         if (ReadOnly)
         {
             LogProperty(request, false, "blocked: read-only mode");
@@ -163,12 +237,18 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
     /// </summary>
     public async Task<WriteOutcome> RunDeviceActionAsync(DeviceActionRequest request, CancellationToken ct = default)
     {
+        using var busy = Begin();
         var device = request.Device;
         var asPoint = new BacnetObjectId(BacnetObjectTypes.OBJECT_DEVICE, device.InstanceId);
         if (ReadOnly && request.Kind != DeviceActionKind.Unmute)
         {
             LogDevice(request, false, "blocked: read-only mode");
             return ReadOnlyOutcome;
+        }
+        if (ReadOnly && !tracker.Contains(device.InstanceId, asPoint, TrackedOverride.MutedPriority))
+        {
+            LogDevice(request, false, "blocked: read-only mode (not muted by this session)");
+            return ReadOnlyNotMineOutcome;
         }
         if (request.Problem is { } problem) return new WriteOutcome(false, problem);
 
@@ -233,6 +313,7 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
     /// </summary>
     public async Task<WriteOutcome> ListenForAlarmsAsync(Alarms.AlarmListenRequest request, CancellationToken ct = default)
     {
+        using var busy = Begin();
         if (ReadOnly && !request.Stop)
         {
             foreach (var nc in request.NotificationClasses) LogListen(request, nc, false, "blocked: read-only mode");
@@ -244,6 +325,7 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
                                            "  Next step:    use Refresh in the alarm list to look again by hand.");
         var reference = new BacnetPropertyReference((uint)BacnetPropertyIds.PROP_RECIPIENT_LIST, System.IO.BACnet.Serialize.ASN1.BACNET_ARRAY_ALL);
         var done = 0;
+        var added = new List<BacnetObjectId>();
         foreach (var nc in request.NotificationClasses)
         {
             try
@@ -257,9 +339,19 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
                 {
                     await client.AddListElementAsync(request.Device.Address, nc, reference, [request.Me.ToValue()], cancellationToken: ct);
                     tracker.Record(new TrackedOverride(request.Device, request.DeviceName, nc, BacnetNames.ObjectLabel(nc),
-                        TrackedOverride.AlarmRecipientPriority, request.Me.AddressText));
+                        TrackedOverride.AlarmRecipientPriority, request.Me.AddressText, Recipient: request.Me));
+                    added.Add(nc);
                 }
                 LogListen(request, nc, true, "done");
+                done++;
+            }
+            catch (Exception ex) when (request.Stop && !ct.IsCancellationRequested &&
+                                       ex.Message.Contains("LIST_ELEMENT_NOT_FOUND", StringComparison.OrdinalIgnoreCase))
+            {
+                // Exactly the entry that was added is not there (an add that timed out and never landed, or the device emptied the list):
+                // BACprobe is off this list, which is what was asked.
+                tracker.Remove(request.Device.InstanceId, nc, TrackedOverride.AlarmRecipientPriority);
+                LogListen(request, nc, true, "was not on the list");
                 done++;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -269,15 +361,38 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
                 // The device may have added us and only the ack was lost: remember it, so leaving still offers to take us off.
                 if (!request.Stop && WriteErrors.IsTimeout(ex))
                     tracker.Record(new TrackedOverride(request.Device, request.DeviceName, nc, BacnetNames.ObjectLabel(nc),
-                        TrackedOverride.AlarmRecipientPriority, request.Me.AddressText, Unconfirmed: true));
-                // Taking BACprobe off a list it was never on (or that the device emptied) is not worth keeping a reminder for.
-                if (request.Stop && ex.Message.Contains("LIST_ELEMENT_NOT_FOUND", StringComparison.OrdinalIgnoreCase))
-                    tracker.Remove(request.Device.InstanceId, nc, TrackedOverride.AlarmRecipientPriority);
+                        TrackedOverride.AlarmRecipientPriority, request.Me.AddressText, Unconfirmed: true, Recipient: request.Me));
                 var partly = done > 0 ? $"{done} of {request.NotificationClasses.Count} done, then: " : "";
-                return new WriteOutcome(false, partly + text.Full);
+                // Never leave a device half-listening: take BACprobe back off the lists it joined before this one failed.
+                var undo = added.Count > 0 ? await UndoAddsAsync(request, added, reference, ct) : "";
+                return new WriteOutcome(false, partly + text.Full + undo);
             }
         }
         return new WriteOutcome(true, request.Stop ? "BACprobe is off the recipient lists" : $"BACprobe is on {done} recipient list(s)");
+    }
+
+    /// <summary>Take BACprobe back off these lists after a later one refused; what cannot be undone stays tracked for leaving.</summary>
+    private async Task<string> UndoAddsAsync(Alarms.AlarmListenRequest request, List<BacnetObjectId> added, BacnetPropertyReference reference,
+        CancellationToken ct)
+    {
+        var undone = 0;
+        foreach (var nc in added)
+        {
+            try
+            {
+                await client.RemoveListElementAsync(request.Device.Address, nc, reference, [request.Me.ToValue()], cancellationToken: ct);
+                tracker.Remove(request.Device.InstanceId, nc, TrackedOverride.AlarmRecipientPriority);
+                LogListen(request with { Stop = true }, nc, true, "undone after a later list refused");
+                undone++;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                LogListen(request with { Stop = true }, nc, false, AlarmListenErrors.Explain(ex, true).Summary);
+            }
+        }
+        return undone == added.Count
+            ? $"\n  BACprobe took itself back off the {undone} list(s) it had joined, so nothing is left half-done."
+            : $"\n  BACprobe could not take itself off {added.Count - undone} list(s) it had joined; leaving BACprobe offers to try again.";
     }
 
     private void LogListen(Alarms.AlarmListenRequest r, BacnetObjectId nc, bool success, string result) =>
@@ -314,6 +429,7 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
     /// </summary>
     public async Task<WriteOutcome> AcknowledgeAsync(Alarms.AlarmAckRequest request, CancellationToken ct = default)
     {
+        using var busy = Begin();
         var e = request.Event;
         var targets = request.Targets;
         if (ReadOnly)
@@ -375,19 +491,38 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
     public TimeSpan VerifyEvery { get; set; } = TimeSpan.FromMilliseconds(500);
 
     /// <summary>Release every override this session left in place. Returns (released, failed).</summary>
-    public async Task<(int Released, int Failed)> ReleaseAllAsync(CancellationToken ct = default)
+    public Task<(int Released, int Failed)> ReleaseAllAsync(CancellationToken ct = default) => ReleaseAsync(tracker.Active, ct);
+
+    /// <summary>Give these back: release, put back in service, un-mute, or take BACprobe off the recipient list. Never throws.</summary>
+    public async Task<(int Released, int Failed)> ReleaseAsync(IReadOnlyList<TrackedOverride> items, CancellationToken ct = default)
     {
+        using var busy = Begin();
         int ok = 0, bad = 0;
-        foreach (var o in tracker.Active)
+        foreach (var o in items)
         {
-            var outcome = o.IsAlarmRecipient
-                ? await ListenForAlarmsAsync(new Alarms.AlarmListenRequest(o.Device, o.DeviceName, [o.Point], Me ?? throw new InvalidOperationException(
-                    "BACprobe's address is unknown, so it cannot take itself off the recipient list."), Stop: true), ct)
+            // Take off exactly the entry that was added; one built from today's socket would have a different port and not match.
+            if (o.IsAlarmRecipient && (o.Recipient ?? Me) is null)
+            {
+                bad++; // nothing to send it with: it stays on the list (and in the tracker) so leaving still mentions it
+                continue;
+            }
+            WriteOutcome outcome;
+            try
+            {
+                outcome = o.IsAlarmRecipient
+                ? await ListenForAlarmsAsync(new Alarms.AlarmListenRequest(o.Device, o.DeviceName, [o.Point], (o.Recipient ?? Me)!, Stop: true), ct)
                 : o.IsMuted
                 ? await RunDeviceActionAsync(new DeviceActionRequest(o.Device, o.DeviceName, DeviceActionKind.Unmute, Password: o.Password), ct)
                 : o.IsOutOfService
                 ? await SetOutOfServiceAsync(new OutOfServiceRequest(o.Device, o.DeviceName, o.Point, o.ObjectName, TurnOn: false), ct)
                 : await ExecuteAsync(new WriteRequest(o.Device, o.DeviceName, o.Point, o.ObjectName, null, "release", o.Priority), ct);
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                // Never throw out of the leave path: count it as not released, so the tech is told and can go back.
+                bad++;
+                continue;
+            }
             if (outcome.Success) ok++; else bad++;
         }
         return (ok, bad);

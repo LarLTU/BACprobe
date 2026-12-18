@@ -102,4 +102,79 @@ public class ReadOnlyWriterTests
         Assert.Contains("acknowledge", entry.Action);
         Assert.Contains("read-only", entry.Result);
     }
+
+    [Fact]
+    public async Task Releasing_a_priority_this_session_did_not_write_is_refused()
+    {
+        var (writer, log, tracker, cleanup) = Make();
+        using var _ = cleanup;
+        var release = new WriteRequest(Device(), "AHU-1", Ao1, "Damper", null, "release", 16, NotMine: true);
+
+        var outcome = await writer.ExecuteAsync(release);
+
+        Assert.False(outcome.Success);
+        Assert.Contains("did not leave that in place", outcome.Message);
+        Assert.Contains("Next step", outcome.Message);
+        Assert.Contains("not this session's", Assert.Single(log.Entries).Result);
+        Assert.Empty(tracker.Active);
+    }
+
+    [Fact]
+    public async Task Releasing_an_untracked_priority_is_refused_even_if_the_caller_says_it_is_mine()
+    {
+        var (writer, _, tracker, cleanup) = Make();
+        using var _ = cleanup;
+        tracker.Record(new TrackedOverride(Device(), "AHU-1", Ao1, "Damper", 8, "25"));
+        var outcome = await writer.ExecuteAsync(new WriteRequest(Device(), "AHU-1", Ao1, "Damper", null, "release", 16));
+        Assert.False(outcome.Success);
+        Assert.Contains("Read-only", outcome.Message);
+        Assert.Single(tracker.Active); // the priority-8 override is still tracked
+    }
+
+    [Fact]
+    public async Task Releasing_a_recipient_entry_with_no_address_counts_as_failed_instead_of_throwing()
+    {
+        var (writer, _, tracker, cleanup) = Make(); // MS/TP: BACprobe has no IP address of its own here
+        using var _ = cleanup;
+        var nc = new BacnetObjectId(BacnetObjectTypes.OBJECT_NOTIFICATION_CLASS, 1);
+        tracker.Record(new TrackedOverride(Device(), "AHU-1", nc, "Notification Class 1", TrackedOverride.AlarmRecipientPriority, "10.0.0.5:55368"));
+
+        var (released, failed) = await writer.ReleaseAllAsync();
+
+        Assert.Equal((0, 1), (released, failed));
+        Assert.Single(tracker.Active); // still listed, so leaving still mentions it
+    }
+
+    [Fact]
+    public async Task Every_write_marks_the_writer_busy_until_it_ends()
+    {
+        var (writer, _, _, cleanup) = Make();
+        using var _ = cleanup;
+        var changes = new List<bool>();
+        writer.BusyChanged += () => changes.Add(writer.IsBusy);
+
+        await writer.ExecuteAsync(new WriteRequest(Device(), "AHU-1", Ao1, "Damper",
+            new BacnetValue(BacnetApplicationTags.BACNET_APPLICATION_TAG_REAL, 25f), "25", 8));
+        await writer.SetOutOfServiceAsync(new OutOfServiceRequest(Device(), "AHU-1", Ao1, "Damper", TurnOn: true));
+        await writer.ReleaseAllAsync();
+
+        Assert.Equal([true, false, true, false, true, false], changes); // busy while each ran, idle after
+        Assert.False(writer.IsBusy);
+        Assert.True(writer.WhenIdleAsync().IsCompleted);
+    }
+
+    [Fact]
+    public async Task Putting_back_in_service_or_unmuting_something_this_session_did_not_do_is_refused()
+    {
+        var (writer, log, _, cleanup) = Make();
+        using var _ = cleanup;
+
+        var inService = await writer.SetOutOfServiceAsync(new OutOfServiceRequest(Device(), "AHU-1", Ao1, "Damper", TurnOn: false));
+        var unmute = await writer.RunDeviceActionAsync(new DeviceActionRequest(Device(), "AHU-1", DeviceActionKind.Unmute));
+
+        Assert.False(inService.Success);
+        Assert.False(unmute.Success);
+        Assert.All(log.Entries, e => Assert.Contains("not", e.Result));
+        Assert.Contains("did not leave that in place", inService.Message);
+    }
 }

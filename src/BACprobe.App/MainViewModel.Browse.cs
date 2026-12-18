@@ -199,11 +199,14 @@ public sealed partial class MainViewModel
             SelectedStateChoice = StateChoices[isOn ? 1 : 0];
         }
         // A multi-state point starts with nothing picked: there is no obvious "other" state, and guessing could write the wrong one.
+        RefreshReleaseChoices();
         _ = LoadPropertiesAsync(value);
     }
 
     private async Task LoadPropertiesAsync(ObjectRow? row)
     {
+        // Called again after a write finishes: if the tech has picked another point meanwhile, leave that point's panel alone.
+        if (row is not null && !ReferenceEquals(SelectedObject, row)) return;
         Properties.Clear();
         CanWriteSelected = false;
         CanSetOutOfService = false;

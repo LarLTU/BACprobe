@@ -72,7 +72,7 @@ internal static partial class Program
             : ConfirmOrExit(opts, "Type y to go ahead, anything else cancels: ", "Cancelled. Nothing was sent.");
         if (exit is { } code) return code;
 
-        var writer = svc.CreateWriter(new WriteLog(WriteLog.DefaultPath), new OverrideTracker());
+        var writer = svc.CreateWriter(new WriteLog(WriteLog.DefaultPath), new OverrideTracker(), readOnly: false); // the CLI confirms each command itself
         var outcome = await writer.RunDeviceActionAsync(request);
         if (!outcome.Success) return Fail(outcome.Message);
         Console.WriteLine($"Done: {outcome.Message.TrimEnd('.')}.");

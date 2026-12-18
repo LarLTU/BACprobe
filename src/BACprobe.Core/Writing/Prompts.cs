@@ -43,6 +43,43 @@ public static class Prompts
                   "Release them now unless you are leaving them on purpose, for example as a temporary fix.");
     }
 
+    /// <summary>
+    /// Shown at start when an earlier session ended (crash, kill, Windows shutting down) with things still in place on devices.
+    /// </summary>
+    public static PromptContent LeftFromEarlierSession(IReadOnlyList<LeftInPlace> left)
+    {
+        var n = left.Count;
+        var facts = left.Take(MaxRows)
+            .Select(l => new ConfirmFact(l.ObjectName, $"{l.DeviceName} (device {l.DeviceInstance}, {l.DeviceAddress}): {l.HeldAs}" +
+                                                        (l.Unconfirmed ? " (the write timed out; it may have happened)" : "")))
+            .ToList();
+        if (n > MaxRows) facts.Add(new ConfirmFact("", $"...and {n - MaxRows} more"));
+        return new PromptContent(
+            "Left in place last time",
+            n == 1 ? "BACprobe closed with 1 override still in place" : $"BACprobe closed with {n} overrides still in place",
+            facts,
+            "BACprobe did not get the chance to give these back: it closed unexpectedly, or Windows shut it down. " +
+            "Likely cause: a crash, or the PC restarted. Next step: scan the network they are on, and BACprobe will offer to release them " +
+            "(a mute's password is never saved, so un-muting may ask the device for it again).",
+            "Until they are released, those points are not under the controller's automatic control.");
+    }
+
+    /// <summary>Shown after a scan found devices that an earlier session left overrides on.</summary>
+    public static PromptContent FoundFromEarlierSession(IReadOnlyList<TrackedOverride> found)
+    {
+        var n = found.Count;
+        var facts = found.Take(MaxRows)
+            .Select(o => new ConfirmFact(o.ObjectName, $"{o.DeviceName} (device {o.Device.InstanceId}): {o.HeldAs}{o.UnconfirmedNote}"))
+            .ToList();
+        if (n > MaxRows) facts.Add(new ConfirmFact("", $"...and {n - MaxRows} more"));
+        return new PromptContent(
+            "Left in place last time",
+            n == 1 ? "1 override from an earlier session is on this network" : $"{n} overrides from an earlier session are on this network",
+            facts,
+            "An earlier BACprobe session left these in place and closed before giving them back. " +
+            "Release them now unless someone is relying on them. If you decide later, leaving BACprobe asks again.");
+    }
+
     /// <summary>Shown when releasing at exit did not work for some points. Always gives a cause and a next step.</summary>
     public static PromptContent ReleaseFailed(int failed) => new(
         "Some overrides could not be released",
