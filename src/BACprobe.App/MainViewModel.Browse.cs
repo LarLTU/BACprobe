@@ -89,7 +89,8 @@ public sealed partial class MainViewModel
             _pointCache[row.Instance] = new ExportDevice(row.Device, row.ExportName, summaries);
             foreach (var s in summaries) Objects.Add(new ObjectRow(s));
             ExportSelectedCommand.NotifyCanExecuteChanged();
-            Status = $"{ids.Count} objects in {name}. Select one to see its properties.";
+            Status = $"{ids.Count} objects in {name}. Select one to see its properties." +
+                     (DeviceBrowser.DuplicatesNote(browser.DuplicatesRemoved) is { } dup ? " " + dup : "");
             await LoadStructureAsync(browser, ids, summaries, cts.Token);
             if (!HasStructure) ShowTree = false;
             UpdateOverrideSummary();

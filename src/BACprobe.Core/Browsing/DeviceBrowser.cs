@@ -180,8 +180,38 @@ public sealed class DeviceBrowser(BacnetClient client, DiscoveredDevice device)
 
     private BacnetObjectId DeviceObject => new(BacnetObjectTypes.OBJECT_DEVICE, device.InstanceId);
 
-    /// <summary>Whole array first; if the device cannot send it in one piece, one index at a time.</summary>
+    /// <summary>How many repeated entries the last <see cref="ReadObjectListAsync"/> dropped (0 when the list was clean).</summary>
+    public int DuplicatesRemoved { get; private set; }
+
+    /// <summary>
+    /// Whole array first; if the device cannot send it in one piece, one index at a time. An object listed more than once is kept
+    /// once (in its first place), see <see cref="DuplicatesRemoved"/>: everything downstream keys points by their object id.
+    /// </summary>
     public async Task<IReadOnlyList<BacnetObjectId>> ReadObjectListAsync(CancellationToken ct = default)
+    {
+        var ids = await ReadRawObjectListAsync(ct);
+        var unique = WithoutDuplicates(ids);
+        DuplicatesRemoved = ids.Count - unique.Count;
+        return unique;
+    }
+
+    /// <summary>The list in its order, each object once (the first time it appears).</summary>
+    public static IReadOnlyList<BacnetObjectId> WithoutDuplicates(IReadOnlyList<BacnetObjectId> ids)
+    {
+        var seen = new HashSet<BacnetObjectId>(ids.Count);
+        var unique = new List<BacnetObjectId>(ids.Count);
+        foreach (var id in ids)
+            if (seen.Add(id)) unique.Add(id);
+        return unique;
+    }
+
+    /// <summary>A note for the screen when the device listed objects twice, with likely cause and next step; null when it did not.</summary>
+    public static string? DuplicatesNote(int removed) => removed <= 0 ? null :
+        $"The device listed {removed} object(s) more than once in its object list; each is shown once. " +
+        "Likely cause: a controller firmware or database fault (often after objects were added or deleted). " +
+        "Next step: nothing needed to read it here; if its own tool shows the same, ask the vendor about a database rebuild or firmware update.";
+
+    private async Task<IReadOnlyList<BacnetObjectId>> ReadRawObjectListAsync(CancellationToken ct)
     {
         try
         {

@@ -63,6 +63,17 @@ internal sealed class FakeTransport : IBacnetTransport
         return b.buffer.AsSpan(0, b.offset).ToArray();
     }
 
+    /// <summary>A ReadProperty answer carrying <paramref name="values"/>.</summary>
+    public static byte[] ReadPropertyAck(Sent request, IEnumerable<BacnetValue> values)
+    {
+        Services.DecodeReadProperty(request.Apdu, request.ServiceOffset, request.Apdu.Length - request.ServiceOffset, out var objectId, out var property);
+        var b = new EncodeBuffer();
+        NPDU.Encode(b, BacnetNpduControls.PriorityNormalMessage, null, null);
+        APDU.EncodeComplexAck(b, BacnetPduTypes.PDU_TYPE_COMPLEX_ACK, BacnetConfirmedServices.SERVICE_CONFIRMED_READ_PROPERTY, request.InvokeId);
+        Services.EncodeReadPropertyAcknowledge(b, objectId, property.propertyIdentifier, property.propertyArrayIndex, values);
+        return b.buffer.AsSpan(0, b.offset).ToArray();
+    }
+
     public static byte[] SimpleAck(BacnetConfirmedServices service, byte invokeId)
     {
         var b = new EncodeBuffer();

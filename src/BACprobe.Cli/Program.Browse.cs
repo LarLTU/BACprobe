@@ -19,6 +19,7 @@ internal static partial class Program
             Console.WriteLine($"Device {device.InstanceId} at {device.AddressText}: reading object list...");
             var ids = await browser.ReadObjectListAsync();
             Console.WriteLine($"{ids.Count} object(s). Reading names and values...");
+            if (DeviceBrowser.DuplicatesNote(browser.DuplicatesRemoved) is { } dup) Console.WriteLine("Note: " + dup);
             var summaries = await browser.ReadSummariesAsync(ids);
 
             if (opts.ContainsKey("tree"))
