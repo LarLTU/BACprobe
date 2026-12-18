@@ -1,6 +1,7 @@
 using System.Net;
 using BACprobe.Core.Discovery;
 using BACprobe.Core.Networking;
+using BACprobe.Core.Accessibility;
 
 namespace BACprobe.Core.Bbmd;
 
@@ -10,6 +11,10 @@ public sealed record BdtRow(BdtEntry Entry, bool IsThisBbmd, string Note)
     public string Address => Entry.Bbmd.ToString();
     public string Mask => Entry.Mask.ToString();
     public string Distribution => Entry.Distribution;
+
+    /// <summary>What screen readers say for the row: "192.168.1.10:47808, mask 255.255.255.255, two-hop, this BBMD, lists this one back".</summary>
+    public override string ToString() =>
+        AccessibleText.Join(Address, $"mask {Mask}", Distribution, Note.Length > 0 ? Note : IsThisBbmd ? "this BBMD" : null); // its note already says "this BBMD"
 }
 
 /// <summary>One line of the foreign device table as shown.</summary>
@@ -19,6 +24,9 @@ public sealed record FdtRow(FdtEntry Entry, bool IsThisPc)
     public string Ttl => $"{Entry.TtlSeconds} s";
     public string Remaining => $"{Entry.RemainingSeconds} s";
     public string Note => IsThisPc ? "this PC" : "";
+
+    /// <summary>What screen readers say for the row: "192.168.1.50:47808, registered for 60 s, 30 s left, this PC".</summary>
+    public override string ToString() => AccessibleText.Join(Device, $"registered for {Ttl}", $"{Remaining} left", Note);
 }
 
 /// <summary>Everything one BBMD check found: both tables, each peer's table, and what looks wrong.</summary>

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO.BACnet;
+using BACprobe.Core.Accessibility;
 using BACprobe.Core.Browsing;
 using BACprobe.Core.Discovery;
 
@@ -9,6 +10,9 @@ namespace BACprobe.Core.Writing;
 public sealed record PriorityChoice(int Number, string Name, string Hint, bool Advanced)
 {
     public string Label => $"{Number} - {Name}";
+
+    /// <summary>What screen readers say for the choice in the priority picker.</summary>
+    public override string ToString() => Label;
 
     /// <summary>The short list a field tech normally needs, with Manual Operator (8) first. Life-safety slots are advanced.</summary>
     public static IReadOnlyList<PriorityChoice> All { get; } =
@@ -102,7 +106,11 @@ public static class WriteValueParser
 }
 
 /// <summary>One labelled line in the confirmation dialog, e.g. "Priority" / "8 - Manual Operator".</summary>
-public sealed record ConfirmFact(string Label, string Value);
+public sealed record ConfirmFact(string Label, string Value)
+{
+    /// <summary>What screen readers say for the line: "Priority: 8 - Manual Operator".</summary>
+    public override string ToString() => $"{AccessibleText.Clean(Label)}: {AccessibleText.Clean(Value)}";
+}
 
 /// <summary>One thing the user is about to do to one point. A null <see cref="Value"/> means release (relinquish).</summary>
 /// <param name="AfterReleaseText">For a release: what the point should go back to (see <see cref="ObjectSummary.ReleaseOutcome"/>).</param>

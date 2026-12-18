@@ -1,4 +1,5 @@
 using System.IO.BACnet;
+using BACprobe.Core.Accessibility;
 
 namespace BACprobe.Core.Browsing;
 
@@ -28,12 +29,21 @@ public sealed record PointCompareRow(BacnetObjectId Id, string? NameA, string? V
                                && !string.Equals(NameA, NameB, StringComparison.OrdinalIgnoreCase);
 
     public string KindText => IsLiveInputDifference ? "different (live input)" : Comparison.Word(Kind);
+
+    /// <summary>What screen readers say for the row: "AV 3, Zone Setpoint, A 72, B 68, different", plus the other name when they differ.</summary>
+    public override string ToString() => AccessibleText.Join(Object, Name,
+        ValueA is null ? null : $"A {ValueA}", ValueB is null ? null : $"B {ValueB}", KindText,
+        NamesDiffer ? $"named {NameB} on B" : null);
 }
 
 /// <summary>One property of one object on two devices.</summary>
 public sealed record PropertyCompareRow(string Property, string? ValueA, string? ValueB, CompareKind Kind)
 {
     public string KindText => Comparison.Word(Kind);
+
+    /// <summary>What screen readers say for the row: "High Limit, A 80, B 85, different".</summary>
+    public override string ToString() => AccessibleText.Join(Property,
+        ValueA is null ? null : $"A {ValueA}", ValueB is null ? null : $"B {ValueB}", KindText);
 }
 
 /// <summary>

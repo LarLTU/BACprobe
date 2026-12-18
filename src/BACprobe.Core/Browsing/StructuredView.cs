@@ -1,4 +1,5 @@
 using System.IO.BACnet;
+using BACprobe.Core.Accessibility;
 
 namespace BACprobe.Core.Browsing;
 
@@ -19,6 +20,15 @@ public sealed class StructureNode
     public string Text => IsView ? $"{Label} ({Children.Count})"
         : Point is { } p ? $"{Label}  ·  {BacnetNames.ObjectTypeShort(Id.type)} {Id.instance}" + (p.ValueText.Length > 0 ? $"  ·  {p.ValueText}" : "")
         : Label;
+
+    /// <summary>
+    /// What screen readers say for the tree item: "Folder Floor 1, 12 items", a point like the point list ("AI 1, Zone Temp, 69.4 °F,
+    /// in alarm"), or "Zone Temp, AI 1, on device 2001" for a point on another device.
+    /// </summary>
+    public override string ToString() =>
+        IsView ? AccessibleText.Join($"Folder {AccessibleText.Clean(Label)}", Children.Count == 1 ? "1 item" : $"{Children.Count} items")
+        : Point is { } p ? AccessibleText.Point(p, Label)
+        : AccessibleText.Join(AccessibleText.ObjectId(Id), Label, OtherDevice is { } d ? $"on device {d}" : null);
 }
 
 /// <summary>

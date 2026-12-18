@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using BACprobe.Core.Discovery;
+using BACprobe.Core.Accessibility;
 
 namespace BACprobe.Core.Mstp;
 
@@ -8,11 +9,21 @@ public sealed record MstpLogLine(long Sequence, double Seconds, string Text, byt
 {
     /// <summary>The same time as shown in the list: seconds since listening started.</summary>
     public string Time => Seconds.ToString("0.000");
+
+    /// <summary>What screen readers say for the line: "12.345 s, Token 5 -> 6", with "damaged" where the list only shows a colour.</summary>
+    public override string ToString() =>
+        AccessibleText.Join($"{Time} s", Text, IsError && !Text.Contains("damaged", StringComparison.OrdinalIgnoreCase) ? "damaged" : null);
 }
 
 /// <summary>One node's row in the table.</summary>
 public sealed record MstpNodeRow(byte Mac, string Role, int FramesSent, int TokensReceived, int TokenNotTaken, int PollsSent, int DataFrames,
-    string AverageLoop, string Pickup = "-", int BadTurns = 0);
+    string AverageLoop, string Pickup = "-", int BadTurns = 0)
+{
+    /// <summary>What screen readers say for the row, in the table's column order: "MAC 5, master, 120 frames, 40 tokens in, 2 missed, ...".</summary>
+    public override string ToString() => AccessibleText.Join($"MAC {Mac}", Role, $"{FramesSent} frames", $"{TokensReceived} tokens in",
+        $"{TokenNotTaken} missed", $"{PollsSent} polls", $"{DataFrames} data", BadTurns > 0 ? $"{BadTurns} bad turns" : null,
+        AverageLoop is { Length: > 0 } and not "-" ? $"token loop {AverageLoop}" : null, Pickup is { Length: > 0 } and not "-" ? $"pickup {Pickup}" : null);
+}
 
 /// <summary>Everything the window shows, copied under the lock so the screen never reads a half-updated analyzer.</summary>
 public sealed record MstpSnapshot(

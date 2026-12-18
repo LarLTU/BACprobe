@@ -1,6 +1,7 @@
 using System.IO.BACnet;
 using System.IO.BACnet.Serialize;
 using BACprobe.Core.Discovery;
+using BACprobe.Core.Accessibility;
 
 namespace BACprobe.Core.Browsing;
 
@@ -166,7 +167,11 @@ public sealed class ObjectSummary
 /// <param name="ValueTag">The BACnet type of the value the device sent (null for an error, nothing, or a list), so the value can be edited as that type.</param>
 /// <param name="ValueCount">How many values came back: more than one is an array or list.</param>
 public sealed record PropertyRow(uint PropertyId, string Name, string Display, bool IsVendorSpecific, bool IsError,
-    BacnetApplicationTags? ValueTag = null, int ValueCount = 0);
+    BacnetApplicationTags? ValueTag = null, int ValueCount = 0)
+{
+    /// <summary>What screen readers say for the row: "Present Value, 72.5 °F".</summary>
+    public override string ToString() => AccessibleText.Join(Name, Display);
+}
 
 /// <summary>Reads the object list and properties of one device over an existing client.</summary>
 public sealed class DeviceBrowser(BacnetClient client, DiscoveredDevice device)

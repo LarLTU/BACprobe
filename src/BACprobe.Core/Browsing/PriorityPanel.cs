@@ -1,3 +1,5 @@
+using BACprobe.Core.Accessibility;
+
 namespace BACprobe.Core.Browsing;
 
 /// <summary>One of the 16 priority slots, as the priority panel shows it.</summary>
@@ -31,9 +33,11 @@ public sealed record PriorityPanelLine(int First, int Last, PrioritySlotRow? Slo
         get
         {
             if (Slot is not { } s) return First == Last ? $"{First} {NameText}: empty" : $"{NumberText}: empty";
-            var text = s.IsOccupied ? $"{s.Number} {s.Name} = {s.ValueText}" : $"{s.Number} {s.Name}: empty"; // e.g. ours, released elsewhere
+            // The value can hold the device's own state names: cleaned, so it stays one line.
+            var text = s.IsOccupied ? $"{s.Number} {s.Name} = {AccessibleText.Clean(s.ValueText)}" : $"{s.Number} {s.Name}: empty"; // e.g. ours, released elsewhere
             if (s.InControl) text += ", in control";
             if (s.IsMine) text += ", written by you";
+            if (s.IsOccupied && s.IsLifeSafety) text += ", life-safety slot"; // the panel marks these with a colour only
             return text;
         }
     }
