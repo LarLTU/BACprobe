@@ -7,23 +7,27 @@ namespace BACprobe.App;
 /// <summary>The built-in lessons: a list on the left, the selected lesson on the right. One window, reused.</summary>
 public partial class LessonWindow : Window, IToolWindow
 {
-    private static LessonWindow? _open;
-
     private LessonWindow()
     {
         InitializeComponent();
         WindowFit.Apply(this);
         LessonList.ItemsSource = Lessons.All;
-        Closed += (_, _) => _open = null;
     }
 
     /// <summary>Show the window, on the given lesson if there is one (a second call reuses the open window).</summary>
     public static void Open(string? lessonId = null)
     {
-        _open ??= new LessonWindow { Owner = Application.Current.MainWindow };
-        _open.Select(lessonId is null ? Lessons.All[0] : Lessons.Find(lessonId) ?? Lessons.All[0]);
-        _open.Show();
-        _open.Activate();
+        var key = Core.ToolWindows.ToolWindowKey.ForApp(Core.ToolWindows.ToolKind.Lessons);
+        var open = ToolWindows.Find(key) as LessonWindow;
+        if (open is null)
+        {
+            open = new LessonWindow { Owner = Application.Current.MainWindow };
+            ToolWindows.Show(key, open);
+        }
+        else ToolWindows.BringForward(key);
+        // A "Learn more" button asks for its lesson; the menu (no lesson) keeps the one being read in an open window.
+        if (lessonId is not null || open.LessonList.SelectedItem is null)
+            open.Select(lessonId is null ? Lessons.All[0] : Lessons.Find(lessonId) ?? Lessons.All[0]);
     }
 
     private void Select(Lesson lesson) => LessonList.SelectedItem = lesson;

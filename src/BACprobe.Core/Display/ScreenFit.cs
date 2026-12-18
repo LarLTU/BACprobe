@@ -30,4 +30,17 @@ public static class ScreenFit
     public static (double Left, double Top) KeepInside(ScreenRect window, ScreenRect area) =>
         (Math.Max(area.Left, Math.Min(window.Left, area.Right - window.Width)),
          Math.Max(area.Top, Math.Min(window.Top, area.Bottom - window.Height)));
+
+    /// <summary>
+    /// A tool window brought forward again: where it goes and how big it is. A window already inside the area is left exactly as it
+    /// is, including one the tech snapped to half the screen (full height, more than <see cref="Share"/>); only a window bigger than the
+    /// whole area is shrunk to it, then pulled inside.
+    /// </summary>
+    public static ScreenRect BringInside(ScreenRect window, ScreenRect area)
+    {
+        var width = Math.Min(window.Width, area.Width);
+        var height = Math.Min(window.Height, area.Height);
+        var (left, top) = KeepInside(window with { Width = width, Height = height }, area);
+        return new ScreenRect(left, top, width, height);
+    }
 }

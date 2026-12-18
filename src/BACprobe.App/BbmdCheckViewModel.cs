@@ -13,11 +13,50 @@ namespace BACprobe.App;
 /// </summary>
 public sealed partial class BbmdCheckViewModel(AdapterInfo adapter, BbmdTarget target) : ObservableObject
 {
-    public string Title => $"BBMD check - {target}";
+    private AdapterInfo _adapter = adapter;
+    private BbmdTarget _target = target;
+    private (AdapterInfo Adapter, BbmdTarget Target)? _next; // asked for while a check was running
+    private bool _closed;
+
+    /// <summary>The window closed: a BBMD queued for after the running check is dropped.</summary>
+    public void Close()
+    {
+        _closed = true;
+        _next = null;
+    }
+
+    public string Title => $"BBMD check - {_target}";
 
     public string Heading =>
-        $"Reading the tables of BBMD {target} from {adapter.Address} ({adapter.Name}), and the broadcast table of every peer it lists. " +
+        $"Reading the tables of BBMD {_target} from {_adapter.Address} ({_adapter.Name}), and the broadcast table of every peer it lists. " +
         "Nothing on the BBMDs is changed.";
+
+    /// <summary>Whether this window already checks this BBMD (address and port) from this adapter address.</summary>
+    public bool Checks(AdapterInfo adapter, BbmdTarget target) =>
+        _target.Address.Equals(target.Address) && _target.Port == target.Port && _adapter.Address.Equals(adapter.Address);
+
+    /// <summary>
+    /// Check BBMD pressed again with another BBMD (or adapter) while this window is open: check that one here instead of opening a
+    /// second window. Its results are a one-off reading, not a live session, so nothing is lost that Check again would not redo.
+    /// A check that is running is not cut short: the new BBMD is checked as soon as it has finished (the last one asked for wins).
+    /// </summary>
+    public void Retarget(AdapterInfo adapter, BbmdTarget target)
+    {
+        if (IsBusy)
+        {
+            _next = Checks(adapter, target) ? null : (adapter, target);
+            Status = _next is null
+                ? $"Reading the tables of {_target}..."
+                : $"Reading {_target}; {target} is checked next, as soon as that has finished.";
+            return;
+        }
+        if (Checks(adapter, target)) return;
+        _adapter = adapter;
+        _target = target;
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(Heading));
+        _ = CheckAsync();
+    }
 
     public ObservableCollection<FindingRow> Findings { get; } = [];
     public ObservableCollection<BdtRow> BroadcastTable { get; } = [];
@@ -37,13 +76,13 @@ public sealed partial class BbmdCheckViewModel(AdapterInfo adapter, BbmdTarget t
     public async Task CheckAsync()
     {
         IsBusy = true;
-        Status = $"Reading the tables of {target}...";
+        Status = $"Reading the tables of {_target}...";
         Findings.Clear();
         BroadcastTable.Clear();
         ForeignDevices.Clear();
         try
         {
-            var report = await BbmdChecker.CheckAsync(target.EndPoint, adapter);
+            var report = await BbmdChecker.CheckAsync(_target.EndPoint, _adapter);
             foreach (var f in report.Findings.OrderByDescending(f => f.Severity)) Findings.Add(new FindingRow(f));
             foreach (var r in report.BdtRows) BroadcastTable.Add(r);
             foreach (var r in report.FdtRows) ForeignDevices.Add(r);
@@ -62,6 +101,12 @@ public sealed partial class BbmdCheckViewModel(AdapterInfo adapter, BbmdTarget t
                      "Next step: click Re-check in the main window, then try again.";
         }
         finally { IsBusy = false; }
+        if (_closed) _next = null; // the window closed during the check: nothing more goes on the wire
+        if (_next is { } next)
+        {
+            _next = null;
+            Retarget(next.Adapter, next.Target);
+        }
     }
 
     private static string Describe(TableReadStatus s) => s switch

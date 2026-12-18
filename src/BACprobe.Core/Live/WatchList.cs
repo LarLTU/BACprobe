@@ -72,6 +72,24 @@ public sealed class WatchList
 
     /// <summary>Who is on the list, grouped by device, in the order the devices first appear.</summary>
     public IReadOnlyList<IGrouping<uint, WatchEntry>> ByDevice() => [.. _items.GroupBy(e => e.Device)];
+
+    /// <summary>
+    /// What an open Watch list window is missing: the points added to the list since it read <paramref name="shown"/>, and the ones
+    /// taken off. By device and point only (the label is a name, not which point it is). Null when nothing changed. The wording
+    /// names the next step (Refresh), since the window does not restart its reads by itself.
+    /// </summary>
+    public string? ChangedSince(IEnumerable<WatchEntry> shown)
+    {
+        var then = shown.Select(e => (e.Device, e.Point)).ToHashSet();
+        var now = _items.Select(e => (e.Device, e.Point)).ToHashSet();
+        var added = now.Count(p => !then.Contains(p));
+        var removed = then.Count(p => !now.Contains(p));
+        if (added == 0 && removed == 0) return null;
+        var parts = new List<string>();
+        if (added > 0) parts.Add($"{added} point(s) added");
+        if (removed > 0) parts.Add($"{removed} taken off");
+        return $"The watch list has changed since this window read it ({string.Join(", ", parts)}). Next step: press Refresh to watch the list as it is now.";
+    }
 }
 
 public enum WatchBulkKind

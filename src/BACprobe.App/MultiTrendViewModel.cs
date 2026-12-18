@@ -34,9 +34,12 @@ public sealed partial class MultiTrendViewModel : ObservableObject, IDisposable
     /// <param name="what">The title's words for the points ("watched point(s)").</param>
     /// <param name="source">Where the samples come from, for the status line ("the watch list").</param>
     /// <param name="owned">Stopped with the chart: the watch session that keeps these rows current, when the chart has its own.</param>
+    /// <param name="device">The one device every row is on (number and address), for a chart of points picked in the point list;
+    /// null for a watch-list chart, whose rows name their device by number as the watch list does.</param>
     public MultiTrendViewModel(IReadOnlyList<WatchRow> rows, Func<string, string?> pickCsv, string what = "watched point(s)",
-        string source = "the watch list", IDisposable? owned = null)
+        string source = "the watch list", IDisposable? owned = null, Core.Discovery.DeviceKey? device = null)
     {
+        Points = [.. rows.Select(r => (device?.ToString() ?? r.Entry.Device.ToString(System.Globalization.CultureInfo.InvariantCulture), r.Entry.Point))];
         _rows = rows;
         _pickCsv = pickCsv;
         _what = what;
@@ -57,6 +60,12 @@ public sealed partial class MultiTrendViewModel : ObservableObject, IDisposable
     }
 
     public MultiTrend Trend { get; }
+
+    /// <summary>The watch rows it samples: a watch-list chart is current only while these are still the watch window's rows.</summary>
+    public IReadOnlyList<WatchRow> Rows => _rows;
+
+    /// <summary>Which points this chart shows (device, object): a Chart press for the same points brings this window forward (<see cref="Core.ToolWindows.ChartReuse"/>).</summary>
+    public IReadOnlyList<(string Device, System.IO.BACnet.BacnetObjectId Point)> Points { get; }
     public ObservableCollection<LegendItem> Legend { get; } = [];
     public IReadOnlyList<int> Intervals { get; } = [1, 2, 5, 10, 30, 60];
 

@@ -11,6 +11,7 @@ using BACprobe.Core.Jobs;
 using BACprobe.Core.Learning;
 using BACprobe.Core.Live;
 using BACprobe.Core.Networking;
+using BACprobe.Core.ToolWindows;
 using BACprobe.Core.Writing;
 using System.IO.BACnet;
 using System.Windows;
@@ -45,14 +46,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Set by the window: shows a Save dialog (suggested file name in); null if the user cancels.</summary>
     public Func<string, (string Path, ExportFormat Format)?> PickExportFile { get; set; } = _ => null;
 
+    /// <summary>
+    /// Set by the window: brings the tool window open under this key forward (restored, activated, on screen) and returns true, or
+    /// returns false when none is open. Every tool command asks this BEFORE building a view model, so a second press reuses the open
+    /// window and its live session instead of starting another (see <see cref="ToolWindowRules"/>).
+    /// </summary>
+    public Func<ToolWindowKey, bool> BringForward { get; set; } = _ => false;
+
+    /// <summary>Set by the window: the view model of the tool window open under this key, or null.</summary>
+    public Func<ToolWindowKey, object?> FindOpenTool { get; set; } = _ => null;
+
     /// <summary>Set by the window: opens the Find window.</summary>
-    public Action<FindViewModel> ShowFind { get; set; } = _ => { };
+    public Action<ToolWindowKey, FindViewModel> ShowFind { get; set; } = (_, _) => { };
 
     /// <summary>Set by the window: opens the Trend window for a trend log.</summary>
-    public Action<TrendViewModel> ShowTrend { get; set; } = _ => { };
+    public Action<ToolWindowKey, TrendViewModel> ShowTrend { get; set; } = (_, _) => { };
 
     /// <summary>Set by the window: opens a live (temporary) trend of one point.</summary>
-    public Action<LiveTrendViewModel> ShowLiveTrend { get; set; } = _ => { };
+    public Action<ToolWindowKey, LiveTrendViewModel> ShowLiveTrend { get; set; } = (_, _) => { };
 
     /// <summary>Set by the window: Save dialog for trend data (Excel or CSV); null if cancelled.</summary>
     public Func<string, (string Path, ExportFormat Format)?> PickTrendFile { get; set; } = _ => null;

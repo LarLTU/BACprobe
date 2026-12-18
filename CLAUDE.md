@@ -320,8 +320,8 @@ Write safety (review round, Dec 2026; checked in the app against the simulator b
 
 App window fixes (Dec 2026 review; checked in the app against `simulate --first 5001 --dup --faults` by UI Automation, not on real hardware):
 - Tool windows built on the connection close when it is replaced (`ConnectionReset`: scan, Open job, MS/TP join, rescan, leave, lost):
-  Trend, Live trend, Alarms, Watch list, its Chart, Compare, Find (`MainWindow.UsesConnection`, over `Application.Current.Windows`, since the
-  chart belongs to the Watch window). Closing, not rebinding: each holds devices, rows and sessions of the old connection; the watch list is kept.
+  Trend, Live trend, Alarms, Watch list, its Chart, Compare, Find, Check device (`ToolWindowRules.UsesConnection`; see "Single-instance tool
+  windows"). Closing, not rebinding: each holds devices, rows and sessions of the old connection; the watch list is kept.
   Compare's closing was not driven by UI Automation (it is only on the Tools menu, which UIA could not open in that session).
 - Every export command catches any exception (`Core/Export/ExportFailure.Explain`: likely cause and next step by kind; `App/ExportErrors` adds a
   `crash-*.txt` details file when it is not a file problem). MS/TP capture/pcap saves still catch IO errors only.
@@ -461,3 +461,30 @@ by UI Automation at 1093x580 and 1366x728 DIP (tool windows 1038x547), light and
   point in the folder tree does the same (before, a point the Show box hid could not be picked there at all). "No matches. Clear the filter" shows
   only when clearing the text would bring rows back; when the Show box hides everything it is "0 of n".
 
+Single-instance tool windows (Dec 2026; checked in the app against `simulate --first 7401 --devices 3 --faults --objects 30` (+ `--first 7461
+--bbmd --bbmd-port 47921` for the BBMD check) by UI Automation at 1093x580 DIP, light and dark; not on real hardware): a press of a tool button,
+menu item or shortcut for a window that is open brings that window forward instead of opening a second copy (two alarm lists disagreed after an
+ack, doubled the traffic, and a second MS/TP monitor could not open the COM port). Core `ToolWindows/`: `ToolKind`, `ToolWindowRules` (scope and
+`UsesConnection` per kind), `ToolWindowKey` (factories per scope; they throw on the wrong one), `ToolWindowRegistry<T>` (every open window with its key
+until it closes; the newest answers to a shared key, so a window whose key a newer one took (a replaced chart, a retyped check) is still closed
+on a reset; `Add` also re-keys; `TakeConnectionBound` forgets at once and returns what to close), `ChartReuse` (Decide +
+Question); tested in `ToolWindowTests`. App: `ToolWindows` (static, UI thread: `BringForward` = restore to the state before minimising, Show,
+`WindowFit.BringOnScreen` (the window's OWN monitor, never moved over to the owner's; `ScreenFit.BringInside`: a window inside the area,
+snapped to half the screen included, is left alone, only one bigger than the whole area shrinks, so not the 95% `Clamp`), Activate, and Topmost on/off when Windows refuses the
+activation; `Show(key, window)` lists it and forgets it on Closed; `CloseConnectionBound` on `ConnectionReset`), `IReusedToolWindow.BroughtForward`.
+`MainViewModel` asks `BringForward(key)` BEFORE it builds a view model (so a live session is never rebuilt); every `Show*` delegate takes the key.
+The rules: one per app = Find (brought forward with its words and results; the query box gets focus with its text selected), Alarms (as it is; no
+automatic re-read), Watch list (keeps its session; when points were added or taken off since it read the list, `WatchList.ChangedSince` puts
+"press Refresh" in its status, also after a first read that was still running; device names are looked up, not copied, so Refresh
+picks up names the scan read later; refused while a scan is running, since a window opened then would hold no devices for good), Compare (keeps its pair and results), Check BBMD (the same BBMD and adapter brings it forward; another one is checked
+in the open window, `BbmdCheckViewModel.Retarget`; one asked for during a check runs when that check finishes, unless the window was closed meanwhile), MS/TP monitor, Keyboard
+shortcuts, Lessons (a "Learn more" still jumps to its lesson; the menu keeps the one being read). One per point (`DeviceKey` + object id): View
+trend, Trend live. One per device (`DeviceKey`, plus one for "no device picked"): Check device, not re-run; a run for a retyped number/address
+re-keys the window (`DeviceCheckViewModel.TargetChanged` -> `ToolWindows.Rekey`, the address written as a scan writes it,
+`AddressInfo.Describe` of the parsed address, so "192.168.1.20" matches "192.168.1.20:47808"), so the device it was opened on gets a fresh window. One per opener: the chart from the
+Watch list and the chart from the point list (`MultiTrendViewModel.Points` = device + object; same points in any order bring it forward unless the watch
+list was refreshed under the chart (its rows are no longer the watch window's, so it gets no new values: `openIsCurrent: false`), other points
+replace it when it has no samples, else `MultiTrendWindow.AskReplace` asks with Keep focused and as Esc, the chart brought forward first so the tech
+sees what would go; the point-list chart decides before reading, asks again after the read if the open chart gathered samples meanwhile, does not
+overwrite the status when a reset closed the chart during the question, and a second press while it reads says so). MS/TP connect is modal, so already one. Esc and Ctrl+W were NOT driven in this round (posted keys did
+not reach a window that was not in the foreground); closing by WM_CLOSE and re-pressing opened a fresh window, and the close path is the same.

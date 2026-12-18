@@ -51,14 +51,14 @@ public sealed partial class WatchViewModel : ObservableObject, IDisposable
     private readonly WatchList _list;
     private readonly DiscoveryService? _svc;
     private readonly IReadOnlyDictionary<uint, DiscoveredDevice> _devices;
-    private readonly IReadOnlyDictionary<uint, string> _names;
+    private readonly Func<uint, string?> _names;
     private readonly Func<uint, BacnetObjectId, ObjectSummary?> _saved;
     private readonly LiveOptions _options;
     private readonly Action _changed;
     private CancellationTokenSource? _cts;
 
     public WatchViewModel(WatchList list, DiscoveryService? svc, IReadOnlyDictionary<uint, DiscoveredDevice> devices,
-        IReadOnlyDictionary<uint, string> names, Func<uint, BacnetObjectId, ObjectSummary?> saved, LiveOptions options, Action changed)
+        Func<uint, string?> names, Func<uint, BacnetObjectId, ObjectSummary?> saved, LiveOptions options, Action changed)
     {
         _list = list;
         _svc = svc;
@@ -79,7 +79,9 @@ public sealed partial class WatchViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _status = "";
     [ObservableProperty] private WatchRow? _selectedRow;
 
-    private string NameOf(uint device) => _names.TryGetValue(device, out var n) && n != "-" ? n : $"device {device}";
+    // Looked up each time, not copied when the window opened: a window opened while the scan was still reading device names, and
+    // kept open (a second Watch list press brings it forward), picks the names up on Refresh.
+    private string NameOf(uint device) => _names(device) is { } n && n != "-" ? n : $"device {device}";
 
     /// <summary>Build the rows and, when connected, read them once and keep them live.</summary>
     public async Task StartAsync()
@@ -98,6 +100,7 @@ public sealed partial class WatchViewModel : ObservableObject, IDisposable
         {
             foreach (var row in Rows) row.Set(_saved(row.Entry.Device, row.Entry.Point), null, stamp: false);
             Status = $"{Rows.Count} point(s) from the saved job. These are the saved values, not live; Scan to connect and watch them live.";
+            NoteListChanges();
             return;
         }
 
@@ -115,6 +118,7 @@ public sealed partial class WatchViewModel : ObservableObject, IDisposable
             var summaries = Rows.Where(r => r.Summary is not null).ToDictionary(r => r.Summary!);
             var bad = readings.Count(r => r.Summary is null);
             Status = bad == 0 ? $"Watching {summaries.Count} point(s) live." : $"Watching {summaries.Count} point(s); {bad} could not be read (see the Status column).";
+            NoteListChanges(); // points added or taken off while the first reads went out (a press brought this window forward meanwhile)
 
             session.PointChanged += (_, s) => UiThread.Post(() =>
             {
@@ -165,6 +169,15 @@ public sealed partial class WatchViewModel : ObservableObject, IDisposable
 
     [RelayCommand]
     private Task RefreshAsync() => StartAsync();
+
+    /// <summary>
+    /// Watch list pressed again while this window is open: it keeps its live session (restarting it would read every point again),
+    /// and when points were added or taken off since it read the list, the status says so and names Refresh.
+    /// </summary>
+    public void NoteListChanges()
+    {
+        if (_list.ChangedSince(Rows.Select(r => r.Entry)) is { } changed) Status = changed;
+    }
 
     public void Dispose() => Stop();
 }

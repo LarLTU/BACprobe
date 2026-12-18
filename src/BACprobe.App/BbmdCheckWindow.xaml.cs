@@ -11,5 +11,6 @@ public partial class BbmdCheckWindow : Window, IToolWindow
         WindowFit.Apply(this);
         DataContext = viewModel;
         Loaded += async (_, _) => await viewModel.CheckAsync();
+        Closed += (_, _) => viewModel.Close();
     }
 }

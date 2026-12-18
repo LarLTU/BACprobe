@@ -2,7 +2,7 @@ using System.Windows;
 
 namespace BACprobe.App;
 
-/// <summary>A temporary live trend of one point. Samples while open; several can be open side by side.</summary>
+/// <summary>A temporary live trend of one point. Samples while open; one window per point (a second press brings it forward), several points side by side.</summary>
 public partial class LiveTrendWindow : Window, IToolWindow
 {
     public LiveTrendWindow(LiveTrendViewModel viewModel)

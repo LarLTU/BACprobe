@@ -4,8 +4,15 @@ using System.Windows.Input;
 namespace BACprobe.App;
 
 /// <summary>Search every point on every device read so far. Stays open next to the main window.</summary>
-public partial class FindWindow : Window, IToolWindow
+public partial class FindWindow : Window, IToolWindow, IReusedToolWindow
 {
+    /// <summary>Find pressed again: the open window keeps its words and results; the search box gets the focus with its text selected, ready to type over.</summary>
+    void IReusedToolWindow.BroughtForward()
+    {
+        QueryBox.Focus();
+        QueryBox.SelectAll();
+    }
+
     public FindWindow(FindViewModel viewModel)
     {
         InitializeComponent();
