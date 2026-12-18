@@ -36,8 +36,16 @@ internal sealed class AlarmLiveSession(DiscoveryService svc, DeviceWriter writer
     {
         if (svc.OwnRecipient is not { } me) return (false, "Live alarms work over BACnet/IP only for now. Use Refresh instead.");
         var requests = new List<AlarmListenRequest>();
+        var routed = new List<uint>();
         foreach (var d in devices)
         {
+            // BACprobe's entry names its IP address on network 0 ("the device's own network"): a device behind a router would try to
+            // deliver to that address on its own trunk, so nothing would arrive. Leave those devices' settings alone.
+            if (AddressInfo.IsRouted(d.Address))
+            {
+                routed.Add(d.InstanceId);
+                continue;
+            }
             try
             {
                 var classes = await svc.ReadNotificationClassesAsync(d);
@@ -45,9 +53,13 @@ internal sealed class AlarmLiveSession(DiscoveryService svc, DeviceWriter writer
             }
             catch (Exception) { /* a device that will not list its objects cannot be listened to; Refresh still covers it */ }
         }
+        var routedNote = routed.Count == 0 ? ""
+            : $" Not live: {RoutedText(routed)} behind a router (live alarms reach BACprobe only from this network for now; Refresh still covers them).";
         if (requests.Count == 0)
-            return (false, "No device here has notification classes, so none can send its alarms to BACprobe. Likely cause: they do not " +
-                           "report alarms themselves. Next step: use Refresh.");
+            return (false, routed.Count == devices.Count && routed.Count > 0
+                ? $"Live alarms work only for devices on this network for now, and {RoutedText(routed)} behind a router. Next step: use Refresh."
+                : "No device here has notification classes, so none can send its alarms to BACprobe. Likely cause: they do not " +
+                  "report alarms themselves. Next step: use Refresh." + routedNote);
         if (!confirm(requests)) return (false, "Cancelled. Nothing was changed.");
 
         svc.AlarmNotified += Relay;
@@ -64,8 +76,11 @@ internal sealed class AlarmLiveSession(DiscoveryService svc, DeviceWriter writer
             return (false, "No device accepted BACprobe as a recipient: " + string.Join("; ", problems));
         }
         return (true, $"Live: {_active.Count} device(s) send their alarms here as they happen." +
-                      (problems.Count == 0 ? "" : $" Not live: {string.Join("; ", problems)}"));
+                      (problems.Count == 0 ? "" : $" Not live: {string.Join("; ", problems)}") + routedNote);
     }
+
+    private static string RoutedText(List<uint> routed) =>
+        routed.Count == 1 ? $"device {routed[0]} is" : $"{routed.Count} devices ({string.Join(", ", routed.Take(5))}{(routed.Count > 5 ? ", ..." : "")}) are";
 
     public async Task<string> StopAsync()
     {

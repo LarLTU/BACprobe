@@ -385,6 +385,13 @@ public sealed partial class MainViewModel
             Status = "Waiting for the write in progress to finish...";
             await busy.WhenIdleAsync();
         }
+        // BACprobe's own alarm-recipient entries are useless once it stops listening: always take them off, without asking.
+        if (_writer is not null && _overrides.Active.Where(o => o.IsAlarmRecipient).ToList() is { Count: > 0 } recipients)
+        {
+            Status = "Taking BACprobe off the alarm recipient lists...";
+            await _writer.ReleaseAsync(recipients);
+            UpdateOverrideSummary();
+        }
         var active = _overrides.Active;
         if (active.Count == 0 || _writer is null) return true;
 

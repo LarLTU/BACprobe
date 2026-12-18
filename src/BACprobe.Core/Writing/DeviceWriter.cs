@@ -314,6 +314,7 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
                                            "  Next step:    use Refresh in the alarm list to look again by hand.");
         var reference = new BacnetPropertyReference((uint)BacnetPropertyIds.PROP_RECIPIENT_LIST, System.IO.BACnet.Serialize.ASN1.BACNET_ARRAY_ALL);
         var done = 0;
+        var added = new List<BacnetObjectId>();
         foreach (var nc in request.NotificationClasses)
         {
             try
@@ -328,8 +329,18 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
                     await client.AddListElementAsync(request.Device.Address, nc, reference, [request.Me.ToValue()], cancellationToken: ct);
                     tracker.Record(new TrackedOverride(request.Device, request.DeviceName, nc, BacnetNames.ObjectLabel(nc),
                         TrackedOverride.AlarmRecipientPriority, request.Me.AddressText, Recipient: request.Me));
+                    added.Add(nc);
                 }
                 LogListen(request, nc, true, "done");
+                done++;
+            }
+            catch (Exception ex) when (request.Stop && !ct.IsCancellationRequested &&
+                                       ex.Message.Contains("LIST_ELEMENT_NOT_FOUND", StringComparison.OrdinalIgnoreCase))
+            {
+                // Exactly the entry that was added is not there (an add that timed out and never landed, or the device emptied the list):
+                // BACprobe is off this list, which is what was asked.
+                tracker.Remove(request.Device.InstanceId, nc, TrackedOverride.AlarmRecipientPriority);
+                LogListen(request, nc, true, "was not on the list");
                 done++;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -340,14 +351,37 @@ public sealed class DeviceWriter(BacnetClient client, WriteLog log, OverrideTrac
                 if (!request.Stop && WriteErrors.IsTimeout(ex))
                     tracker.Record(new TrackedOverride(request.Device, request.DeviceName, nc, BacnetNames.ObjectLabel(nc),
                         TrackedOverride.AlarmRecipientPriority, request.Me.AddressText, Unconfirmed: true, Recipient: request.Me));
-                // Taking BACprobe off a list it was never on (or that the device emptied) is not worth keeping a reminder for.
-                if (request.Stop && ex.Message.Contains("LIST_ELEMENT_NOT_FOUND", StringComparison.OrdinalIgnoreCase))
-                    tracker.Remove(request.Device.InstanceId, nc, TrackedOverride.AlarmRecipientPriority);
                 var partly = done > 0 ? $"{done} of {request.NotificationClasses.Count} done, then: " : "";
-                return new WriteOutcome(false, partly + text.Full);
+                // Never leave a device half-listening: take BACprobe back off the lists it joined before this one failed.
+                var undo = added.Count > 0 ? await UndoAddsAsync(request, added, reference, ct) : "";
+                return new WriteOutcome(false, partly + text.Full + undo);
             }
         }
         return new WriteOutcome(true, request.Stop ? "BACprobe is off the recipient lists" : $"BACprobe is on {done} recipient list(s)");
+    }
+
+    /// <summary>Take BACprobe back off these lists after a later one refused; what cannot be undone stays tracked for leaving.</summary>
+    private async Task<string> UndoAddsAsync(Alarms.AlarmListenRequest request, List<BacnetObjectId> added, BacnetPropertyReference reference,
+        CancellationToken ct)
+    {
+        var undone = 0;
+        foreach (var nc in added)
+        {
+            try
+            {
+                await client.RemoveListElementAsync(request.Device.Address, nc, reference, [request.Me.ToValue()], cancellationToken: ct);
+                tracker.Remove(request.Device.InstanceId, nc, TrackedOverride.AlarmRecipientPriority);
+                LogListen(request with { Stop = true }, nc, true, "undone after a later list refused");
+                undone++;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                LogListen(request with { Stop = true }, nc, false, AlarmListenErrors.Explain(ex, true).Summary);
+            }
+        }
+        return undone == added.Count
+            ? $"\n  BACprobe took itself back off the {undone} list(s) it had joined, so nothing is left half-done."
+            : $"\n  BACprobe could not take itself off {added.Count - undone} list(s) it had joined; leaving BACprobe offers to try again.";
     }
 
     private void LogListen(Alarms.AlarmListenRequest r, BacnetObjectId nc, bool success, string result) =>
