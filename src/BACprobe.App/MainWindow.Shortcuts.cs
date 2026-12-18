@@ -1,8 +1,10 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using BACprobe.Core.Browsing;
 using BACprobe.Core.Shortcuts;
+using BACprobe.Core.Writing;
 using CommunityToolkit.Mvvm.Input;
 
 namespace BACprobe.App;
@@ -58,8 +60,14 @@ public partial class MainWindow
                     OverrideValueBox.InputBindings.Add(new KeyBinding(write, gesture));
                     StateBox.InputBindings.Add(new KeyBinding(write, gesture));
                     PriorityBox.InputBindings.Add(new KeyBinding(write, gesture));
-                    PropertyEditBox.InputBindings.Add(new KeyBinding(
-                        Run(vm.EditPropertyCommand, $"Nothing to confirm yet: type the new value, and wait for a change being sent to finish. Then press {Keys(s.Action)}."), gesture));
+                    PropertyEditBox.InputBindings.Add(new KeyBinding(new RelayCommand(() =>
+                    {
+                        if (vm.EditPropertyCommand.CanExecute(null)) vm.EditPropertyCommand.Execute(null);
+                        // A property that cannot be changed: its own reason, as the hint under the box says it.
+                        else if (vm.SelectedProperty is { } p && !PropertyEdit.CanEdit(p, out var reason))
+                            vm.Status = $"{reason} Pick another property to change it.";
+                        else vm.Status = $"Nothing to confirm yet: type the new value, and wait for a change being sent to finish. Then press {Keys(s.Action)}.";
+                    }), gesture));
                     break;
             }
         }
@@ -108,8 +116,8 @@ public partial class MainWindow
             ShortcutAction.PointsPane => new RelayCommand(() => FocusPane(1, vm)),
             ShortcutAction.DetailPane => new RelayCommand(() => FocusPane(2, vm)),
             // From outside the three panes (toolbar, menu), next is the first pane and previous the last.
-            ShortcutAction.NextPane => new RelayCommand(() => FocusPane(CurrentPane() is var p and >= 0 ? (p + 1) % 3 : 0, vm)),
-            ShortcutAction.PreviousPane => new RelayCommand(() => FocusPane(CurrentPane() is var p and >= 0 ? (p + 2) % 3 : 2, vm)),
+            ShortcutAction.NextPane => new RelayCommand(() => StepPane(+1, vm)),
+            ShortcutAction.PreviousPane => new RelayCommand(() => StepPane(-1, vm)),
             ShortcutAction.OverrideValueBox => new RelayCommand(() => FocusOverrideBox(vm)),
             ShortcutAction.ReadOnlyOn => new RelayCommand(() =>
             {
@@ -128,6 +136,22 @@ public partial class MainWindow
     private int CurrentPane() =>
         DevicesPane.IsKeyboardFocusWithin ? 0 : PointsPane.IsKeyboardFocusWithin ? 1 : DetailPane.IsKeyboardFocusWithin ? 2 : -1;
 
+    /// <summary>
+    /// F6 / Shift+F6: the next (or previous) pane that has something to show, so an empty detail pane (no device picked yet) is
+    /// skipped instead of stopping the cycle there. From outside the panes (toolbar, menu), next is the first pane and previous the last.
+    /// </summary>
+    private void StepPane(int step, MainViewModel vm)
+    {
+        var current = CurrentPane();
+        var pane = current >= 0 ? current : step > 0 ? -1 : 3;
+        for (var i = 0; i < 3; i++)
+        {
+            pane = (pane + step + 3) % 3;
+            if (pane != 2 || vm.ShowPointDetail || vm.ShowDeviceCard) break;
+        }
+        FocusPane(pane, vm);
+    }
+
     private void FocusPane(int pane, MainViewModel vm)
     {
         if (vm.Devices.Count == 0)
@@ -141,6 +165,8 @@ public partial class MainWindow
                 FocusListItem(DeviceList);
                 break;
             case 1 when vm.ShowTree:
+                // The selected folder or point keeps its selection: focusing the tree's first item would select that instead.
+                if (SelectedTreeItem(PointTree) is { } selected && selected.Focus()) break;
                 if (!PointTree.MoveFocus(new TraversalRequest(FocusNavigationDirection.First))) PointTree.Focus();
                 break;
             case 1:
@@ -168,6 +194,18 @@ public partial class MainWindow
             scroll.LostKeyboardFocus -= Unfocusable;
             scroll.Focusable = false;
         }
+    }
+
+    /// <summary>The tree's selected item's container, when it has been made (its folders are open).</summary>
+    private static TreeViewItem? SelectedTreeItem(DependencyObject parent)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is TreeViewItem { IsSelected: true } item) return item;
+            if (SelectedTreeItem(child) is { } found) return found;
+        }
+        return null;
     }
 
     /// <summary>The list's selected item (or its first) gets the focus, so the arrow keys carry on from there.</summary>
@@ -200,17 +238,20 @@ public partial class MainWindow
 
     /// <summary>
     /// Ctrl+Shift+F: the filter box of the list being used: the network check drop-down's, the write log's, or the devices, points or
-    /// properties pane's. From anywhere else (the toolbar, the menu), the point list's, or failing that the first one showing.
+    /// properties pane's. From anywhere else (the toolbar, the menu), the point list's. With none showing, the status bar says why.
     /// </summary>
     private void FocusFilter(MainViewModel vm)
     {
+        // The network check drop-down while it is open (Tools > Network check opens it without moving the focus into it), then
+        // the area holding the focus. A pane without a filter showing falls back to the point list's, never to another pane's.
         DependencyObject? area =
-            NetworkCheckPopup is { IsOpen: true, Child.IsKeyboardFocusWithin: true } ? NetworkCheckPopup.Child
+            NetworkCheckPopup.IsOpen ? NetworkCheckPopup.Child
             : WriteLogDrawer.IsKeyboardFocusWithin ? WriteLogDrawer
+            : vm.Devices.Count == 0 ? null
             : DevicesPane.IsKeyboardFocusWithin ? DevicesPane
             : DetailPane.IsKeyboardFocusWithin ? DetailPane
             : PointsPane;
-        var box = FilterBox.FirstVisibleIn(area) ?? FilterBox.FirstVisibleIn(PointsPane) ?? FilterBox.FirstVisibleIn(this);
+        var box = FilterBox.FirstVisibleIn(area) ?? (vm.Devices.Count > 0 ? FilterBox.FirstVisibleIn(PointsPane) : null);
         if (box is not null)
         {
             box.FocusText();
@@ -218,7 +259,9 @@ public partial class MainWindow
         }
         vm.Status = vm.Devices.Count == 0
             ? $"Nothing to filter yet: press {Keys(ShortcutAction.Scan)} to scan, or {Keys(ShortcutAction.OpenJob)} to open a job."
-            : "Nothing to filter here. The folders view has no filter: switch Folders off to filter the point list.";
+            : vm.ShowTree
+                ? "The folders view has no filter. Switch Folders off to filter the point list."
+                : "Nothing to filter here yet: pick a device to see its points.";
     }
 
     /// <summary>F2: the override form's value box (or state list), when the form is shown; otherwise say why it is not.</summary>
@@ -236,6 +279,8 @@ public partial class MainWindow
         }
         vm.Status = vm.SelectedObject is null
             ? $"Pick a point first: {Keys(ShortcutAction.OverrideValueBox)} goes to its override value."
+            : !vm.HasLiveConnection
+                ? $"A saved job is open, so nothing can be written: it is offline. Press {Keys(ShortcutAction.Scan)} to scan, then pick the point again."
             : vm.ReadOnlyMode
                 ? "Read-only is on, so there is no override form. Switch Read-only off on the toolbar to override a point."
                 : "This point cannot be overridden from here (it has no value BACprobe can write).";

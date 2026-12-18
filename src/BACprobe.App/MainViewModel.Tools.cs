@@ -12,6 +12,7 @@ using BACprobe.Core.Learning;
 using BACprobe.Core.Live;
 using BACprobe.Core.Networking;
 using BACprobe.Core.Reporting;
+using BACprobe.Core.Shortcuts;
 using BACprobe.Core.Writing;
 using System.IO.BACnet;
 using System.Windows;
@@ -201,6 +202,9 @@ public sealed partial class MainViewModel
     /// <summary>A live connection to check through (not a saved job). Reads only, so read-only mode does not hide it.</summary>
     public bool CanCheckDevice => _svc is not null;
 
+    /// <summary>A live connection (a scan or an MS/TP join), not a saved job or nothing yet.</summary>
+    public bool HasLiveConnection => _svc is not null;
+
     /// <summary>
     /// "Check this device": is the selected device reachable, how fast does it answer, and if not, why. Ping, Who-Is for its number
     /// and a few timed reads, without a full rescan. Nothing is written.
@@ -210,7 +214,10 @@ public sealed partial class MainViewModel
     {
         if (_svc is null)
         {
-            Status = "Checking a device needs a live connection. Likely cause: a saved job is open (offline). Next step: Scan (F5), then check the device.";
+            var scan = ShortcutTable.KeysFor(ShortcutAction.Scan);
+            Status = _openedJob is not null
+                ? $"Checking a device needs a live connection. Likely cause: a saved job is open (offline). Next step: Scan ({scan}), then check the device."
+                : $"Checking a device needs a live connection, and there is none yet. Next step: Scan ({scan}), then pick the device and check it.";
             return;
         }
         if (_mstpLostText is not null)

@@ -39,6 +39,14 @@ public class ShortcutTableTests
         Assert.DoesNotContain(inner, s => main.Contains(s.Keys));
     }
 
+    [Fact]
+    public void An_every_window_gesture_is_not_reused_anywhere_else()
+    {
+        // AnyWindow keys are bound on the main window AND handled in every tool window, so they may clash with nothing.
+        var everywhere = ShortcutTable.All.Where(s => s.Scope == ShortcutScope.AnyWindow).Select(s => s.Keys).ToHashSet();
+        Assert.DoesNotContain(ShortcutTable.All, s => s.Scope != ShortcutScope.AnyWindow && everywhere.Contains(s.Keys));
+    }
+
     [Theory]
     [InlineData(ShortcutKey.V)]
     [InlineData(ShortcutKey.Z)]
@@ -59,9 +67,12 @@ public class ShortcutTableTests
     }
 
     [Fact]
-    public void Main_window_shortcuts_leave_text_box_keys_alone()
+    public void Window_wide_shortcuts_leave_text_box_keys_alone()
     {
-        var main = ShortcutTable.All.Where(s => s.Scope == ShortcutScope.MainWindow);
+        // Main-window, tool-window and every-window keys all fire while the cursor is in a text box (Find's query, a filter box...).
+        // Esc is the one exception: a box that uses Esc (a filter box clearing itself) handles it first.
+        var main = ShortcutTable.All.Where(s => s.Scope is ShortcutScope.MainWindow or ShortcutScope.ToolWindow or ShortcutScope.AnyWindow
+                                                && s.Action != ShortcutAction.CloseDropDownOrWindow);
         Assert.DoesNotContain(main, s => ShortcutTable.TextEditingKeys.Contains(s.Keys));
         // Alt+letter belongs to the menu's access keys; a plain letter or digit belongs to typing.
         Assert.DoesNotContain(main, s => s.Keys.Modifiers.HasFlag(ShortcutModifiers.Alt));
