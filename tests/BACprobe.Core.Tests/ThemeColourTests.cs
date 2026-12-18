@@ -1,0 +1,205 @@
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using BACprobe.Core.Display;
+
+namespace BACprobe.Core.Tests;
+
+/// <summary>
+/// Reads src/BACprobe.App/Themes/Light.xaml and Dark.xaml (as text, no WPF) and checks every meaning colour against every surface it
+/// can be drawn on, so a colour change that makes something unreadable, or two meanings look alike, fails here instead of in the field.
+/// The Fluent theme's own surfaces are not in our files; their values are below, read from PresentationFramework.Fluent on .NET 10
+/// (light / dark). If Fluent changes them, update these and re-run.
+/// </summary>
+public class ThemeColourTests
+{
+    private const double MinimumMeaningDifference = 18; // CIEDE2000; about 2 is "just noticeable"
+
+    private sealed record Surface(string Name, string Colour, string? Over = null);
+
+    // What Fluent draws under our text. A translucent brush is blended over the window base (or the brush named in Over).
+    private static readonly Surface[] FluentLight =
+    [
+        new("window (SolidBackgroundFillColorBase, the Mica fallback)", "#F3F3F3"),
+        new("WindowBackground", "#FAFAFA"),
+        new("SolidBackgroundFillColorSecondary", "#EEEEEE"),
+        new("SolidBackgroundFillColorTertiary (drop-downs)", "#F9F9F9"),
+        new("white", "#FFFFFF"),
+        new("DataGrid background", "#B3FFFFFF"),
+        new("ListBoxBackground", "#F2F2F2"),
+        new("tooltip", "#F9F9F9"),
+        new("list item hover", "#0F000000"),
+        new("tree item hover / selected", "#09000000", Over: "#B3FFFFFF"),
+    ];
+
+    private static readonly Surface[] FluentDark =
+    [
+        new("window (SolidBackgroundFillColorBase, the Mica fallback)", "#202020"),
+        new("SolidBackgroundFillColorSecondary", "#1C1C1C"),
+        new("SolidBackgroundFillColorTertiary (drop-downs)", "#282828"),
+        new("SolidBackgroundFillColorQuarternary", "#2C2C2C"),
+        new("DataGrid background", "#0DFFFFFF"),
+        new("ListBoxBackground", "#0DFFFFFF"),
+        new("tooltip", "#2C2C2C"),
+        new("list item hover", "#0BFFFFFF"),
+        new("tree item hover / selected", "#0FFFFFFF", Over: "#0DFFFFFF"),
+    ];
+
+    private static readonly string FluentTextLight = "#E4000000"; // TextFillColorPrimary
+    private static readonly string FluentTextDark = "#FFFFFF";
+
+    // Our own brushes that meaning colours are drawn on (text sits on them; borders in the meaning colours frame the banners).
+    private static readonly string[] OurSurfaces =
+        ["PaneHeaderBrush", "SuccessBackgroundBrush", "WarningBackgroundBrush", "DangerBackgroundBrush", "DataGridRowSelectedBackgroundThemeBrush"];
+
+    // Keys Fluent's own templates read (we override them), so nothing in the app names them.
+    private static readonly string[] FluentKeys =
+    [
+        "DataGridRowSelectedBackgroundThemeBrush", "DataGridRowSelectedForegroundThemeBrush", "ListBoxItemSelectedBackgroundThemeBrush",
+        "ListBoxItemSelectedBackgroundPointerOverThemeBrush", "ListBoxItemSelectedBackgroundPressedThemeBrush", "ListBoxItemSelectedForegroundThemeBrush",
+    ];
+
+    public static TheoryData<string> Themes => new() { "Light", "Dark" };
+
+    [Fact]
+    public void Both_themes_define_the_same_brushes()
+    {
+        var light = Brushes("Light").Keys.Order().ToArray();
+        var dark = Brushes("Dark").Keys.Order().ToArray();
+        Assert.Equal(light, dark);
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void Every_meaning_has_a_brush(string theme)
+    {
+        var brushes = Brushes(theme);
+        foreach (var m in Meanings.Coloured) Assert.True(brushes.ContainsKey(Meanings.BrushKey(m)!), $"{theme}.xaml has no {Meanings.BrushKey(m)}");
+    }
+
+    [Fact]
+    public void Every_brush_is_used()
+    {
+        var app = Path.Combine(RepoRoot(), "src", "BACprobe.App");
+        var text = string.Join("\n", Directory.EnumerateFiles(app, "*.*", SearchOption.AllDirectories)
+            .Where(f => (f.EndsWith(".xaml", StringComparison.Ordinal) || f.EndsWith(".cs", StringComparison.Ordinal))
+                        && !f.Contains(Path.DirectorySeparatorChar + "Themes" + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                        && !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                        && !f.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            .Select(File.ReadAllText));
+        var meaningKeys = Meanings.Coloured.Select(m => Meanings.BrushKey(m)!).ToHashSet();
+        var unused = Brushes("Light").Keys
+            .Where(k => !meaningKeys.Contains(k) && !FluentKeys.Contains(k) && !Regex.IsMatch(text, $@"\b{Regex.Escape(k)}\b"))
+            .ToList();
+        Assert.True(unused.Count == 0, "Never used, so remove them from both themes: " + string.Join(", ", unused));
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void Every_meaning_colour_reads_on_every_surface(string theme)
+    {
+        var brushes = Brushes(theme);
+        var failures = new List<string>();
+        foreach (var m in Meanings.Coloured)
+        {
+            var fg = brushes[Meanings.BrushKey(m)!];
+            foreach (var (name, bg) in Surfaces(theme, brushes))
+            {
+                var ratio = ColourContrast.Ratio(fg, bg);
+                if (ratio < ColourContrast.MinimumTextRatio) failures.Add($"{m} {fg} on {name} {bg}: {ratio:0.00}");
+            }
+        }
+        Assert.True(failures.Count == 0, $"{theme}: below 4.5:1:\n" + string.Join("\n", failures));
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void Selected_rows_and_items_keep_their_text_readable(string theme)
+    {
+        var brushes = Brushes(theme);
+        var pairs = new (string Fg, string Bg)[]
+        {
+            ("DataGridRowSelectedForegroundThemeBrush", "DataGridRowSelectedBackgroundThemeBrush"),
+            ("ListBoxItemSelectedForegroundThemeBrush", "ListBoxItemSelectedBackgroundThemeBrush"),
+            ("ListBoxItemSelectedForegroundThemeBrush", "ListBoxItemSelectedBackgroundPointerOverThemeBrush"),
+            ("ListBoxItemSelectedForegroundThemeBrush", "ListBoxItemSelectedBackgroundPressedThemeBrush"),
+        };
+        var window = Rgba.Parse(Fluent(theme)[0].Colour);
+        foreach (var (fg, bg) in pairs)
+        {
+            var ratio = ColourContrast.Ratio(ColourContrast.Over(brushes[fg], window), ColourContrast.Over(brushes[bg], window));
+            Assert.True(ratio >= ColourContrast.MinimumTextRatio, $"{theme}: {fg} on {bg} is {ratio:0.00}");
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void Plain_text_reads_on_our_own_backgrounds(string theme)
+    {
+        var brushes = Brushes(theme);
+        var window = Rgba.Parse(Fluent(theme)[0].Colour);
+        foreach (var key in OurSurfaces.Where(k => !k.StartsWith("DataGridRow", StringComparison.Ordinal)))
+        {
+            var bg = ColourContrast.Over(brushes[key], window);
+            var text = ColourContrast.Over(Rgba.Parse(theme == "Light" ? FluentTextLight : FluentTextDark), bg);
+            var ratio = ColourContrast.Ratio(text, bg);
+            Assert.True(ratio >= ColourContrast.MinimumTextRatio, $"{theme}: text on {key} is {ratio:0.00}");
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void The_meaning_colours_do_not_look_alike(string theme)
+    {
+        var brushes = Brushes(theme);
+        var coloured = Meanings.Coloured;
+        var failures = new List<string>();
+        for (var i = 0; i < coloured.Count; i++)
+            for (var j = i + 1; j < coloured.Count; j++)
+            {
+                var (a, b) = (brushes[Meanings.BrushKey(coloured[i])!], brushes[Meanings.BrushKey(coloured[j])!]);
+                var d = ColourContrast.DeltaE2000(a, b);
+                if (d < MinimumMeaningDifference) failures.Add($"{coloured[i]} {a} and {coloured[j]} {b}: {d:0.0}");
+            }
+        Assert.True(failures.Count == 0, $"{theme}: too alike (CIEDE2000 under {MinimumMeaningDifference}):\n" + string.Join("\n", failures));
+    }
+
+    private static Surface[] Fluent(string theme) => theme == "Light" ? FluentLight : FluentDark;
+
+    /// <summary>Every surface of the theme, as the opaque colour it ends up on screen.</summary>
+    private static IEnumerable<(string Name, Rgba Colour)> Surfaces(string theme, IReadOnlyDictionary<string, Rgba> brushes)
+    {
+        var fluent = Fluent(theme);
+        var window = Rgba.Parse(fluent[0].Colour);
+        foreach (var s in fluent)
+        {
+            var under = s.Over is null ? window : ColourContrast.Over(Rgba.Parse(s.Over), window);
+            yield return (s.Name, ColourContrast.Over(Rgba.Parse(s.Colour), under));
+        }
+        foreach (var key in OurSurfaces) yield return (key, ColourContrast.Over(brushes[key], window));
+    }
+
+    private static readonly Dictionary<string, IReadOnlyDictionary<string, Rgba>> Cache = [];
+
+    /// <summary>The SolidColorBrush entries of Themes/{theme}.xaml: key to colour.</summary>
+    private static IReadOnlyDictionary<string, Rgba> Brushes(string theme)
+    {
+        lock (Cache)
+        {
+            if (Cache.TryGetValue(theme, out var cached)) return cached;
+            var path = Path.Combine(RepoRoot(), "src", "BACprobe.App", "Themes", theme + ".xaml");
+            XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+            var result = XDocument.Load(path).Root!.Elements()
+                .Where(e => e.Name.LocalName == "SolidColorBrush")
+                .ToDictionary(e => (string)e.Attribute(x + "Key")!, e => Rgba.Parse((string)e.Attribute("Color")!));
+            Cache[theme] = result;
+            return result;
+        }
+    }
+
+    private static string RepoRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+            if (File.Exists(Path.Combine(dir.FullName, "BACprobe.slnx"))) return dir.FullName;
+        throw new InvalidOperationException("Could not find the repository (BACprobe.slnx) above " + AppContext.BaseDirectory);
+    }
+}

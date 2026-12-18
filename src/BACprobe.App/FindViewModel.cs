@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.IO.BACnet;
 using BACprobe.Core.Browsing;
 using BACprobe.Core.Discovery;
+using BACprobe.Core.Display;
 using BACprobe.Core.Export;
 using BACprobe.Core.Search;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -25,6 +26,7 @@ public sealed class FindRow
         Description = hit.Point.Description ?? "";
         Status = hit.Point.ProblemText;
         StatusTooltip = hit.Point.ProblemTooltip;
+        StatusMeaning = Meanings.ForProblem(hit.Point.WorstProblem);
         // The device's own name, not the list's: an unnamed device's export name is "Device 1001", which would say the number twice.
         _name = AccessibleText.Join(AccessibleText.Point(hit.Point), $"device {hit.DeviceInstance} {hit.Device.Device.ObjectName}");
     }
@@ -59,6 +61,8 @@ public sealed class FindRow
     public string Description { get; }
     public string Status { get; } = "";
     public string StatusTooltip { get; } = "";
+    /// <summary>The colour of <see cref="Status"/>: its worst problem's (fault, alarm or out of service).</summary>
+    public Meaning StatusMeaning { get; }
 }
 
 /// <summary>The Find window: type words, see matching points across every device read so far, jump to one.</summary>

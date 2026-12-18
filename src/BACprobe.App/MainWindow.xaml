@@ -33,7 +33,7 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="6" />
     </Style>
-    <!-- The colour of the pre-flight and network-check labels: green, orange or red by the worst result -->
+    <!-- The colour of the pre-flight and network-check labels: green, amber or red by the worst result (the text starts with ✔, ⚠ or ✖ too) -->
     <Style x:Key="PreflightText" TargetType="TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource OkBrush}" />
       <Setter Property="FontWeight" Value="SemiBold" />
@@ -529,13 +529,12 @@
                       Visibility="{Binding ShowTree, Converter={StaticResource BoolToVis}}">
               <TreeView.ItemTemplate>
                 <HierarchicalDataTemplate DataType="{x:Type browsing:StructureNode}" ItemsSource="{Binding Children}">
-                  <TextBlock Text="{Binding Text}">
+                  <!-- The text says "overridden" or the problem too; the colour follows the same (override, else the worst problem) -->
+                  <TextBlock Text="{Binding Text}" app:MeaningColour.Of="{Binding Meaning}">
                     <TextBlock.Style>
                       <Style TargetType="TextBlock">
                         <Style.Triggers>
                           <DataTrigger Binding="{Binding IsView}" Value="True"><Setter Property="FontWeight" Value="SemiBold" /></DataTrigger>
-                          <DataTrigger Binding="{Binding Point.HasProblem}" Value="True"><Setter Property="Foreground" Value="{DynamicResource FaultBrush}" /></DataTrigger>
-                          <DataTrigger Binding="{Binding Point.IsOverridden}" Value="True"><Setter Property="Foreground" Value="{DynamicResource OverrideBrush}" /></DataTrigger>
                         </Style.Triggers>
                       </Style>
                     </TextBlock.Style>
@@ -611,8 +610,9 @@
                 </DataGridTextColumn>
                 <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="150" MinWidth="150">
                   <DataGridTextColumn.ElementStyle>
+                    <!-- Coloured by the worst problem: fault red, alarm amber, out of service magenta (the words say which too) -->
                     <Style TargetType="TextBlock">
-                      <Setter Property="Foreground" Value="{DynamicResource FaultBrush}" />
+                      <Setter Property="app:MeaningColour.Of" Value="{Binding StatusMeaning}" />
                       <Setter Property="FontWeight" Value="SemiBold" />
                       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
                       <Setter Property="ToolTip" Value="{Binding StatusTooltip}" />
@@ -638,7 +638,7 @@
               <StackPanel Margin="24,20">
                 <TextBlock Text="Find the devices" Style="{DynamicResource SubtitleTextBlockStyle}" />
                 <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Text="1.  Pick the network adapter that is plugged into the building network (top left)." />
-                <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Text="2.  Check the pre-flight results below: red means fix it first, orange is worth a read." />
+                <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Text="2.  Check the pre-flight results below: red ✖ means fix it first, amber ⚠ is worth a read." />
                 <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Text="3.  Press Scan. Devices appear on the left; pick one to see its points." />
                 <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Opacity="0.75"
                            Text="Devices on another subnet? Add the site's BBMD under Scan options. Nothing is written to any device while Read-only is on." />
@@ -749,7 +749,7 @@
               <TextBlock Text="{Binding SelectedDevice.Label}" Opacity="0.75" Margin="0,2,0,8" TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectedDevice.Label}" />
               <TextBlock Text="{Binding SelectionOverriddenText}" Foreground="{DynamicResource OverrideBrush}" FontWeight="SemiBold" TextWrapping="Wrap"
                          Visibility="{Binding SelectionOverriddenText, Converter={StaticResource TextToVis}}" />
-              <TextBlock Text="{Binding SelectionProblemText}" Foreground="{DynamicResource FaultBrush}" FontWeight="SemiBold" TextWrapping="Wrap"
+              <TextBlock Text="{Binding SelectionProblemText}" app:MeaningColour.Of="{Binding SelectionProblemMeaning}" FontWeight="SemiBold" TextWrapping="Wrap"
                          Visibility="{Binding SelectionProblemText, Converter={StaticResource TextToVis}}" />
               <TextBlock Text="{Binding SelectionWatchText}" Opacity="0.75" TextWrapping="Wrap" AutomationProperties.AutomationId="SelectionWatchText" />
 
@@ -822,7 +822,7 @@
             <TextBlock Text="{Binding SelectedObject.Override, StringFormat='Overridden: {0}'}" Foreground="{DynamicResource OverrideBrush}" FontWeight="SemiBold"
                        TextWrapping="Wrap" ToolTip="{Binding SelectedObject.OverrideTooltip}"
                        Visibility="{Binding SelectedObject.Override, Converter={StaticResource TextToVis}}" />
-            <TextBlock Text="{Binding SelectedObject.Status}" Foreground="{DynamicResource FaultBrush}" FontWeight="SemiBold" TextWrapping="Wrap"
+            <TextBlock Text="{Binding SelectedObject.Status}" app:MeaningColour.Of="{Binding SelectedObject.StatusMeaning}" FontWeight="SemiBold" TextWrapping="Wrap"
                        ToolTip="{Binding SelectedObject.StatusTooltip}" Visibility="{Binding SelectedObject.Status, Converter={StaticResource TextToVis}}" />
             <!-- The priority array at a glance: every slot, who is in control, what this session wrote, and what the point does once all
                  are released. Empty runs fold into one line so it stays short at 1093x580. Releases go through the same confirmations

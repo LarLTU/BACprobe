@@ -420,7 +420,7 @@ public sealed partial class MainViewModel
 
     /// <summary>
     /// The footer: overrides this session made (the ones BACprobe will offer to release) plus any point on the
-    /// device being viewed that is overridden by anyone, so the footer never disagrees with the orange rows.
+    /// device being viewed that is overridden by anyone, so the footer never disagrees with the override-coloured rows.
     /// </summary>
     private void UpdateOverrideSummary()
     {

@@ -4,6 +4,7 @@ using System.IO.BACnet;
 using System.Windows;
 using BACprobe.Core.Browsing;
 using BACprobe.Core.Discovery;
+using BACprobe.Core.Display;
 using BACprobe.Core.Live;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -35,6 +36,12 @@ public sealed partial class WatchRow : ObservableObject
     public string Value => Summary is null ? "-" : Summary.ValueText;
     public string Status => Problem.Length > 0 ? Problem : Summary is null ? "" : Summary.IsOverridden ? Summary.OverrideText : Summary.HasProblem ? Summary.ProblemText : "";
 
+    /// <summary>The colour of <see cref="Status"/>: a read that failed is a fault; else the override or the worst problem it shows.</summary>
+    public Meaning StatusMeaning => Problem.Length > 0 ? Meaning.Fault
+        : Summary is null ? Meaning.None
+        : Summary.IsOverridden ? Meaning.Override
+        : Meanings.ForProblem(Summary.WorstProblem);
+
     /// <summary>
     /// What screen readers say for the row: "AV 3, Zone Setpoint, 72.5 °F, overridden at priority 8 (Manual Operator), device 1001 - AHU-1",
     /// with a read problem ("no answer") before the device. Raised with every live update.
@@ -53,6 +60,7 @@ public sealed partial class WatchRow : ObservableObject
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(Value));
         OnPropertyChanged(nameof(Status));
+        OnPropertyChanged(nameof(StatusMeaning));
         OnPropertyChanged(nameof(AccessibleName));
     }
 }

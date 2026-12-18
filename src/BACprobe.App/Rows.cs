@@ -7,6 +7,7 @@ using BACprobe.Core.Alarms;
 using BACprobe.Core.Bbmd;
 using BACprobe.Core.Browsing;
 using BACprobe.Core.Discovery;
+using BACprobe.Core.Display;
 using BACprobe.Core.Export;
 using BACprobe.Core.Jobs;
 using BACprobe.Core.Learning;
@@ -152,6 +153,8 @@ public sealed class ObjectRow(ObjectSummary s) : ObservableObject
     public string Status => _s.ProblemText;
     /// <summary>Each problem with its likely cause and next step.</summary>
     public string StatusTooltip => _s.ProblemTooltip;
+    /// <summary>The colour of <see cref="Status"/>: the worst problem's (fault red, alarm amber, out of service magenta).</summary>
+    public Meaning StatusMeaning => Meanings.ForProblem(_s.WorstProblem);
 
     /// <summary>
     /// What screen readers say for the row: "AV 3, Zone Setpoint, 72.5 °F, overridden at priority 8 (Manual Operator), in alarm".

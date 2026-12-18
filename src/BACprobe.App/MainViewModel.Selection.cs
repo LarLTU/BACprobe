@@ -1,4 +1,5 @@
 using BACprobe.Core.Browsing;
+using BACprobe.Core.Display;
 using BACprobe.Core.Export;
 using BACprobe.Core.Live;
 using BACprobe.Core.Shortcuts;
@@ -67,6 +68,8 @@ public sealed partial class MainViewModel
     public string SelectionTitle { get; private set; } = "";
     public string SelectionOverriddenText { get; private set; } = "";
     public string SelectionProblemText { get; private set; } = "";
+    /// <summary>The colour of <see cref="SelectionProblemText"/>: the worst problem among the selected points.</summary>
+    public Meaning SelectionProblemMeaning { get; private set; }
     public string SelectionWatchText { get; private set; } = "";
     public string WatchManyText { get; private set; } = "Watch";
 
@@ -80,12 +83,15 @@ public sealed partial class MainViewModel
         var watched = points.Count(p => Watch.Contains(d.Instance, p.Summary.Id));
         SelectionOverriddenText = overridden == 0 ? "" : $"{overridden} overridden (priority 8 or higher)";
         SelectionProblemText = problems == 0 ? "" : $"{problems} with a problem (fault, alarm or out of service)";
+        // Fault sorts first in PointProblemKind, so the lowest kind present is the worst.
+        SelectionProblemMeaning = Meanings.ForProblem(points.Select(p => p.Summary.WorstProblem).Where(k => k is not null).Min());
         SelectionWatchText = (overridden == 0 && problems == 0 ? "None overridden, none with a problem. " : "") +
                              (watched == 0 ? "None on the watch list." : $"{watched} on the watch list.");
         WatchManyText = Watch.PlanBulk(d.Instance, points.Select(p => p.Summary.Id)).ButtonText;
         OnPropertyChanged(nameof(SelectionTitle));
         OnPropertyChanged(nameof(SelectionOverriddenText));
         OnPropertyChanged(nameof(SelectionProblemText));
+        OnPropertyChanged(nameof(SelectionProblemMeaning));
         OnPropertyChanged(nameof(SelectionWatchText));
         OnPropertyChanged(nameof(WatchManyText));
     }
