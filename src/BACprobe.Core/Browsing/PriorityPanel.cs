@@ -31,7 +31,7 @@ public sealed record PriorityPanelLine(int First, int Last, PrioritySlotRow? Slo
         get
         {
             if (Slot is not { } s) return First == Last ? $"{First} {NameText}: empty" : $"{NumberText}: empty";
-            var text = $"{s.Number} {s.Name} = {s.ValueText}";
+            var text = s.IsOccupied ? $"{s.Number} {s.Name} = {s.ValueText}" : $"{s.Number} {s.Name}: empty"; // e.g. ours, released elsewhere
             if (s.InControl) text += ", in control";
             if (s.IsMine) text += ", written by you";
             return text;
@@ -74,7 +74,8 @@ public sealed class PriorityPanel
     public static PriorityPanel Build(ObjectSummary point, IEnumerable<int> mine, bool known, string? relinquishDefault)
     {
         var mineSet = mine.ToHashSet();
-        var byNumber = point.PrioritySlots.Where(s => s.Priority is >= 1 and <= SlotCount).ToDictionary(s => s.Priority);
+        var byNumber = point.PrioritySlots.Where(s => s.Priority is >= 1 and <= SlotCount)
+            .GroupBy(s => s.Priority).ToDictionary(g => g.Key, g => g.First()); // never throw on a repeated slot (a damaged job file)
         var top = byNumber.Count == 0 ? 0 : byNumber.Keys.Min();
         var slots = Enumerable.Range(1, SlotCount).Select(n => new PrioritySlotRow(
             n,

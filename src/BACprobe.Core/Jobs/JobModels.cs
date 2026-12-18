@@ -26,10 +26,13 @@ public sealed record SavedObject(BacnetObjectTypes Type, uint Instance, string? 
         Id = new BacnetObjectId(Type, Instance), Name = Name, Description = Description,
         PresentValue = PresentValue, Units = Units, UnitsCode = UnitsCode, PrioritySlots = Slots ?? [], StateNames = StateNames,
         StatusFlags = StatusFlags, Reliability = Reliability,
+        // Null Slots = the priority array was not read (or the file is older than this distinction); an empty list = read, nothing in it.
+        PriorityArrayRead = Slots is not null,
     };
 
     public static SavedObject From(ObjectSummary s) =>
-        new(s.Id.type, s.Id.instance, s.Name, s.Description, s.PresentValue, s.Units, s.UnitsCode, s.PrioritySlots, s.StateNames,
+        new(s.Id.type, s.Id.instance, s.Name, s.Description, s.PresentValue, s.Units, s.UnitsCode,
+            s.PriorityArrayRead || s.PrioritySlots.Count > 0 ? s.PrioritySlots : null, s.StateNames,
             s.StatusFlags, s.Reliability);
 }
 

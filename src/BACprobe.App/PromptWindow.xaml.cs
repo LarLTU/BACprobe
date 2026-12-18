@@ -45,7 +45,7 @@ public partial class PromptWindow : Window
         if (!buttons.Any(b => b.IsCancel))
             KeyDown += (_, e) =>
             {
-                if (e.Key != System.Windows.Input.Key.Escape || e.Handled) return;
+                if (e.Key != System.Windows.Input.Key.Escape || e.Handled || System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.None) return;
                 e.Handled = true;
                 Close();
             };

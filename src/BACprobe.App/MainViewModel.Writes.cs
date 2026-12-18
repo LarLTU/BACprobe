@@ -103,21 +103,27 @@ public sealed partial class MainViewModel
     /// </summary>
     private void RebuildPriorityPanel()
     {
-        PriorityLines.Clear();
         var o = SelectedObject?.Summary;
         var noArray = Properties.Count > 0 && !CanWriteSelected;
         ShowPriorityPanel = o is not null && PriorityArrayInfo.MayHavePriorityArray(o.Id.type) && !noArray;
-        if (!ShowPriorityPanel || o is null) return;
+        if (!ShowPriorityPanel || o is null)
+        {
+            PriorityLines.Clear();
+            return;
+        }
 
         var mine = MyOverridesOnSelected.Select(t => t.Priority).ToList();
-        var known = o.PriorityArrayRead || o.PrioritySlots.Count > 0 || _svc is null; // offline: the slots as saved are all there is
+        var known = o.PriorityArrayRead || o.PrioritySlots.Count > 0; // a saved job keeps "read" too (empty list vs not read)
         var panel = PriorityPanel.Build(o, mine, known, RelinquishDefaultText);
-        foreach (var line in panel.Lines(ShowAllPrioritySlots))
+        var rows = panel.Lines(ShowAllPrioritySlots).Select(line => new PriorityLineRow(line,
+            CanReleaseMine: line.Slot?.IsMine == true && CanWriteSelected,
+            CanReleaseOther: line.Slot is { IsOccupied: true, IsMine: false } && ShowOverridePanel)).ToList();
+        // Live values call this on every update of the selected point: only replace the rows when they changed, so a button
+        // the tech is pressing or tabbing to is not swapped out under them (the rows are records, compared by value).
+        if (!rows.SequenceEqual(PriorityLines))
         {
-            var occupied = line.Slot is { IsOccupied: true };
-            PriorityLines.Add(new PriorityLineRow(line,
-                CanReleaseMine: line.Slot?.IsMine == true && CanWriteSelected,
-                CanReleaseOther: occupied && line.Slot?.IsMine != true && ShowOverridePanel));
+            PriorityLines.Clear();
+            foreach (var row in rows) PriorityLines.Add(row);
         }
         PrioritySummary = panel.Summary;
         PriorityReleasedText = panel.ReleasedText;

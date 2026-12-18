@@ -40,7 +40,7 @@ public static class HandoverHtml
         h.Append("<section class=\"glance\">\n");
         Tile(h, r.DeviceCount.ToString(CultureInfo.InvariantCulture), "devices found", null);
         Tile(h, r.Problems.Count.ToString(CultureInfo.InvariantCulture), "points to look at", r.Problems.Count > 0 ? "warn" : null);
-        Tile(h, leftKnown ? r.LeftByThisSession.Count.ToString(CultureInfo.InvariantCulture) : "?", "left in place by this visit",
+        Tile(h, leftKnown ? r.LeftByThisSession.Count.ToString(CultureInfo.InvariantCulture) : "?", "left in place by BACprobe",
             !leftKnown || r.LeftByThisSession.Count > 0 ? "bad" : "good");
         Tile(h, r.WriteCount.ToString(CultureInfo.InvariantCulture), "changes logged", null);
         Tile(h, input.Alarms is null ? "-" : r.ActiveAlarms.Count.ToString(CultureInfo.InvariantCulture),
@@ -53,10 +53,10 @@ public static class HandoverHtml
             h.Append("<p>A saved job does not record which overrides BACprobe left. The overridden points as saved are listed below; " +
                      "the change log shows what was written.</p>\n");
         else if (r.LeftByThisSession.Count == 0)
-            h.Append("<p class=\"ok\">Nothing this visit changed is still in place: every override was released.</p>\n");
+            h.Append("<p class=\"ok\">Nothing BACprobe changed is still in place: every override was released.</p>\n");
         else
         {
-            h.Append("<p><strong>This visit left these in place.</strong> They stay until someone releases them.</p>\n");
+            h.Append("<p><strong>BACprobe left these in place</strong> (this visit, or an earlier session it was asked about after the scan). They stay until someone releases them.</p>\n");
             Table(h, ["Device", "Point", "Held as", "Value now"], r.LeftByThisSession.Select(l => (IReadOnlyList<string>)
             [
                 DeviceText(l.Override.Device.InstanceId, l.Override.DeviceName),
@@ -119,7 +119,7 @@ public static class HandoverHtml
             h.Append("<p>Not read").Append(input.IsFromSavedJob ? " (a saved job does not keep alarms)." : " on this connection.").Append("</p>\n");
         else
         {
-            h.Append("<p class=\"meta\">As read ").Append(Text(When(alarms.ReadAt))).Append(".</p>\n");
+            h.Append("<p class=\"meta\">As last read or updated ").Append(Text(When(alarms.ReadAt))).Append(".</p>\n");
             if (r.ActiveAlarms.Count == 0) h.Append("<p class=\"ok\">No active or unacknowledged alarms.</p>\n");
             else
                 Table(h, ["Device", "Point", "State", "Since", "Not acknowledged", "Explanation"], r.ActiveAlarms.Select(e => (IReadOnlyList<string>)
@@ -272,7 +272,7 @@ public static class HandoverHtml
     /// <summary>
     /// Text made safe for the page: characters that could hide or disguise what a line says (control characters, the Unicode line and
     /// paragraph separators, bidirectional overrides) are shown as \uXXXX, then everything is HTML-encoded. With <paramref name="multiline"/>,
-    /// line breaks are kept as line breaks (notes and explanations); otherwise they are shown as \n.
+    /// line breaks are kept as line breaks (notes and explanations); otherwise they are shown as \n. A tab becomes a space.
     /// </summary>
     public static string Text(string? text, bool multiline = false)
     {
@@ -281,6 +281,7 @@ public static class HandoverHtml
         foreach (var c in text.Replace("\r\n", "\n"))
         {
             if (c == '\n') sb.Append(multiline ? "\n" : "\\n");
+            else if (c == '\t') sb.Append(' '); // a tab (a note pasted from a spreadsheet) hides nothing: show it as a space
             else if (char.IsControl(c) || c is '\u2028' or '\u2029' || c is >= '\u202A' and <= '\u202E' || c is >= '\u2066' and <= '\u2069' ||
                      c is '\u200E' or '\u200F' or '\u061C')
                 sb.Append("\\u").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));

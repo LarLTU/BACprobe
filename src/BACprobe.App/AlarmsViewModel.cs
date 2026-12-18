@@ -74,6 +74,9 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
 
     /// <summary>Told about every complete read (the handover report lists the last one).</summary>
     private readonly Action<IReadOnlyList<DeviceAlarms>>? _onRead;
+    // True once a full read has finished: from then on every change (an acknowledgement, a live notification re-read)
+    // is passed on too, so the handover report never shows alarms as they were before the tech acted on them.
+    private bool _haveFullRead;
 
     /// <summary>Alarms as they arrived while live, newest first (at most 50).</summary>
     public ObservableCollection<string> LiveLog { get; } = [];
@@ -165,6 +168,7 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
         IsBusy = true;
+        _haveFullRead = false;
         _results = [];
         Rows.Clear();
         Findings.Clear();
@@ -184,7 +188,8 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
             var all = await _reader.ReadAllAsync(_devices, progress, ct);
             if (ct.IsCancellationRequested) return;
             foreach (var r in all) Merge(r);
-            _onRead?.Invoke(all);
+            _haveFullRead = true;
+            _onRead?.Invoke([.. _results]);
             Status = $"Read at {DateTime.Now:HH:mm:ss}. Alarms are not updated live: press Refresh to look again.";
         }
         catch (OperationCanceledException) { }
@@ -211,6 +216,7 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
         var i = _results.FindIndex(x => x.Device.InstanceId == r.Device.InstanceId);
         if (i >= 0) _results[i] = r; else _results.Add(r);
         Apply();
+        if (_haveFullRead) _onRead?.Invoke([.. _results]);
     }
 
     /// <summary>Rebuild the list from the results so far, keeping the selection on the same point if it is still there.</summary>

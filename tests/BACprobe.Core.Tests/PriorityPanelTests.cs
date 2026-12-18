@@ -102,4 +102,16 @@ public class PriorityPanelTests
         Assert.Equal("8 Manual Operator = 25, in control, written by you", lines[1].Description);
         Assert.Equal("1–7: empty", lines[0].Description);
     }
+
+    [Fact]
+    public void A_repeated_slot_from_a_damaged_job_does_not_throw_and_an_own_slot_released_elsewhere_reads_empty()
+    {
+        var panel = Panel(Point(new PrioritySlot(8, "25"), new PrioritySlot(8, "30")));
+        Assert.Equal("25", panel.Slots[7].ValueText); // the first one wins
+
+        var released = Panel(Point(), mine: [8]); // this session wrote 8, someone else released it
+        var line = Assert.Single(released.Lines(expandEmpty: false), l => l.Slot?.Number == 8);
+        Assert.Equal("8 Manual Operator: empty, written by you", line.Description);
+    }
+
 }

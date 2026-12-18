@@ -192,7 +192,7 @@ public class HandoverReportTests
             Assert.Contains($"<h2>{heading}</h2>", html);
         Assert.Contains("Riverside school", html);
         Assert.Contains("Ethernet 10.0.0.9/24", html);
-        Assert.Contains("This visit left these in place", html);
+        Assert.Contains("BACprobe left these in place", html);
     }
 
     [Fact]
@@ -232,4 +232,12 @@ public class HandoverReportTests
         Assert.Contains("every override was released", html);
         Assert.Contains("Zone Temp", html);
     }
+
+    [Fact]
+    public void A_tab_is_shown_as_a_space_not_as_an_escape()
+    {
+        Assert.Equal("AHU-1 Supply fan", HandoverHtml.Text("AHU-1\tSupply fan", multiline: true));
+        Assert.Equal("a\\u0007b", HandoverHtml.Text("a\u0007b")); // other control characters are still shown
+    }
+
 }

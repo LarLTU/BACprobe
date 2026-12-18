@@ -408,6 +408,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _writer = AttachWriter(svc.CreateWriter(_log, _overrides, ReadOnlyMode)); // the app's switch is enforced where the write happens, not only by hiding buttons
             CanUseLive = true;
             BbmdStatus = "";
+            _connectionBbmd = bbmd is null ? null : BbmdText.Trim();
             if (bbmd is not null)
             {
                 Status = $"Registering with BBMD {bbmd}...";

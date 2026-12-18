@@ -280,6 +280,7 @@ public sealed partial class MainViewModel
         _jobCreated = job.Info.CreatedAt;
         _persistedLog = [.. job.WriteLog];
         _sessionLogSaved = _log.Entries.Count;
+        _visitLogStart = _log.Entries.Count;
         WriteLogLines.Clear();
         foreach (var e in job.WriteLog) WriteLogLines.Add(e.Text);
 

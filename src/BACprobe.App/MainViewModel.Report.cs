@@ -20,6 +20,12 @@ public sealed partial class MainViewModel
     /// <summary>How the current IP connection was made, set when the scan opened it (the adapter box may have changed since).</summary>
     private string? _connectionText;
 
+    /// <summary>The BBMD the current IP connection registered with, as typed when the scan started (null: none, or MS/TP).</summary>
+    private string? _connectionBbmd;
+
+    /// <summary>Where this visit's write log starts: entries before it belong to an earlier job (set when a job is opened).</summary>
+    private int _visitLogStart;
+
     /// <summary>The job being viewed offline (opened, not scanned since); null once a scan or MS/TP join made a live connection.</summary>
     private JobInfo? _openedJob;
 
@@ -51,7 +57,8 @@ public sealed partial class MainViewModel
                 .Concat(failed.Select(f => new ReportDevice(f.Row.Device, f.Row.ExportName, null, f.Reason)))
                 .OrderBy(d => d.Device.InstanceId).ToList();
 
-            var session = _log.Entries;
+            // Only this visit's writes: entries from before a job was opened belong to another site.
+            var session = _log.Entries.Skip(_visitLogStart).ToList();
             var offline = _svc is null ? _openedJob : null;
             var input = new HandoverInput
             {
@@ -63,7 +70,9 @@ public sealed partial class MainViewModel
                 Connection = offline is not null
                     ? offline.AdapterCidr is { Length: > 0 } cidr ? $"BACnet/IP on {cidr} (as saved in the job)" : null
                     : IsMstpConnected ? MstpConnectionText : _connectionText,
-                Bbmd = BbmdText.Trim().Length == 0 ? null : BbmdStatus.Length > 0 ? $"{BbmdText.Trim()} - {BbmdStatus}" : BbmdText.Trim(),
+                // Offline the job's own BBMD; live the one this connection used, not whatever the box says now.
+                Bbmd = offline is not null ? (string.IsNullOrWhiteSpace(offline.BbmdText) ? null : offline.BbmdText.Trim())
+                    : _connectionBbmd is null ? null : BbmdStatus.Length > 0 ? $"{_connectionBbmd} - {BbmdStatus}" : _connectionBbmd,
                 Devices = devices,
                 Findings = offline is null ? _lastFindings : null,
                 Alarms = offline is null ? _lastAlarms : null,

@@ -222,6 +222,9 @@ public sealed partial class MainViewModel
         Properties.Clear();
         CanWriteSelected = false;
         CanSetOutOfService = false;
+        // The rows just cleared were the previous point's; judge the panel without them, so a read that fails or is slow
+        // still shows this point's slots (from its summary) instead of hiding them as "no priority array".
+        RebuildPriorityPanel();
         if (row is null || SelectedDevice is null || _svc is null)
         {
             PropertiesHeader = row is not null && _svc is null ? "Properties - offline (Scan to read live)" : "Properties";

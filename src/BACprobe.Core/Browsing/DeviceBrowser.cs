@@ -111,10 +111,17 @@ public sealed class ObjectSummary
             PresentValue = presentValue;
             changed = true;
         }
-        if (slots is not null && !SameSlots(slots, PrioritySlots))
+        if (slots is not null)
         {
-            PrioritySlots = slots;
-            changed = true;
+            // The device answered the Priority_Array read: from now on an empty list means "nothing is set", not "not known".
+            // That is news only when no slots were known yet (with slots, the array was known all along).
+            if (!PriorityArrayRead && PrioritySlots.Count == 0) changed = true;
+            PriorityArrayRead = true;
+            if (!SameSlots(slots, PrioritySlots))
+            {
+                PrioritySlots = slots;
+                changed = true;
+            }
         }
         return changed;
     }
@@ -134,7 +141,11 @@ public sealed class ObjectSummary
         StatusFlags = fresh.StatusFlags ?? StatusFlags;
         Reliability = fresh.StatusFlags is null ? Reliability : fresh.Reliability;
         // A missing or timed-out priority-array read leaves the fresh slots empty, which must not wipe a known override.
-        if (fresh.PriorityArrayRead) PrioritySlots = fresh.PrioritySlots;
+        if (fresh.PriorityArrayRead)
+        {
+            PrioritySlots = fresh.PrioritySlots;
+            PriorityArrayRead = true;
+        }
     }
 
     /// <summary>True when the device actually answered the Priority_Array read, so an empty list means "nothing is set".</summary>

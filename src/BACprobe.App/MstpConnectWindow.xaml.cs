@@ -27,7 +27,7 @@ public partial class MstpConnectWindow : Window, IToolWindow
     EscapeChoice IToolWindow.OnEscape()
     {
         if (!_vm.IsBusy) return EscapeChoice.Close;
-        _vm.Status = "Still listening. Esc does nothing until the listen has finished: press Stop to end it, or Close to give up.";
+        _vm.Status = "Still listening. Esc does nothing until the listen has finished: press Cancel (next to Listen first) to end it, or Close to give up.";
         return EscapeChoice.Ignore;
     }
 
