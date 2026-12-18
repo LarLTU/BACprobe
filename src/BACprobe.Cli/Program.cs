@@ -9,7 +9,8 @@ namespace BACprobe.Cli;
 internal static partial class Program
 {
     private const string Usage = """
-        bacprobe - BACnet/IP test harness
+        bacprobe - BACprobe's command line: find, read, check and (carefully) write BACnet devices over BACnet/IP or an MS/TP
+        trunk, plus a simulator for testing without hardware.
 
         Usage:
           bacprobe adapters
@@ -86,7 +87,7 @@ internal static partial class Program
         write      Overrides a point (asks you to confirm in plain English; default priority 8 = Manual Operator).
                    With --property it changes a setting instead (high-limit, description, cov-increment...): no priority, nothing to
                    release, and the old value goes in the write log.
-                   release gives it back. Every write is logged to %LOCALAPPDATA%BACprobewrite-log.txt.
+                   release gives it back. Every write is logged to %LOCALAPPDATA%\BACprobe\write-log.txt.
         clock      Set a device's clock to this PC's time (TimeSynchronization; --utc sends UTC for devices with their own UTC offset),
                    then read it back to check.
         restart    ReinitializeDevice: --warm restarts the program keeping its settings, --cold is like a power cycle. You type the device
