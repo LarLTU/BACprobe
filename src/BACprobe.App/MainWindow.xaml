@@ -653,7 +653,8 @@
 
           <!-- A point: one scrolling page. The properties fill whatever height is left, but never less than 240: on a short screen
                (1366x768 at 125%) the whole pane scrolls instead, so the override buttons and properties can always be reached.
-               The converter's 262 is those 240 plus the margins ActualHeight leaves out (PointTop 12 + 6, the properties 4). -->
+               The converter's 262 is those 240 plus the margins ActualHeight leaves out (PointTop 12 + 6, the properties 4); the property
+               editor, when open, is added on top so it never eats into the list. -->
           <ScrollViewer x:Name="PointScroll" Grid.Row="0" Grid.RowSpan="2" VerticalScrollBarVisibility="Auto" PreviewMouseWheel="OnPointScrollWheel"
                         Visibility="{Binding ShowPointDetail, Converter={StaticResource BoolToVis}}">
           <Grid>
@@ -661,6 +662,7 @@
               <MultiBinding Converter="{StaticResource FillHeight}" ConverterParameter="262">
                 <Binding Path="ViewportHeight" ElementName="PointScroll" />
                 <Binding Path="ActualHeight" ElementName="PointTop" />
+                <Binding Path="ActualHeight" ElementName="PropertyEditor" />
               </MultiBinding>
             </Grid.Height>
             <Grid.RowDefinitions>
@@ -768,7 +770,7 @@
             <TextBlock DockPanel.Dock="Top" Text="{Binding PropertiesHeader}" Style="{DynamicResource BodyStrongTextBlockStyle}" Margin="0,0,0,4"
                        TextTrimming="CharacterEllipsis" />
             <!-- Change the selected property (a setting, not an override): hidden in read-only mode -->
-            <Border DockPanel.Dock="Bottom" Margin="0,6,0,0" Padding="10,8" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1"
+            <Border x:Name="PropertyEditor" DockPanel.Dock="Bottom" Margin="0,6,0,0" Padding="10,8" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1"
                     CornerRadius="6" Visibility="{Binding ShowPropertyEditor, Converter={StaticResource BoolToVis}}">
               <StackPanel>
                 <TextBlock Text="{Binding PropertyEditTitle}" Style="{DynamicResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
