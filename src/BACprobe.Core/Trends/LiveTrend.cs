@@ -36,9 +36,14 @@ public sealed class LiveTrend(BacnetObjectTypes type, IReadOnlyList<string?>? st
         get { lock (_lock) return [.. _records.Where(r => r is { IsValue: true, Number: not null }).Select(r => (r.Time, r.Number!.Value))]; }
     }
 
-    /// <summary>Record the point's present value as read (e.g. "72.4", "Active", "3"). Shown with its state name when it has one.</summary>
-    public TrendRecord AddValue(DateTime time, string presentValue) =>
-        Add(new TrendRecord(time, TrendRecordKind.Value, StateText.Label(type, presentValue, stateNames), ToNumber(type, presentValue), ""));
+    /// <summary>Record the point's present value as read (e.g. "72.4", "Active", "3"). Shown with its state name when it has one.
+    /// The table shows numbers rounded for reading; the export keeps the full value (<see cref="TrendRecord.ExactText"/>).</summary>
+    public TrendRecord AddValue(DateTime time, string presentValue)
+    {
+        var full = StateText.Label(type, presentValue, stateNames);
+        var shown = StateText.Label(type, NumberText.ForDisplay(presentValue), stateNames);
+        return Add(new TrendRecord(time, TrendRecordKind.Value, shown, ToNumber(type, presentValue), "") { FullText = full == shown ? null : full });
+    }
 
     /// <summary>Record that the device did not answer, so the gap shows in the table and the export instead of being hidden.</summary>
     public TrendRecord AddNoAnswer(DateTime time, string reason) =>

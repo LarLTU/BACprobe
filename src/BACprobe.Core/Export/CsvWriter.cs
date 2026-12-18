@@ -1,10 +1,10 @@
 using System.Text;
-using System.Text.RegularExpressions;
+using BACprobe.Core.Browsing;
 
 namespace BACprobe.Core.Export;
 
 /// <summary>RFC 4180 CSV with spreadsheet-formula neutralising for text that came off the network.</summary>
-public static partial class CsvWriter
+public static class CsvWriter
 {
     /// <summary>
     /// Names and descriptions are chosen by whoever programmed the device. Excel treats a cell starting with
@@ -18,14 +18,8 @@ public static partial class CsvWriter
         return t.Length > 0 && t[0] is '=' or '+' or '-' or '@' or '\t' or '\r' ? "'" + t : t;
     }
 
-    /// <summary>
-    /// Strictly a number as BACprobe writes one (invariant culture): optional leading minus, digits, optional decimal point
-    /// and digits, optional exponent. Nothing else at all, so "-1+cmd" or "-2,3" is not one.
-    /// </summary>
-    public static bool IsPlainNumber(string text) => PlainNumber().IsMatch(text);
-
-    [GeneratedRegex(@"\A-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\z", RegexOptions.CultureInvariant)]
-    private static partial Regex PlainNumber();
+    /// <summary>Strictly a plain number (see <see cref="NumberText.IsPlainNumber"/>).</summary>
+    public static bool IsPlainNumber(string text) => NumberText.IsPlainNumber(text);
 
     /// <summary>Remove characters that are not valid in XML/CSV text (device strings can contain anything).</summary>
     public static string StripControl(string text)

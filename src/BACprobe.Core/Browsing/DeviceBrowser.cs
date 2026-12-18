@@ -30,16 +30,25 @@ public sealed class ObjectSummary
     /// <summary>The device's names for this point's states (see <see cref="StateText"/>); null if it gave none.</summary>
     public IReadOnlyList<string?>? StateNames { get; set; }
 
-    /// <summary>Present value with its state name when the device gave one, e.g. "Occupied (2)" or "On (Active)".</summary>
-    public string DisplayValue => StateText.Label(Id.type, PresentValue, StateNames);
+    /// <summary>
+    /// Present value as shown in lists, with its state name when the device gave one: "Occupied (2)", "On (Active)", or a number
+    /// rounded for reading (72.125 shows as 72.13). <see cref="PresentValue"/> itself keeps the device's full precision.
+    /// </summary>
+    public string DisplayValue => StateText.Label(Id.type, NumberText.ForDisplay(PresentValue), StateNames);
 
-    /// <summary>One slot as shown to the user, with the state name: "8 (Manual Operator) = Standby (3)".</summary>
+    /// <summary>Present value at full precision, with its state name: for exports, comparisons and the properties panel.</summary>
+    public string FullValue => StateText.Label(Id.type, PresentValue, StateNames);
+
+    /// <summary>One slot as shown to the user, with the state name: "8 (Manual Operator) = Standby (3)". Numbers are rounded for reading.</summary>
     public string SlotText(PrioritySlot slot) =>
-        $"{slot.Priority} ({BacnetNames.PriorityName(slot.Priority)}) = {StateText.Label(Id.type, slot.ValueText, StateNames)}";
+        $"{slot.Priority} ({BacnetNames.PriorityName(slot.Priority)}) = {Shown(slot.ValueText)}";
 
-    /// <summary>The whole priority array as shown in the properties panel.</summary>
+    /// <summary>The whole priority array as shown in the properties panel, at full precision.</summary>
     public string PriorityArrayText =>
-        PrioritySlots.Count == 0 ? "no overrides (all 16 slots empty)" : string.Join("; ", PrioritySlots.Select(SlotText));
+        PrioritySlots.Count == 0 ? "no overrides (all 16 slots empty)"
+            : string.Join("; ", PrioritySlots.Select(s => $"{s.Priority} ({BacnetNames.PriorityName(s.Priority)}) = {StateText.Label(Id.type, s.ValueText, StateNames)}"));
+
+    private string Shown(string? value) => StateText.Label(Id.type, NumberText.ForDisplay(value), StateNames);
 
     /// <summary>
     /// What the point should do once priority <paramref name="releasing"/> is emptied, in words, from the priority array as last read:
@@ -53,9 +62,9 @@ public sealed class ObjectSummary
         var winner = PrioritySlots.MinBy(s => s.Priority)!;
         if (winner.Priority < releasing)
             return $"No change for now: priority {winner.Priority} ({BacnetNames.PriorityName(winner.Priority)}) is in control, at " +
-                   $"{StateText.Label(Id.type, winner.ValueText, StateNames)}.";
+                   $"{Shown(winner.ValueText)}.";
         if (PrioritySlots.Where(s => s.Priority != releasing).MinBy(s => s.Priority) is { } next)
-            return $"{StateText.Label(Id.type, next.ValueText, StateNames)}, from priority {next.Priority} ({BacnetNames.PriorityName(next.Priority)}).";
+            return $"{Shown(next.ValueText)}, from priority {next.Priority} ({BacnetNames.PriorityName(next.Priority)}).";
         return relinquishDefault is { Length: > 0 } rd
             ? $"{rd}, its Relinquish Default (the value it uses when no priority holds it)."
             : "Its Relinquish Default (the value it uses when no priority holds it).";
@@ -136,8 +145,11 @@ public sealed class ObjectSummary
 
     public string TypeName => BacnetNames.ObjectTypeName(Id.type);
     public string Label => BacnetNames.ObjectLabel(Id);
-    /// <summary>Present value with units or state name, e.g. "72.4 °F" or "Occupied (2)".</summary>
+    /// <summary>Present value with units or state name, e.g. "72.4 °F" or "Occupied (2)"; numbers rounded for reading.</summary>
     public string ValueText => string.IsNullOrEmpty(Units) ? DisplayValue : $"{DisplayValue} {Units}";
+
+    /// <summary>Like <see cref="ValueText"/> at full precision.</summary>
+    public string FullValueText => string.IsNullOrEmpty(Units) ? FullValue : $"{FullValue} {Units}";
 }
 
 /// <param name="ValueTag">The BACnet type of the value the device sent (null for an error, nothing, or a list), so the value can be edited as that type.</param>

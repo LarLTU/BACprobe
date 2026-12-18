@@ -64,12 +64,12 @@ public static class Comparison
         foreach (var (id, x) in aById)
         {
             if (bById.TryGetValue(id, out var y))
-                rows.Add(new PointCompareRow(id, x.Name, x.ValueText, y.Name, y.ValueText,
-                    Normalise(x.ValueText) == Normalise(y.ValueText) ? CompareKind.Same : CompareKind.Different));
-            else rows.Add(new PointCompareRow(id, x.Name, x.ValueText, null, null, CompareKind.OnlyInA));
+                rows.Add(new PointCompareRow(id, x.Name, x.FullValueText, y.Name, y.FullValueText,
+                    Normalise(x.FullValueText) == Normalise(y.FullValueText) ? CompareKind.Same : CompareKind.Different));
+            else rows.Add(new PointCompareRow(id, x.Name, x.FullValueText, null, null, CompareKind.OnlyInA));
         }
         foreach (var (id, y) in bById.Where(p => !aById.ContainsKey(p.Key)))
-            rows.Add(new PointCompareRow(id, null, null, y.Name, y.ValueText, CompareKind.OnlyInB));
+            rows.Add(new PointCompareRow(id, null, null, y.Name, y.FullValueText, CompareKind.OnlyInB));
 
         return [.. rows.OrderBy(r => (int)r.Id.type).ThenBy(r => r.Id.instance)];
     }

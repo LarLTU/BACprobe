@@ -159,7 +159,7 @@ public sealed partial class MainViewModel
         {
             var r = Properties[i];
             if (r.PropertyId == (uint)BacnetPropertyIds.PROP_PRESENT_VALUE && s.PresentValue is not null)
-                Properties[i] = r with { Display = s.DisplayValue };
+                Properties[i] = r with { Display = s.FullValue }; // the properties panel shows the device's full value
             else if (r.PropertyId == (uint)BacnetPropertyIds.PROP_PRIORITY_ARRAY)
                 Properties[i] = r with { Display = s.PriorityArrayText };
         }

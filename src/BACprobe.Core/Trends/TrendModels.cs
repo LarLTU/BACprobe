@@ -19,9 +19,16 @@ public enum TrendRecordKind
 }
 
 /// <summary>One entry in a trend log. <see cref="Time"/> is the device's own clock (BACnet logs carry no time zone).</summary>
+/// <param name="Text">As shown on screen (numbers rounded for reading).</param>
 public sealed record TrendRecord(DateTime Time, TrendRecordKind Kind, string Text, double? Number, string Flags)
 {
     public bool IsValue => Kind == TrendRecordKind.Value;
+
+    /// <summary>The value at the device's full precision, for exports; null when it is the same as <see cref="Text"/>.</summary>
+    public string? FullText { get; init; }
+
+    /// <summary><see cref="FullText"/> when there is one, otherwise <see cref="Text"/>.</summary>
+    public string ExactText => FullText ?? Text;
 }
 
 /// <summary>What a trend log says about itself. Anything the device would not tell us is null.</summary>
@@ -163,13 +170,14 @@ public static class TrendRecordDecoder
         {
             case BacnetTrendLogValueType.TL_TYPE_REAL:
                 var f = Convert.ToSingle(r.Value, CultureInfo.InvariantCulture);
-                return new(r.timestamp, TrendRecordKind.Value, f.ToString("0.##", CultureInfo.InvariantCulture), f, flags);
+                var full = NumberText.Full(f);
+                return new(r.timestamp, TrendRecordKind.Value, NumberText.ForDisplay(full), f, flags) { FullText = full };
             case BacnetTrendLogValueType.TL_TYPE_BOOL:
                 var on = r.Value is true or 1 or 1u;
                 return new(r.timestamp, TrendRecordKind.Value, on ? "Active" : "Inactive", on ? 1 : 0, flags);
             case BacnetTrendLogValueType.TL_TYPE_ENUM or BacnetTrendLogValueType.TL_TYPE_UNSIGN or BacnetTrendLogValueType.TL_TYPE_SIGN:
-                var n = Convert.ToDouble(r.Value, CultureInfo.InvariantCulture);
-                return new(r.timestamp, TrendRecordKind.Value, n.ToString("0.##", CultureInfo.InvariantCulture), n, flags);
+                var n = Convert.ToDouble(r.Value, CultureInfo.InvariantCulture); // whole numbers: nothing to round
+                return new(r.timestamp, TrendRecordKind.Value, n.ToString(CultureInfo.InvariantCulture), n, flags);
             case BacnetTrendLogValueType.TL_TYPE_STATUS:
                 return new(r.timestamp, TrendRecordKind.Status, "log status changed", null, flags);
             case BacnetTrendLogValueType.TL_TYPE_ERROR:
