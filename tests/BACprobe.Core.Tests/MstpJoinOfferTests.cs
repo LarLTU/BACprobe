@@ -244,9 +244,25 @@ public class MstpJoinOfferTests
     {
         var t = new MstpRecentTraffic();
         t.Restart(T0);
-        t.Add(T0.AddSeconds(16), 300, 3);
-        Assert.Equal(new MstpRecent(300, 3, TimeSpan.FromSeconds(16)), t.Latest);
+        t.Add(T0.AddSeconds(1), 20, 0); // the listen's start is the baseline until a sample is 15 s old
+        Assert.Equal(new MstpRecent(20, 0, TimeSpan.FromSeconds(1)), t.Latest);
+        for (var sec = 2; sec <= 16; sec++) t.Add(T0.AddSeconds(sec), sec * 20, sec == 16 ? 3 : 0);
+        Assert.Equal(new MstpRecent(300, 3, TimeSpan.FromSeconds(15)), t.Latest);
         t.Restart(T0.AddMinutes(1)); // a new listen forgets the old one
         Assert.Null(t.Latest);
+    }
+
+    [Fact]
+    public void A_gap_in_the_samples_starts_the_recent_window_again()
+    {
+        // 1000 frames heard, then the PC slept for 5 minutes; 50 more frames were counted somewhere in that time.
+        var t = new MstpRecentTraffic();
+        t.Restart(T0);
+        for (var sec = 1; sec <= 30; sec++) t.Add(T0.AddSeconds(sec), sec * 33, 0);
+        t.Add(T0.AddSeconds(330), 1040, 0);
+        Assert.Null(t.Latest); // nothing measured since the gap
+        Assert.NotNull(MstpJoinOffer.RecentProblem(t.Latest));
+        for (var sec = 331; sec <= 345; sec++) t.Add(T0.AddSeconds(sec), 1040, 0); // and since then the trunk is silent
+        Assert.Contains("only 0 good frames", MstpJoinOffer.RecentProblem(t.Latest));
     }
 }

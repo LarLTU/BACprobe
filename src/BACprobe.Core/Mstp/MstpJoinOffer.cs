@@ -50,6 +50,12 @@ public sealed class MstpRecentTraffic
     /// <summary>How far back "recent" reaches: the same as the shortest listen a join is judged on.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromSeconds(15);
 
+    /// <summary>
+    /// The longest pause between two samples that still counts as one continuous listen. Samples come every half second; a longer
+    /// gap (the PC slept, the UI hung) means the counts in between cannot be placed in time, so measuring starts again from there.
+    /// </summary>
+    public static readonly TimeSpan MaxGap = TimeSpan.FromSeconds(3);
+
     private readonly List<(DateTimeOffset At, int Frames, int Errors)> _samples = [];
 
     /// <summary>Start again (a new listen): the listen's start counts as a sample of nothing heard.</summary>
@@ -62,6 +68,7 @@ public sealed class MstpRecentTraffic
     public void Add(DateTimeOffset at, int frames, int errors)
     {
         if (_samples.Count > 0 && at < _samples[^1].At) return; // the clock went back: keep what we have
+        if (_samples.Count > 0 && at - _samples[^1].At > MaxGap) _samples.Clear(); // a gap: what came in during it has no time
         _samples.Add((at, frames, errors));
         // Keep exactly one sample at or before (latest - Window): the baseline the recent counts are measured from.
         while (_samples.Count > 2 && _samples[1].At <= at - Window) _samples.RemoveAt(0);

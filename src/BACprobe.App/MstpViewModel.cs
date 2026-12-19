@@ -98,7 +98,9 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
     /// <summary>Raised after the log changed, so the window can scroll to the newest line.</summary>
     public event Action? LogChanged;
 
-    [ObservableProperty] private string? _selectedPort;
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand))]
+    private string? _selectedPort;
     [ObservableProperty] private string _selectedBaud = AutoBaud;
     [ObservableProperty] private string _status = "Pick the adapter's COM port and press Start listening. Listening never transmits.";
     [ObservableProperty] private string _summary = "";
@@ -171,7 +173,26 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
     // The adapters' latency timers come from the registry: read once, off the UI thread, and again only after Refresh (and fresh at a join).
     private IReadOnlyList<FtdiLatency>? _latencies;
 
-    partial void OnSelectedPortChanged(string? value) => _ = UpdateLatencyWarningAsync(value);
+    partial void OnSelectedPortChanged(string? value)
+    {
+        _ = UpdateLatencyWarningAsync(value);
+        ForgetListenForOtherTrunk();
+    }
+
+    partial void OnSelectedBaudChanged(string value) => ForgetListenForOtherTrunk();
+
+    /// <summary>
+    /// A stopped listen is about the port and baud it was made on: once the tech picks another, Join must not go on offering the old
+    /// trunk while the boxes show a different one. What was heard stays on screen; joining needs a new listen.
+    /// </summary>
+    private void ForgetListenForOtherTrunk()
+    {
+        if (_listen is not { Kind: MstpListenKind.Live, IsListening: false, Spent: false } old) return;
+        if (string.Equals(old.Port, SelectedPort, StringComparison.OrdinalIgnoreCase) && old.Baud.ToString() == SelectedBaud) return;
+        _listen = MstpListenState.Nothing;
+        UpdateMode();
+        UpdateJoinOffer();
+    }
 
     private async Task UpdateLatencyWarningAsync(string? port)
     {
@@ -234,6 +255,8 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
             catch (OperationCanceledException) { Status = "Cancelled."; return; }
             catch (IOException ex) { Status = ex.Message; return; }
             finally { IsDetecting = false; }
+            // Stop or closing the window during the last trial: that trial ends without looking at the token again, so check here.
+            if (_disposed || _detectCts.IsCancellationRequested) { if (!_disposed) Status = "Cancelled."; return; }
             if (IsJoined) return; // joined from another place while detecting (not possible today, but never open a port a join holds)
         }
         else baud = int.Parse(SelectedBaud);
@@ -245,12 +268,18 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
             Directory.CreateDirectory(dir);
             _recordPath = Path.Combine(dir, $"capture-{DateTime.Now:yyyyMMdd-HHmmss}.bin");
             var capture = _capture = new MstpPortCapture(port, _monitor!, _recordPath);
-            capture.Failed += msg => UiThread.Invoke(() =>
+            capture.Failed += msg =>
             {
-                if (!ReferenceEquals(_capture, capture)) return; // a listen already stopped
-                Status = msg + $" This listen is not used to join.";
-                StopListening(interrupted: true);
-            });
+                // Recorded here, on the reader's thread: a stop (for a join) may be closing this capture right now and would not see
+                // a failure that is still waiting for the UI thread. Posted, never Invoke: the stop waits for this thread to end.
+                Volatile.Write(ref _failedCapture, capture);
+                UiThread.Post(() =>
+                {
+                    if (!ReferenceEquals(_capture, capture)) return; // that stop already marked the listen interrupted
+                    Status = msg + $" This listen is not used to join.";
+                    StopListening(interrupted: true);
+                });
+            };
             capture.Start();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -288,8 +317,10 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
     private void StopListening(bool interrupted = false)
     {
         _timer.Stop();
-        _capture?.Dispose();
+        var closing = _capture;
+        closing?.Dispose(); // returns once the read loop has ended (or given up waiting) and the port is closed
         _capture = null;
+        if (closing is not null && ReferenceEquals(Volatile.Read(ref _failedCapture), closing)) interrupted = true;
         var now = DateTimeOffset.UtcNow;
         if (_listen.IsListening && _monitor is not null)
         {
@@ -304,7 +335,8 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
         UpdateJoinOffer();
     }
 
-    private bool CanOpenOther() => !IsListening && !IsDetecting && !IsJoining;
+    // Not while joined either: the Demo or a recording would replace the picture of the trunk BACprobe is transmitting on.
+    private bool CanOpenOther() => !IsListening && !IsDetecting && !IsJoining && !IsJoined;
 
     [RelayCommand(CanExecute = nameof(CanOpenOther))]
     private void OpenRecording()
@@ -498,6 +530,8 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsIdle));
         OnPropertyChanged(nameof(CanEditMac));
         StartCommand.NotifyCanExecuteChanged();
+        OpenRecordingCommand.NotifyCanExecuteChanged();
+        LoadDemoCommand.NotifyCanExecuteChanged();
         if (_monitor is not null) Summary = SummaryPrefix + (_lastSnapshot?.Summary ?? "");
         UpdateMode();
         UpdateJoinOffer();
@@ -563,6 +597,8 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
     }
 
     private byte? _agreedMac;
+    private MstpPortCapture? _failedCapture;
+    private bool _disposed;
     private readonly MstpRecentTraffic _recent = new();
     private string? _lostText;
 
@@ -617,6 +653,12 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
         {
             // 1. Let the port go. StopListening returns once the read loop has ended and the port is closed.
             if (_listen.IsListening) StopListening();
+            if (_listen.Interrupted)
+            {
+                Status = $"Not joining: the adapter stopped answering just as the listen was handed over. Nothing was sent, and {port} is closed. " +
+                         "Likely cause: it was unplugged or its cable came loose. Next step: plug it back in, press Refresh, then Start listening again.";
+                return;
+            }
             _listen = _listen with { Spent = true }; // from here on BACprobe may be on the trunk: this listen says nothing about it any more
             UpdateMode();
             Status = $"Stopped listening to free {port}. Checking the trunk once more before joining...";
@@ -654,6 +696,7 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         _timer.Stop();
         _joinTimer.Stop();
         _detectCts?.Cancel();
