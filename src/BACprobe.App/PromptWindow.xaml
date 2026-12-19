@@ -19,7 +19,7 @@
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <TextBlock Grid.Row="0" Text="{Binding Headline}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
+    <TextBlock Grid.Row="0" Text="{Binding Headline}" Style="{DynamicResource SubtitleTextBlockStyle}" TextWrapping="Wrap" />
 
     <!-- The details to check, as label / value rows -->
     <ItemsControl Grid.Row="1" ItemsSource="{Binding Facts}" Margin="0,16,0,0" Grid.IsSharedSizeScope="True"

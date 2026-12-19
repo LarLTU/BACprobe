@@ -85,6 +85,9 @@ public sealed partial class MultiTrendViewModel : ObservableObject, IDisposable
     public int SampleCount => Trend.Series.Count == 0 ? 0 : Trend.Series[0].Trend.Count;
 
     public string Title => $"Chart - {_rows.Count} {_what}";
+
+    /// <summary>The window's heading.</summary>
+    public string Heading => $"Chart of {_rows.Count} {_what}";
     public string Explanation => Trend.SharedAxis
         ? "All these points have the same units, so they share one scale."
         : "These points have different units, so each line is drawn across its own range (0-100 %). Hover to read the real values.";

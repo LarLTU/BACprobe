@@ -109,6 +109,9 @@ public sealed partial class WatchViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _status = "";
     [ObservableProperty] private WatchRow? _selectedRow;
 
+    /// <summary>The line over the list when no point is on it (Core EmptyListText); the filter box speaks for itself.</summary>
+    [ObservableProperty] private string _emptyText = "";
+
     // Looked up each time, not copied when the window opened: a window opened while the scan was still reading device names, and
     // kept open (a second Watch list press brings it forward), picks the names up on Refresh.
     private string NameOf(uint device) => _names(device) is { } n && n != "-" ? n : $"device {device}";
@@ -120,9 +123,10 @@ public sealed partial class WatchViewModel : ObservableObject, IDisposable
         Rows.Clear();
         DeviceStatuses.Clear();
         foreach (var e in _list.Items) Rows.Add(new WatchRow(e, NameOf(e.Device)));
+        EmptyText = EmptyListText.Watch(Rows.Count);
         if (Rows.Count == 0)
         {
-            Status = "The watch list is empty. Select a point in the main window and press Watch (or right-click it) to add it.";
+            Status = ""; // the line over the empty list says what to do
             return;
         }
 
@@ -209,6 +213,12 @@ public sealed partial class WatchViewModel : ObservableObject, IDisposable
     public void NoteListChanges()
     {
         if (_list.ChangedSince(Rows.Select(r => r.Entry)) is { } changed) Status = changed;
+        // Opened empty and points added since: the status says press Refresh, so the empty-list line must not say "no points".
+        if (Rows.Count == 0)
+        {
+            EmptyText = EmptyListText.Watch(_list.Items.Count);
+            if (_list.Items.Count == 0) Status = ""; // added and taken off again: no "press Refresh" left under "no points"
+        }
     }
 
     public void Dispose() => Stop();

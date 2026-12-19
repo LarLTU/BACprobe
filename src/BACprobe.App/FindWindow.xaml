@@ -4,28 +4,35 @@
         xmlns:app="clr-namespace:BACprobe.App"
         Title="Find a point" Icon="Assets/app.ico" Width="1000" Height="620" MinWidth="700" MinHeight="360"
         WindowStartupLocation="CenterOwner">
-  <Grid Margin="20">
+  <Grid Margin="20,16">
     <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <DockPanel Grid.Row="0">
-      <Button DockPanel.Dock="Right" Content="Ask the network" Padding="14,6" Margin="10,0,0,0" Command="{Binding AskNetworkCommand}"
+    <StackPanel Grid.Row="0" Margin="0,0,0,12">
+      <TextBlock Text="Find a point" Style="{DynamicResource SubtitleTextBlockStyle}" />
+      <TextBlock Text="Search the points of every device BACprobe has read. Double-click a result to go to it in the main window."
+                 Style="{StaticResource ToolDescriptionStyle}" />
+    </StackPanel>
+
+    <DockPanel Grid.Row="1">
+      <Button DockPanel.Dock="Right" Content="Ask the network" Padding="14,4" Margin="10,0,0,0" Command="{Binding AskNetworkCommand}"
               AutomationProperties.Name="Ask the network"
               ToolTip="Who-Has: ask every device whether it has a point with exactly this name (or this object, e.g. ai:1), without reading them all. Reaches this subnet and routed networks, not other subnets through a BBMD." />
-      <Button DockPanel.Dock="Right" Content="Read all devices" Padding="14,6" Margin="10,0,0,0"
+      <Button DockPanel.Dock="Right" Content="Read all devices" Padding="14,4" Margin="10,0,0,0"
               Command="{Binding ReadAllCommand}"
               ToolTip="Read every device's point list so the search covers the whole site. Devices you have already opened are included without this." />
       <TextBox x:Name="QueryBox" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" FontSize="16" Padding="8,6"
                AutomationProperties.Name="Search points"
                ToolTip="Every word must match the point's name, description, type, units, value or device name. Quote a phrase: &quot;supply fan&quot;. Filters, alone or with words: is:overridden, is:fault, is:alarm, is:oos (out of service), is:problem (any of fault, alarm or out of service)." />
     </DockPanel>
-    <TextBlock Grid.Row="1" Text="Examples:  zone temp    &quot;supply fan&quot;    damper is:overridden    is:problem    temp is:fault" Opacity="0.6" Margin="2,6,0,10" />
+    <TextBlock Grid.Row="2" Text="Examples:  zone temp    &quot;supply fan&quot;    damper is:overridden    is:problem    temp is:fault" Opacity="0.6" Margin="2,6,0,10" />
 
-    <DataGrid Grid.Row="2" x:Name="ResultsGrid" ItemsSource="{Binding Results}" SelectedItem="{Binding Selected}"
+    <DataGrid Grid.Row="3" x:Name="ResultsGrid" ItemsSource="{Binding Results}" SelectedItem="{Binding Selected}"
               AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
               HeadersVisibility="Column" GridLinesVisibility="Horizontal" MouseDoubleClick="OnResultDoubleClick" KeyDown="OnResultKeyDown">
       <DataGrid.Columns>
@@ -53,9 +60,10 @@
         <DataGridTextColumn Header="Description" Binding="{Binding Description}" Width="*" />
       </DataGrid.Columns>
     </DataGrid>
+    <TextBlock Grid.Row="3" Text="{Binding EmptyText}" Style="{StaticResource EmptyListStyle}" />
 
-    <DockPanel Grid.Row="3" Margin="0,10,0,0">
-      <Button DockPanel.Dock="Right" Content="Go to point" Padding="14,6" Margin="10,0,0,0" Click="OnGoToClick"
+    <DockPanel Grid.Row="4" Margin="0,10,0,0">
+      <Button DockPanel.Dock="Right" Content="Go to point" Padding="14,4" Margin="10,0,0,0" Click="OnGoToClick"
               AutomationProperties.Name="Go to point" ToolTip="Select this point in the main window (or double-click a result)." />
       <TextBlock Text="{Binding Status}" TextWrapping="Wrap" VerticalAlignment="Center" />
     </DockPanel>

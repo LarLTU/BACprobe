@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.IO.BACnet;
 using BACprobe.Core.Alarms;
 using BACprobe.Core.Discovery;
+using BACprobe.Core.Display;
 using BACprobe.Core.Writing;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -139,6 +140,15 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private string _summary = "";
     [ObservableProperty] private string _status = "";
+
+    /// <summary>The line over an empty list: reading, no alarms, all acknowledged, nothing readable (Core EmptyListText).</summary>
+    [ObservableProperty] private string _emptyText = "";
+
+    private bool _readFailed;
+    private bool _reading; // not IsBusy: that also covers turning Live on or off, which reads no alarms
+
+    private void UpdateEmptyText() => EmptyText = EmptyListText.Alarms(_reading, _readFailed,
+        _results.Count(r => r.Error is null), _results.Count(r => r.Error is not null), _results.Sum(r => r.Events.Count), Rows.Count);
     [ObservableProperty] private bool _unackedOnly;
     [ObservableProperty] private string _detail = "Select an alarm to see what it means and what to do.";
 
@@ -183,6 +193,9 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
         Findings.Clear();
         OnPropertyChanged(nameof(HasFindings));
         Summary = "";
+        _readFailed = false;
+        _reading = true;
+        UpdateEmptyText();
         Status = $"Asking {_devices.Count} device(s) for their alarms...";
         try
         {
@@ -204,9 +217,15 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
+            _readFailed = true;
             Status = $"Could not read the alarms: {ex.Message} Likely cause: the connection was closed. Next step: Scan again in the main window, then Refresh.";
         }
-        finally { IsBusy = false; }
+        finally
+        {
+            IsBusy = false;
+            _reading = false;
+            UpdateEmptyText();
+        }
     }
 
     private bool CanRefresh() => !IsBusy;
@@ -238,6 +257,7 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
         SelectedRow = keep is null ? null
             : Rows.FirstOrDefault(r => r.Event.Device.InstanceId == keep.Device.InstanceId && r.Event.Point.Equals(keep.Point) && Filter.Passes(r));
         Summary = AlarmCheck.Summarise(_results);
+        UpdateEmptyText();
         Findings.Clear();
         foreach (var f in AlarmCheck.Findings(_results)) Findings.Add(new FindingRow(f));
         OnPropertyChanged(nameof(HasFindings));

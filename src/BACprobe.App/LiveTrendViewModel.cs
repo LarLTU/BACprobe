@@ -46,9 +46,11 @@ public sealed partial class LiveTrendViewModel : ObservableObject, IDisposable
 
     public string Title => $"Live trend - {PointName} - {_deviceName}";
 
-    public string Heading =>
-        $"{PointName} on {_deviceName} (device {_deviceInstance}). Sampled by BACprobe while this window is open; " +
-        "nothing is saved on the controller, and closing the window discards the samples (Export keeps them).";
+    /// <summary>The window's heading: the point and the device it is on.</summary>
+    public string Heading => $"{PointName} on {_deviceName} (device {_deviceInstance})";
+
+    public static string Description =>
+        "Sampled by BACprobe while this window is open. Nothing is saved on the controller; closing the window discards the samples (Export keeps them).";
 
     public IReadOnlyList<int> Intervals { get; } = [1, 2, 5, 10, 30, 60];
 
