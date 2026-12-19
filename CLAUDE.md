@@ -185,7 +185,7 @@ screen (window sizes in XAML are DIPs for 100% scaling). The work area is ONE mo
 else wherever Windows put the window; Apply guesses from the active window (the owner is not set yet in the constructor) and Loaded checks again.
 The arithmetic is `Core/Display/ScreenFit` (pure, tested). Only tested on a single monitor. Fluent style keys used: AccentButtonStyle, SubtitleTextBlockStyle, BodyStrongTextBlockStyle, CaptionTextBlockStyle,
 SolidBackgroundFillColorTertiaryBrush, SurfaceStrokeColorFlyoutBrush, TextFillColorSecondaryBrush. Checked by driving the app with UI Automation at 1366×728 DIP in light and
-dark against the simulator. Phase B (tool-window polish) is done except the MS/TP windows, which the MS/TP front-door rework owns: see "Tool window layout".
+dark against the simulator. Phase B (tool-window polish) is done except the MS/TP window, which does not follow "Tool window layout" yet (a follow-up: at 1038x547 its lists are already tight).
 
 Meaning colours (Dec 2026; checked in the app against `simulate --first 7651 --devices 3 --faults --stuck --differ --dup --skew 30` with a
 scratch startup hook at 1093x580 and 1366x728 DIP (tool windows 1038x547), light and dark; not on real hardware): one meaning per colour, in
@@ -531,8 +531,8 @@ overwrite the status when a reset closed the chart during the question, and a se
 not reach a window that was not in the foreground); closing by WM_CLOSE and re-pressing opened a fresh window, and the close path is the same.
 
 Tool window layout (Dec 2026, UI redesign phase B; checked in the app against `simulate --first 7801 --devices 3 --faults --differ --objects 40 --bbmd
---bbmd-port 47941 --bbmd-peer` at 1038x547 DIP, light and dark, read-only on; not on real hardware; the MS/TP monitor and MS/TP connect windows were left
-alone because the MS/TP front-door rework is rewriting them). Every tool window (Find, Watch list, Compare, Alarms, Trend, Live trend, Chart, Check device,
+--bbmd-port 47941 --bbmd-peer` at 1038x547 DIP, light and dark, read-only on; not on real hardware; the MS/TP window was left
+alone while the MS/TP front-door rework rewrote it, and has not been converted yet). Every tool window (Find, Watch list, Compare, Alarms, Trend, Live trend, Chart, Check device,
 Check BBMD, Lessons, Keyboard shortcuts) follows the keyboard shortcuts window, which looked best. The rule for a new window:
 - Margin 20,16. Header first: a `SubtitleTextBlockStyle` heading, then ONE short line (`ToolDescriptionStyle` in App.xaml: Fluent's
   `TextFillColorSecondaryBrush`, wrapping) saying what the window is and what to do. The heading is the tool's name ("Alarms", "Check device"),
