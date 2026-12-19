@@ -34,9 +34,11 @@
     </WrapPanel>
 
     <!-- What the window is showing: listen only, the demo, a saved capture, joining, joined. Said in words; the colour only backs it up. -->
-    <Border DockPanel.Dock="Top" Margin="0,10,0,0" Padding="10,6" CornerRadius="4" BorderThickness="1">
+    <Border DockPanel.Dock="Top" Margin="0,10,0,0" Padding="10,6" CornerRadius="4">
       <Border.Style>
         <Style TargetType="Border">
+          <!-- In the style, not on the element: a local value would win over the Demo trigger's thicker border. -->
+          <Setter Property="BorderThickness" Value="1" />
           <Setter Property="Background" Value="{DynamicResource SuccessBackgroundBrush}" />
           <Setter Property="BorderBrush" Value="Transparent" />
           <Style.Triggers>

@@ -32,6 +32,14 @@ public partial class MstpWindow : Window, IToolWindow
             if (viewModel.Paused || LogGrid.Items.Count == 0) return;
             LogGrid.ScrollIntoView(LogGrid.Items[^1]);
         };
+        // The title bar's close button follows the Esc rule for a hand-over: the window stays until the join has started or been refused,
+        // so the tech never loses sight of a join that is still going ahead.
+        Closing += (_, e) =>
+        {
+            if (!_vm.IsJoining) return;
+            e.Cancel = true;
+            _vm.Status = "Joining: the window stays open until the join has started or been refused. It takes a few seconds.";
+        };
         Closed += (_, _) => viewModel.Dispose(); // stops a listen; a join (held by the main window) stays
     }
 

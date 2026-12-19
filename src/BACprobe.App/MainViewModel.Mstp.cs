@@ -50,6 +50,9 @@ public sealed partial class MainViewModel : IMstpJoinHost
 
     string? IMstpJoinHost.WhyCannotJoinNow()
     {
+        if (_mstpLostText is not null)
+            return "The adapter was lost and BACprobe is still closing that connection (anything that was using it has to give up first). Nothing was sent. " +
+                   "Next step: wait a few seconds, until the MS/TP window says Listening only, then listen again and join.";
         if (IsMstpConnected)
             return "BACprobe is already on an MS/TP trunk. Next step: press Leave the trunk first if you want to join another one.";
         if (!CanConnectMstp())
@@ -108,6 +111,12 @@ public sealed partial class MainViewModel : IMstpJoinHost
         if (!await ResolveOverridesAsync()) // joining replaces the current connection
             return Status = "Not joined: you chose to go back when asked about this session's overrides. Nothing was sent on the trunk. " +
                             "Next step: listen again in the MS/TP window, then join when ready.";
+        // The override questions and releases take time, and the main window stays usable meanwhile: a scan, export or job open
+        // started then must not have its connection replaced under it.
+        if (IsMstpConnected || !CanConnectMstp())
+            return Status = ((IMstpJoinHost)this).WhyCannotJoinNow() ?? "Not joining right now. Nothing was sent. Next step: try again.";
+        if (choice.Plan.IsExpired(DateTimeOffset.UtcNow))
+            return Status = choice.Plan.ExpiredText(DateTimeOffset.UtcNow);
 
         IsScanning = true;
         BeginNewConnection();
@@ -132,7 +141,14 @@ public sealed partial class MainViewModel : IMstpJoinHost
             BbmdStatus = "";
             _connectionBbmd = null;
             SetMstp(choice);
-            await DiscoverMstpAsync(svc, low, high);
+            try { await DiscoverMstpAsync(svc, low, high); }
+            catch (Exception ex) when (ex is not MstpJoinRefusedException)
+            {
+                // Joined: BACprobe IS on the trunk, so this must not say "nothing was sent".
+                Status = _mstpLostText ?? $"Joined the trunk on {choice.Port} as master MAC {choice.Plan.Mac}, but finding the devices failed: {ex.Message} " +
+                         "Likely cause: the devices did not answer in time, or the adapter is struggling. BACprobe is still on the trunk. " +
+                         "Next step: press Scan (F5) to ask again, or Leave the trunk (MS/TP window or Tools > Leave MS/TP trunk) before unplugging the adapter.";
+            }
         }
         catch (MstpJoinRefusedException ex)
         {

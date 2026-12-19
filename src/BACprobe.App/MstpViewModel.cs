@@ -166,6 +166,7 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
     public IAsyncRelayCommand? LeaveCommand => _host?.LeaveCommand;
 
     partial void OnMacTextChanged(string value) => UpdateJoinOffer();
+    partial void OnIsDetectingChanged(bool value) => UpdateJoinOffer();
 
     // The adapters' latency timers come from the registry: read once, off the UI thread, and again only after Refresh (and fresh at a join).
     private IReadOnlyList<FtdiLatency>? _latencies;
@@ -207,6 +208,9 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
     private async Task StartAsync()
     {
         var port = SelectedPort!;
+        // From here the old listen no longer counts: while the baud is found, the port is in use and Join must not be offered.
+        _listen = MstpListenState.Nothing;
+        UpdateJoinOffer();
         int baud;
         if (SelectedBaud == AutoBaud)
         {
@@ -261,6 +265,7 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
             return;
         }
         _listen = MstpListenState.LiveFrom(port, baud, DateTimeOffset.UtcNow);
+        _recent.Restart(_listen.StartedAt);
         IsListening = true;
         HasCapture = true;
         Status = $"Listening on {port} at {baud} baud. Nothing is transmitted.";
@@ -285,7 +290,13 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
         _timer.Stop();
         _capture?.Dispose();
         _capture = null;
-        _listen = _listen.Stop(DateTimeOffset.UtcNow);
+        var now = DateTimeOffset.UtcNow;
+        if (_listen.IsListening && _monitor is not null)
+        {
+            var last = _monitor.Snapshot();
+            _recent.Add(now, last.Frames, last.Errors);
+        }
+        _listen = _listen.Stop(now);
         if (interrupted) _listen = _listen with { Interrupted = true };
         IsListening = false;
         Refresh(force: true);
@@ -395,6 +406,7 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
     {
         if (_monitor is null) return;
         var snap = _lastSnapshot = _monitor.Snapshot();
+        if (_listen.IsListening) _recent.Add(DateTimeOffset.UtcNow, snap.Frames, snap.Errors); // only while the port is open: later refreshes add no new frames
         Summary = SummaryPrefix + snap.Summary;
 
         SyncNodes(snap.Nodes);
@@ -528,7 +540,7 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
             SyncJoinNotes([]);
             return;
         }
-        var offer = _offer = MstpJoinOffer.Evaluate(_listen, _lastSnapshot, MacText, LatencyFor(_listen.Port), DateTimeOffset.UtcNow);
+        var offer = _offer = MstpJoinOffer.Evaluate(_listen, _lastSnapshot, _recent.Latest, MacText, LatencyFor(_listen.Port), DateTimeOffset.UtcNow);
         JoinVerdict = _host is null ? "Joining is not available from here." : offer.Verdict;
         JoinVerdictMeaning = offer.CanJoin ? Meaning.Ok
             : offer.Plan is { CanJoin: false } ? Meaning.Fault
@@ -538,15 +550,20 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
         SyncJoinNotes(offer.Plan?.Notes ?? []);
     }
 
+    private IReadOnlyList<NetworkFinding> _shownJoinNotes = [];
+
     private void SyncJoinNotes(IReadOnlyList<NetworkFinding> notes)
     {
-        if (JoinNotes.Count == notes.Count && JoinNotes.Select(n => (n.Title, n.Severity)).SequenceEqual(notes.Select(n => (n.Title, n.Severity)))) return;
+        // Whole findings compared: a note's detail (the first-turn poll count, for one) can change while its title stays.
+        if (_shownJoinNotes.SequenceEqual(notes)) return;
+        _shownJoinNotes = notes;
         JoinNotes.Clear();
         foreach (var n in notes) JoinNotes.Add(new FindingRow(n));
         OnPropertyChanged(nameof(HasJoinNotes));
     }
 
     private byte? _agreedMac;
+    private readonly MstpRecentTraffic _recent = new();
     private string? _lostText;
 
     /// <summary>
@@ -556,6 +573,11 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
     {
         UpdateJoinOffer();
         if (_host is null) return null;
+        if (IsDetecting || IsJoining)
+        {
+            Status = "Not now: the adapter's port is busy (finding the baud rate, or a join is starting). Nothing was sent.";
+            return null;
+        }
         if (_host.WhyCannotJoinNow() is { } why)
         {
             Status = why;
@@ -582,7 +604,7 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
     public async Task HandOverAsync(MstpConnectChoice agreed)
     {
         if (_host is null) return;
-        if (_listen.Kind != MstpListenKind.Live || _listen.Spent || _listen.Interrupted || _listen.Port != agreed.Port || _listen.Baud != agreed.Baud)
+        if (IsDetecting || IsJoining || _listen.Kind != MstpListenKind.Live || _listen.Spent || _listen.Interrupted || _listen.Port != agreed.Port || _listen.Baud != agreed.Baud)
         {
             Status = "Not joining: the listen ended or changed while you were confirming. Nothing was sent. Next step: press Start listening, then join again.";
             UpdateJoinOffer();
@@ -606,7 +628,7 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
             if (_monitor is null) throw new InvalidOperationException("The listen's results are gone.");
             var now = DateTimeOffset.UtcNow;
             var final = MstpJoinPlanner.Plan(_monitor.Snapshot(), agreed.Baud, _agreedMac, latency, _listen.SurveyedAt(now));
-            if (MstpJoinOffer.ConfirmHandover(agreed.Plan, final, port, now) is { } no)
+            if (MstpJoinOffer.ConfirmHandover(agreed.Plan, final, _recent.Latest, port, now) is { } no)
             {
                 Status = no;
                 return;

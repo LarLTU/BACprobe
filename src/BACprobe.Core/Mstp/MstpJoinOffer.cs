@@ -36,6 +36,43 @@ public sealed record MstpListenState(MstpListenKind Kind, string? Port, int Baud
     public MstpListenState Stop(DateTimeOffset at) => IsListening ? this with { StoppedAt = at } : this;
 }
 
+/// <summary>Good and damaged frames heard over the last part of a listen, and how long that part was.</summary>
+public sealed record MstpRecent(int Frames, int Errors, TimeSpan Span);
+
+/// <summary>
+/// The frame counts of a listen over time, so a join is judged on how the trunk sounds NOW as well as over the whole listen: after a
+/// long clean listen the totals still look healthy when the cable comes off the adapter or a noise burst starts. Fed with the
+/// snapshot's running totals; a sample is dropped once a newer one is at least <see cref="Window"/> old.
+/// Not thread-safe: the window feeds and reads it on its UI thread.
+/// </summary>
+public sealed class MstpRecentTraffic
+{
+    /// <summary>How far back "recent" reaches: the same as the shortest listen a join is judged on.</summary>
+    public static readonly TimeSpan Window = TimeSpan.FromSeconds(15);
+
+    private readonly List<(DateTimeOffset At, int Frames, int Errors)> _samples = [];
+
+    /// <summary>Start again (a new listen): the listen's start counts as a sample of nothing heard.</summary>
+    public void Restart(DateTimeOffset startedAt)
+    {
+        _samples.Clear();
+        _samples.Add((startedAt, 0, 0));
+    }
+
+    public void Add(DateTimeOffset at, int frames, int errors)
+    {
+        if (_samples.Count > 0 && at < _samples[^1].At) return; // the clock went back: keep what we have
+        _samples.Add((at, frames, errors));
+        // Keep exactly one sample at or before (latest - Window): the baseline the recent counts are measured from.
+        while (_samples.Count > 2 && _samples[1].At <= at - Window) _samples.RemoveAt(0);
+    }
+
+    /// <summary>What was heard between the baseline and the latest sample; null before two samples exist.</summary>
+    public MstpRecent? Latest => _samples.Count < 2
+        ? null
+        : new MstpRecent(_samples[^1].Frames - _samples[0].Frames, _samples[^1].Errors - _samples[0].Errors, _samples[^1].At - _samples[0].At);
+}
+
 /// <summary>
 /// Whether the MS/TP window may offer "Join the trunk", and the one-line verdict it shows. Joining TRANSMITS, so it is offered only
 /// from a live listen of at least <see cref="MinListen"/> that <see cref="MstpJoinPlanner"/> says is safe and that is not too old
@@ -66,7 +103,7 @@ public sealed record MstpJoinOffer(bool CanJoin, string Verdict, MstpJoinPlan? P
         return false;
     }
 
-    public static MstpJoinOffer Evaluate(MstpListenState listen, MstpSnapshot? snapshot, string? macText, int? latencyMs, DateTimeOffset now)
+    public static MstpJoinOffer Evaluate(MstpListenState listen, MstpSnapshot? snapshot, MstpRecent? recent, string? macText, int? latencyMs, DateTimeOffset now)
     {
         switch (listen.Kind)
         {
@@ -97,6 +134,8 @@ public sealed record MstpJoinOffer(bool CanJoin, string Verdict, MstpJoinPlan? P
                   "Next step: press Start listening again.");
 
         if (!TryParseMac(macText, out var mac, out var macError)) return No(macError!);
+        if (RecentProblem(recent) is { } quiet)
+            return No($"Not safe to join, so nothing will be sent: {quiet}. Next step: check the adapter's connection to the trunk, then press Start listening again.");
 
         var plan = MstpJoinPlanner.Plan(snapshot, listen.Baud, mac, latencyMs, listen.SurveyedAt(now));
         if (!plan.CanJoin)
@@ -108,18 +147,49 @@ public sealed record MstpJoinOffer(bool CanJoin, string Verdict, MstpJoinPlan? P
     }
 
     /// <summary>
+    /// Null when the last <see cref="MstpRecentTraffic.Window"/> of the listen sounds like a working trunk: at least
+    /// <see cref="MstpJoinPlanner.MinFramesHeard"/> good frames and damaged frames under <see cref="MstpJoinPlanner.RefuseErrorRate"/>,
+    /// the planner's own limits. Otherwise what is wrong, as a clause. Unknown (no samples yet) counts as wrong.
+    /// </summary>
+    public static string? RecentProblem(MstpRecent? recent)
+    {
+        var window = $"{MstpRecentTraffic.Window.TotalSeconds:0} s";
+        if (recent is null || recent.Span < MstpRecentTraffic.Window - TimeSpan.FromSeconds(1))
+            return $"BACprobe has not yet heard the last {window} of this listen";
+        if (recent.Frames < MstpJoinPlanner.MinFramesHeard)
+            return $"only {recent.Frames} good frames in the last {window} of the listen ({MstpJoinPlanner.MinFramesHeard} needed): the trunk went quiet, " +
+                   "or the adapter's wires came off the trunk";
+        var total = recent.Frames + recent.Errors;
+        if ((double)recent.Errors / total >= MstpJoinPlanner.RefuseErrorRate)
+            return $"{recent.Errors} of {total} frames were damaged in the last {window} of the listen: the trunk got noisy, " +
+                   "or the adapter's wiring is loose";
+        return null;
+    }
+
+    /// <summary>
     /// After JOIN was typed and the listen stopped (the port is closed): may BACprobe go ahead with <paramref name="final"/>, the plan
     /// made from everything heard up to that moment? Null = yes. Otherwise the reason, with likely cause and next step. The tech agreed
-    /// to <paramref name="agreed"/>: the final plan must still allow joining with the same MAC and Max_Master, and the agreed one must not
-    /// be too old (typing JOIN can take a while).
+    /// to <paramref name="agreed"/>: the final plan must still allow joining with the same MAC and Max_Master, the last moments of the
+    /// listen (<paramref name="recent"/>) must still sound like a working trunk, and the agreed plan must not be too old (typing JOIN
+    /// can take a while).
     /// </summary>
-    public static string? ConfirmHandover(MstpJoinPlan agreed, MstpJoinPlan final, string port, DateTimeOffset now)
+    public static string? ConfirmHandover(MstpJoinPlan agreed, MstpJoinPlan final, MstpRecent? recent, string port, DateTimeOffset now)
     {
         const string after = " Nothing was sent, and the adapter has been let go.";
-        if (agreed.IsExpired(now)) return agreed.ExpiredText(now);
+        if (agreed.IsExpired(now))
+        {
+            var age = now - agreed.SurveyedAt;
+            var ageText = age.TotalMinutes >= 2 ? $"{age.TotalMinutes:0} minutes" : $"{age.TotalSeconds:0} seconds";
+            return $"Not joining: what you agreed to was worked out {ageText} ago, and a listen is only trusted for {MstpJoinPlan.ValidFor.TotalMinutes:0} minutes.{after} " +
+                   "Likely cause: the JOIN prompt was open that long, or the listen had already stopped a while before. " +
+                   $"Next step: press Start listening on {port}, then join straight after.";
+        }
+        if (RecentProblem(recent) is { } quiet)
+            return $"Not joining: {quiet}.{after} Next step: check the adapter's connection to the trunk, then press Start listening on {port} again.";
         if (!final.CanJoin)
-            return $"Not joining: the trunk changed while you were confirming ({final.Refusals[0].Title}).{after} " +
-                   $"Likely cause: something on the trunk changed in the last moments of the listen. Next step: press Start listening on {port}, read the reasons under \"If you join\", then decide again.";
+            return $"Not joining: the last check before joining found a reason not to ({final.Refusals[0].Title}).{after} " +
+                   "Likely cause: something on the trunk changed in the last moments of the listen, or the adapter's latency timer could only be read then. " +
+                   $"Next step: press Start listening on {port}, read the reasons under \"If you join\", then decide again.";
         if (final.Mac != agreed.Mac)
             return $"Not joining: you agreed to MAC {agreed.Mac}, but by the end of the listen BACprobe would have used MAC {final.Mac}.{after} " +
                    $"Likely cause: a device started using MAC {agreed.Mac} while you were confirming. Next step: press Start listening on {port}, then join again with the new address.";
