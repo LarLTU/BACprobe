@@ -81,6 +81,9 @@ public sealed partial class FindViewModel(
     [ObservableProperty] private string _status = "";
     [ObservableProperty] private FindRow? _selected;
 
+    /// <summary>The line over an empty result list: before a search, no match, or a Who-Has nobody answered (Core EmptyListText).</summary>
+    [ObservableProperty] private string _emptyText = "";
+
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ReadAllCommand), nameof(AskNetworkCommand))]
     private bool _isBusy;
@@ -100,10 +103,12 @@ public sealed partial class FindViewModel(
 
         var scope = $"{points} points on {index.Count} device(s)";
         var hint = unread > 0 ? $" {unread} device(s) have not been read yet: click \"Read all devices\" to include them." : "";
+        EmptyText = EmptyListText.Find(!string.IsNullOrWhiteSpace(Query), Results.Count, points, unread, askedNetwork: false);
+        // With no results the line over the list says what to do (and names Read all devices); the status keeps the scope.
         Status = string.IsNullOrWhiteSpace(Query)
-            ? $"Type words to find points. Searching {scope}.{hint}"
+            ? $"Searching {scope}."
             : hits.Count == 0
-                ? $"No points match. Searched {scope}.{hint}"
+                ? $"Searched {scope}."
                 : $"{(hits.Count > MaxShown ? $"{MaxShown}+" : hits.Count.ToString())} match(es). Searched {scope}.{hint}";
     }
 
@@ -132,6 +137,7 @@ public sealed partial class FindViewModel(
             var replies = await askNetwork!(name, id);
             Results.Clear();
             foreach (var r in replies) Results.Add(new FindRow(r));
+            EmptyText = EmptyListText.Find(hasQuery: true, Results.Count, pointsSearched: 0, unreadDevices: 0, askedNetwork: true);
             Status = replies.Count == 0
                 ? "No device said it has it. Likely cause: the name must match exactly (case and spaces), or the device is on another subnet " +
                   "(Who-Has does not go through a BBMD). Next step: try the object (e.g. ai:1), or Read all devices and search."

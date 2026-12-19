@@ -4,6 +4,30 @@
              xmlns:app="clr-namespace:BACprobe.App"
              StartupUri="MainWindow.xaml">
   <Application.Resources>
+    <app:TextToVisibilityConverter x:Key="TextToVis" />
+
+    <!-- Tool window header (see CLAUDE.md, "Tool window layout"): a SubtitleTextBlockStyle heading, then this one-line description
+         of what the window is and what to do. Secondary text colour, as the keyboard shortcuts window had it first. -->
+    <Style x:Key="ToolDescriptionStyle" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Margin" Value="0,2,0,0" />
+    </Style>
+
+    <!-- The line drawn over an empty list: why it is empty and what to do next (Core EmptyListText). Hidden while its text is empty;
+         clicks go through to the list. A plain TextBlock, so UI Automation reads it as text. -->
+    <Style x:Key="EmptyListStyle" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="TextAlignment" Value="Center" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="MaxWidth" Value="560" />
+      <Setter Property="Margin" Value="16,56,16,0" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+      <Setter Property="Visibility" Value="{Binding Text, RelativeSource={RelativeSource Self}, Converter={StaticResource TextToVis}}" />
+    </Style>
+
     <!-- How a finding looks everywhere (network check, BBMD check, MS/TP monitor): an implicit template, so any list of FindingRow uses it. -->
     <DataTemplate DataType="{x:Type app:FindingRow}">
       <StackPanel Margin="0,4,0,6">

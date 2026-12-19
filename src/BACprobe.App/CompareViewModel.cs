@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.IO.BACnet;
 using BACprobe.Core.Browsing;
+using BACprobe.Core.Display;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -26,7 +27,16 @@ public sealed partial class CompareViewModel : ObservableObject
         _selectedA = first ?? (devices.Count > 0 ? devices[0] : null);
         _selectedB = devices.FirstOrDefault(d => !ReferenceEquals(d, _selectedA));
         Filter = new(Rows, r => [r.Object, r.NameA, r.NameB, r.ValueA, r.ValueB, r.KindText]);
+        UpdateEmptyText();
     }
+
+    private CompareStage _stage = CompareStage.NotCompared;
+
+    /// <summary>The line over an empty point list: why it is empty and what to do (Core EmptyListText); the filter box speaks for itself.</summary>
+    [ObservableProperty] private string _emptyText = "";
+
+    private void UpdateEmptyText() =>
+        EmptyText = EmptyListText.Compare(Devices.Count, _stage, _all.Count, Rows.Count, DifferencesOnly);
 
     public IReadOnlyList<DeviceRow> Devices { get; }
     public ObservableCollection<PointCompareRow> Rows { get; } = [];
@@ -45,7 +55,7 @@ public sealed partial class CompareViewModel : ObservableObject
 
     [ObservableProperty] private bool _differencesOnly = true;
     [ObservableProperty] private bool _ignoreLiveInputs = true;
-    [ObservableProperty] private string _summary = "Pick two devices and press Compare. Nothing is written to either.";
+    [ObservableProperty] private string _summary = ""; // until a compare, the line over the empty list says what to do
     [ObservableProperty] private string _status = "";
     [ObservableProperty] private string _propertyHeader = "Select a point to compare its properties on both devices.";
 
@@ -66,18 +76,23 @@ public sealed partial class CompareViewModel : ObservableObject
         Rows.Clear();
         PropertyRows.Clear();
         Summary = "";
+        _stage = CompareStage.Reading;
+        UpdateEmptyText();
         try
         {
             var progress = new Progress<string>(s => Status = s);
             Status = $"Reading {a.Label} and {b.Label}...";
             var both = await Task.WhenAll(_getPoints(a, progress), _getPoints(b, progress)); // two devices, read at the same time
             _all = Comparison.ComparePoints(both[0], both[1]);
+            _stage = CompareStage.Compared;
             Status = $"Compared {a.Label} (A) with {b.Label} (B).";
             ApplyFilter();
         }
         catch (Exception ex)
         {
             _all = [];
+            _stage = CompareStage.Failed;
+            UpdateEmptyText();
             Summary = "";
             Status = $"Could not compare: {ex.Message} Likely cause: a device stopped answering, or you are viewing a saved job with no connection. " +
                      "Next step: close this window, Scan again, and retry.";
@@ -93,6 +108,7 @@ public sealed partial class CompareViewModel : ObservableObject
         Rows.Clear();
         foreach (var r in Comparison.Visible(_all, IgnoreLiveInputs, DifferencesOnly)) Rows.Add(r);
         Summary = _all.Count == 0 ? "" : Comparison.Summarise(_all, IgnoreLiveInputs);
+        UpdateEmptyText();
     }
 
     partial void OnSelectedRowChanged(PointCompareRow? value) => _ = LoadPropertiesAsync(value);
