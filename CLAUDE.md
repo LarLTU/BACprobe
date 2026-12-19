@@ -548,10 +548,15 @@ Check BBMD, Lessons, Keyboard shortcuts) follows the keyboard shortcuts window, 
 - Empty lists: a line drawn over the list's empty area (`EmptyListStyle` in App.xaml: centered, secondary colour, hidden while its text is
   empty, not hit-testable, a plain TextBlock so UI Automation reads it), its text from `Core/Display/EmptyListText` (pure, `EmptyListTextTests`):
   why the list is empty and what to do next, with shortcut keys from `ShortcutTable`. It says nothing when the filter box is what hides the rows
-  (the box's own "No matches. Clear the filter"), and the status line does not repeat it. Find: before a search / no match / Who-Has with no answer
-  (names Read all devices while devices are unread). Watch: no points (an empty window that missed points added since says nothing, its status
-  says press Refresh). Compare: under two devices / not compared / reading / failed / no differences ("Untick Differences only"). Alarms: reading /
-  nothing to list / all acknowledged and hidden by Not acknowledged only / no device could be asked / the read failed.
+  (the box's own "No matches. Clear the filter"), and the status line does not repeat it. A line must never claim more than BACprobe checked.
+  Find: before a search / no match / Who-Has with no answer / reading all devices; unread devices are "press Read all devices" when connected but
+  "no points saved in this job: Scan" from a saved job (offline, Read all devices can only use what the job saved; `UnreadHint`, also on the status
+  line). Watch: no points (an empty window that missed points added since says nothing, its status says press Refresh). Compare: under two
+  devices / not compared / reading / failed / no differences ("Untick Differences only") / only live inputs differ (never "the same" while
+  Set aside live inputs hides some). Alarms: reading (its own flag: IsBusy also covers Live on/off) / nothing to list / some devices could not be
+  asked (never "no device reports") / nothing waiting to be acknowledged (a device without Acked_Transitions counts as acknowledged, so not "all
+  acknowledged") / no device could be asked / the read failed. Starting a compare clears the previous pair's points, so a tick box changed during
+  the read cannot bring them back.
 - Lessons: the list's titles wrap (horizontal scrolling off), so a long title reads in full at 1038 DIP; the lesson title is BodyStrong at 18.
 - Fit: a window's row MinHeights must leave room at 1038x547 DIP for the header (a two-line description), the result line and the status: the BBMD
   check's were lowered to 110/80/64 for that. PromptWindow's headline uses `SubtitleTextBlockStyle` (same size and weight as before).

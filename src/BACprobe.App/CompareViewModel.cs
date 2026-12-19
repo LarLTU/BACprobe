@@ -36,7 +36,8 @@ public sealed partial class CompareViewModel : ObservableObject
     [ObservableProperty] private string _emptyText = "";
 
     private void UpdateEmptyText() =>
-        EmptyText = EmptyListText.Compare(Devices.Count, _stage, _all.Count, Rows.Count, DifferencesOnly);
+        EmptyText = EmptyListText.Compare(Devices.Count, _stage, _all.Count, Rows.Count, DifferencesOnly,
+            setAside: IgnoreLiveInputs ? _all.Count(r => r.IsLiveInputDifference) : 0);
 
     public IReadOnlyList<DeviceRow> Devices { get; }
     public ObservableCollection<PointCompareRow> Rows { get; } = [];
@@ -76,6 +77,7 @@ public sealed partial class CompareViewModel : ObservableObject
         Rows.Clear();
         PropertyRows.Clear();
         Summary = "";
+        _all = []; // a tick box changed during the read must not bring the previous pair's rows back
         _stage = CompareStage.Reading;
         UpdateEmptyText();
         try

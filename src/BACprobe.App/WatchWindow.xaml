@@ -57,7 +57,10 @@
 
     <StackPanel Grid.Row="3" Margin="0,10,0,0">
       <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
-      <ItemsControl ItemsSource="{Binding DeviceStatuses}" Margin="0,2,0,0" Opacity="0.8" />
+      <!-- One line per device: capped (about four lines) so twenty watched devices cannot squeeze the list out at 547 DIP -->
+      <ScrollViewer MaxHeight="84" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,2,0,0">
+        <ItemsControl ItemsSource="{Binding DeviceStatuses}" Opacity="0.8" />
+      </ScrollViewer>
     </StackPanel>
   </Grid>
 </Window>

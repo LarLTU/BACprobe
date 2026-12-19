@@ -214,7 +214,11 @@ public sealed partial class WatchViewModel : ObservableObject, IDisposable
     {
         if (_list.ChangedSince(Rows.Select(r => r.Entry)) is { } changed) Status = changed;
         // Opened empty and points added since: the status says press Refresh, so the empty-list line must not say "no points".
-        if (Rows.Count == 0) EmptyText = EmptyListText.Watch(_list.Items.Count);
+        if (Rows.Count == 0)
+        {
+            EmptyText = EmptyListText.Watch(_list.Items.Count);
+            if (_list.Items.Count == 0) Status = ""; // added and taken off again: no "press Refresh" left under "no points"
+        }
     }
 
     public void Dispose() => Stop();

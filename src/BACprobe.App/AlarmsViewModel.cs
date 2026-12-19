@@ -145,11 +145,10 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _emptyText = "";
 
     private bool _readFailed;
+    private bool _reading; // not IsBusy: that also covers turning Live on or off, which reads no alarms
 
-    private void UpdateEmptyText() => EmptyText = EmptyListText.Alarms(IsBusy, _readFailed,
+    private void UpdateEmptyText() => EmptyText = EmptyListText.Alarms(_reading, _readFailed,
         _results.Count(r => r.Error is null), _results.Count(r => r.Error is not null), _results.Sum(r => r.Events.Count), Rows.Count);
-
-    partial void OnIsBusyChanged(bool value) => UpdateEmptyText();
     [ObservableProperty] private bool _unackedOnly;
     [ObservableProperty] private string _detail = "Select an alarm to see what it means and what to do.";
 
@@ -195,6 +194,7 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasFindings));
         Summary = "";
         _readFailed = false;
+        _reading = true;
         UpdateEmptyText();
         Status = $"Asking {_devices.Count} device(s) for their alarms...";
         try
@@ -220,7 +220,12 @@ public sealed partial class AlarmsViewModel : ObservableObject, IDisposable
             _readFailed = true;
             Status = $"Could not read the alarms: {ex.Message} Likely cause: the connection was closed. Next step: Scan again in the main window, then Refresh.";
         }
-        finally { IsBusy = false; }
+        finally
+        {
+            IsBusy = false;
+            _reading = false;
+            UpdateEmptyText();
+        }
     }
 
     private bool CanRefresh() => !IsBusy;
