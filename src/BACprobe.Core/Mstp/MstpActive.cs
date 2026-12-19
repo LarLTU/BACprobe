@@ -53,11 +53,18 @@ public static class MstpActive
     /// <param name="echoNoticed">Called once, on the library's thread, if the adapter turns out to echo what BACprobe sends (handled).</param>
     public static DiscoveryService Join(string port, int baud, MstpJoinPlan plan, Action<string>? linkLost = null, Action? echoNoticed = null)
     {
-        if (!plan.CanJoin)
-            throw new MstpJoinRefusedException("Not joining: the listen said it is not safe to join this trunk. Likely cause: one of the reasons listed with the plan. " +
-                                               "Next step: fix that, listen again, and join only when the plan allows it. Nothing was transmitted.");
-        if (plan.IsExpired(DateTimeOffset.UtcNow)) throw new MstpJoinRefusedException(plan.ExpiredText(DateTimeOffset.UtcNow));
-        var guard = new MstpSerialGuard(new BacnetSerialPortTransport(port, baud), port);
+        CheckPlan(plan); // before the serial transport is even made
+        return JoinOver(new BacnetSerialPortTransport(port, baud), port, plan, linkLost, echoNoticed);
+    }
+
+    /// <summary>
+    /// <see cref="Join(string, int, MstpJoinPlan, Action{string}?, Action?)"/> over a given serial transport (tests use an in-memory wire).
+    /// Same checks; if starting fails, the connection is disposed, which closes the serial transport, so the port is free for the next try.
+    /// </summary>
+    public static DiscoveryService JoinOver(IBacnetSerialTransport serial, string port, MstpJoinPlan plan, Action<string>? linkLost = null, Action? echoNoticed = null)
+    {
+        CheckPlan(plan);
+        var guard = new MstpSerialGuard(serial, port);
         if (linkLost is not null) guard.Lost += linkLost;
         if (echoNoticed is not null) guard.EchoNoticed += echoNoticed;
         var transport = new BacnetMstpProtocolTransport(guard, plan.Mac, plan.MaxMaster, maxInfoFrames: 1);
@@ -70,8 +77,19 @@ public static class MstpActive
         catch
         {
             svc.Dispose();
+            // In case the library left the port open: closing twice is harmless, and the guard swallows port errors.
+            guard.Close();
+            guard.Dispose();
             throw;
         }
+    }
+
+    private static void CheckPlan(MstpJoinPlan plan)
+    {
+        if (!plan.CanJoin)
+            throw new MstpJoinRefusedException("Not joining: the listen said it is not safe to join this trunk. Likely cause: one of the reasons listed with the plan. " +
+                                               "Next step: fix that, listen again, and join only when the plan allows it. Nothing was transmitted.");
+        if (plan.IsExpired(DateTimeOffset.UtcNow)) throw new MstpJoinRefusedException(plan.ExpiredText(DateTimeOffset.UtcNow));
     }
 
     /// <summary>The plain-English confirmation a tech must agree to before BACprobe transmits on the trunk.</summary>
