@@ -25,9 +25,9 @@ public sealed partial class BbmdCheckViewModel(AdapterInfo adapter, BbmdTarget t
         _next = null;
     }
 
-    public string Title => $"BBMD check - {_target}";
+    public string Title => $"Check BBMD - {_target}";
 
-    public string Heading =>
+    public string Description =>
         $"Reading the tables of BBMD {_target} from {_adapter.Address} ({_adapter.Name}), and the broadcast table of every peer it lists. " +
         "Nothing on the BBMDs is changed.";
 
@@ -54,7 +54,7 @@ public sealed partial class BbmdCheckViewModel(AdapterInfo adapter, BbmdTarget t
         _adapter = adapter;
         _target = target;
         OnPropertyChanged(nameof(Title));
-        OnPropertyChanged(nameof(Heading));
+        OnPropertyChanged(nameof(Description));
         _ = CheckAsync();
     }
 

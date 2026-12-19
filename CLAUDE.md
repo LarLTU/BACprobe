@@ -185,8 +185,7 @@ screen (window sizes in XAML are DIPs for 100% scaling). The work area is ONE mo
 else wherever Windows put the window; Apply guesses from the active window (the owner is not set yet in the constructor) and Loaded checks again.
 The arithmetic is `Core/Display/ScreenFit` (pure, tested). Only tested on a single monitor. Fluent style keys used: AccentButtonStyle, SubtitleTextBlockStyle, BodyStrongTextBlockStyle, CaptionTextBlockStyle,
 SolidBackgroundFillColorTertiaryBrush, SurfaceStrokeColorFlyoutBrush, TextFillColorSecondaryBrush. Checked by driving the app with UI Automation at 1366×728 DIP in light and
-dark against the simulator. Phase B (not done): per-tool-window polish (MS/TP toolbar grouping, Lessons list wrapping, empty-state text in Watch/Compare grids, consistent
-window headers).
+dark against the simulator. Phase B (tool-window polish) is done except the MS/TP windows, which the MS/TP front-door rework owns: see "Tool window layout".
 
 Meaning colours (Dec 2026; checked in the app against `simulate --first 7651 --devices 3 --faults --stuck --differ --dup --skew 30` with a
 scratch startup hook at 1093x580 and 1366x728 DIP (tool windows 1038x547), light and dark; not on real hardware): one meaning per colour, in
@@ -530,6 +529,37 @@ replace it when it has no samples, else `MultiTrendWindow.AskReplace` asks with 
 sees what would go; the point-list chart decides before reading, asks again after the read if the open chart gathered samples meanwhile, does not
 overwrite the status when a reset closed the chart during the question, and a second press while it reads says so). Esc and Ctrl+W were NOT driven in this round (posted keys did
 not reach a window that was not in the foreground); closing by WM_CLOSE and re-pressing opened a fresh window, and the close path is the same.
+
+Tool window layout (Dec 2026, UI redesign phase B; checked in the app against `simulate --first 7801 --devices 3 --faults --differ --objects 40 --bbmd
+--bbmd-port 47941 --bbmd-peer` at 1038x547 DIP, light and dark, read-only on; not on real hardware; the MS/TP monitor and MS/TP connect windows were left
+alone because the MS/TP front-door rework is rewriting them). Every tool window (Find, Watch list, Compare, Alarms, Trend, Live trend, Chart, Check device,
+Check BBMD, Lessons, Keyboard shortcuts) follows the keyboard shortcuts window, which looked best. The rule for a new window:
+- Margin 20,16. Header first: a `SubtitleTextBlockStyle` heading, then ONE short line (`ToolDescriptionStyle` in App.xaml: Fluent's
+  `TextFillColorSecondaryBrush`, wrapping) saying what the window is and what to do. The heading is the tool's name ("Alarms", "Check device"),
+  or for a window about one point or log, that point/log and its device ("Zone Temp (Analog Input 1) on AHU-1 (device 1001)", trimmed, full text
+  in the tooltip). The window's own actions sit at the top right of the header (Refresh, Export, Check again); controls that act on a box stay
+  next to it (Find's buttons, Compare's A/B pickers).
+- Then the controls row (filter box, tick boxes), then the result line in `BodyStrongTextBlockStyle` (Compare, Alarms, trends, Check device;
+  collapsed while empty), then the content. Section headings inside (Compare's properties, BBMD tables, Alarms' "Could not check everything")
+  are `BodyStrongTextBlockStyle` too.
+- Status at the BOTTOM left, plain text colour, wrapping; window-level buttons (Go to point, Copy as text, Close) at the bottom right.
+  Buttons Padding 14,4; the window's main action may be `AccentButtonStyle` (Compare, Check device's Run).
+- Titles: "Tool" or "Tool - subject", in the words of the menu item that opens it ("Lessons", "Check BBMD - 10.0.0.5").
+- Empty lists: a line drawn over the list's empty area (`EmptyListStyle` in App.xaml: centered, secondary colour, hidden while its text is
+  empty, not hit-testable, a plain TextBlock so UI Automation reads it), its text from `Core/Display/EmptyListText` (pure, `EmptyListTextTests`):
+  why the list is empty and what to do next, with shortcut keys from `ShortcutTable`. It says nothing when the filter box is what hides the rows
+  (the box's own "No matches. Clear the filter"), and the status line does not repeat it. A line must never claim more than BACprobe checked.
+  Find: before a search / no match / Who-Has with no answer / reading all devices; unread devices are "press Read all devices" when connected but
+  "no points saved in this job: Scan" from a saved job (offline, Read all devices can only use what the job saved; `UnreadHint`, also on the status
+  line). Watch: no points (an empty window that missed points added since says nothing, its status says press Refresh). Compare: under two
+  devices / not compared / reading / failed / no differences ("Untick Differences only") / only live inputs differ (never "the same" while
+  Set aside live inputs hides some). Alarms: reading (its own flag: IsBusy also covers Live on/off) / nothing to list / some devices could not be
+  asked (never "no device reports") / nothing waiting to be acknowledged (a device without Acked_Transitions counts as acknowledged, so not "all
+  acknowledged") / no device could be asked / the read failed. Starting a compare clears the previous pair's points, so a tick box changed during
+  the read cannot bring them back.
+- Lessons: the list's titles wrap (horizontal scrolling off), so a long title reads in full at 1038 DIP; the lesson title is BodyStrong at 18.
+- Fit: a window's row MinHeights must leave room at 1038x547 DIP for the header (a two-line description), the result line and the status: the BBMD
+  check's were lowered to 110/80/64 for that. PromptWindow's headline uses `SubtitleTextBlockStyle` (same size and weight as before).
 
 Accessible names (Dec 2026; checked in the app against `simulate --first 7551 --devices 3 --faults --stuck --differ --objects 120 --bbmd --bbmd-peer`
 by UI Automation, light theme, read-only on; not with a real screen reader and not on real hardware): every row of every list, grid, tree and items

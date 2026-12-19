@@ -90,7 +90,7 @@ public sealed partial class DeviceCheckViewModel : ObservableObject, IDisposable
     private static string TitleFor(uint instance, string? name) =>
         name is { Length: > 0 } ? $"Check device - {name} ({instance})" : $"Check device - device {instance}";
 
-    public string Heading => IsMstp
+    public string Description => IsMstp
         ? "Checks one device without a full scan: a Who-Is for its number (sent to it, then to the whole trunk) and a few small reads, " +
           "one at a time to keep the trunk quiet. Nothing is written, so it also works in read-only mode."
         : "Checks one device without a full scan: ping, a Who-Is for its number (sent to it, then broadcast), and a few small timed reads. " +

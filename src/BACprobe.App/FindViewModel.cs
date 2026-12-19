@@ -71,7 +71,8 @@ public sealed partial class FindViewModel(
     Func<int> deviceCount,
     Func<IProgress<string>, Task<int>> readAllDevices,
     Func<DeviceKey, BacnetObjectId, Task> goTo,
-    Func<string?, BacnetObjectId?, Task<IReadOnlyList<IHaveReply>>>? askNetwork = null) : ObservableObject
+    Func<string?, BacnetObjectId?, Task<IReadOnlyList<IHaveReply>>>? askNetwork = null,
+    Func<bool>? isOffline = null) : ObservableObject
 {
     private const int MaxShown = 500;
 
@@ -80,6 +81,9 @@ public sealed partial class FindViewModel(
     [ObservableProperty] private string _query = "";
     [ObservableProperty] private string _status = "";
     [ObservableProperty] private FindRow? _selected;
+
+    /// <summary>The line over an empty result list: before a search, no match, or a Who-Has nobody answered (Core EmptyListText).</summary>
+    [ObservableProperty] private string _emptyText = "";
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ReadAllCommand), nameof(AskNetworkCommand))]
@@ -99,11 +103,15 @@ public sealed partial class FindViewModel(
         foreach (var h in hits.Take(MaxShown)) Results.Add(new FindRow(h));
 
         var scope = $"{points} points on {index.Count} device(s)";
-        var hint = unread > 0 ? $" {unread} device(s) have not been read yet: click \"Read all devices\" to include them." : "";
+        var offline = isOffline?.Invoke() == true;
+        var unreadHint = EmptyListText.UnreadHint(unread, offline);
+        var hint = unreadHint.Length > 0 ? " " + unreadHint : "";
+        EmptyText = EmptyListText.Find(!string.IsNullOrWhiteSpace(Query), Results.Count, points, unread, askedNetwork: false, offline: offline);
+        // With no results the line over the list says what to do (and names Read all devices); the status keeps the scope.
         Status = string.IsNullOrWhiteSpace(Query)
-            ? $"Type words to find points. Searching {scope}.{hint}"
+            ? $"Searching {scope}."
             : hits.Count == 0
-                ? $"No points match. Searched {scope}.{hint}"
+                ? $"Searched {scope}."
                 : $"{(hits.Count > MaxShown ? $"{MaxShown}+" : hits.Count.ToString())} match(es). Searched {scope}.{hint}";
     }
 
@@ -132,6 +140,7 @@ public sealed partial class FindViewModel(
             var replies = await askNetwork!(name, id);
             Results.Clear();
             foreach (var r in replies) Results.Add(new FindRow(r));
+            EmptyText = EmptyListText.Find(hasQuery: true, Results.Count, pointsSearched: 0, unreadDevices: 0, askedNetwork: true);
             Status = replies.Count == 0
                 ? "No device said it has it. Likely cause: the name must match exactly (case and spaces), or the device is on another subnet " +
                   "(Who-Has does not go through a BBMD). Next step: try the object (e.g. ai:1), or Read all devices and search."
@@ -148,11 +157,17 @@ public sealed partial class FindViewModel(
     private async Task ReadAllAsync()
     {
         IsBusy = true;
+        if (Results.Count == 0) EmptyText = EmptyListText.Find(false, 0, 0, 0, askedNetwork: false, readingAll: true);
         try
         {
             var read = await readAllDevices(new Progress<string>(m => Status = m));
             Search();
             if (read == 0) Status = "Could not read any device. Likely cause: the connection dropped. Next step: scan again.";
+        }
+        catch
+        {
+            Search(); // never leave "Reading every device's points..." over the list after a read that threw
+            throw;
         }
         finally { IsBusy = false; }
     }

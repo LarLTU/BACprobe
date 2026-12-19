@@ -48,6 +48,7 @@ public sealed partial class MainViewModel
             finally { IsExporting = false; }
         },
         goTo: GoToPointAsync,
+        isOffline: () => _svc is null,
         askNetwork: _svc is null ? null : (name, id) => _svc.WhoHasAsync(name, id, TimeSpan.FromSeconds(3)));
 
     // Each Go to point gets a number: a newer one (another double-click) takes over from one still waiting for a device to load.

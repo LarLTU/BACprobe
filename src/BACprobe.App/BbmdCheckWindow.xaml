@@ -4,21 +4,25 @@
         xmlns:app="clr-namespace:BACprobe.App"
         Title="{Binding Title}" Icon="Assets/app.ico" Width="960" Height="760" MinWidth="680" MinHeight="520"
         WindowStartupLocation="CenterOwner">
-  <Grid Margin="20">
+  <Grid Margin="20,16">
+    <!-- Row minimums fit 1038x547 DIP (a tool window on a 1366x768 laptop at 125%) with a two-line description and the status line. -->
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
-      <RowDefinition Height="2*" MinHeight="140" />
+      <RowDefinition Height="2*" MinHeight="110" />
       <RowDefinition Height="Auto" />
-      <RowDefinition Height="1.2*" MinHeight="110" />
+      <RowDefinition Height="1.2*" MinHeight="80" />
       <RowDefinition Height="Auto" />
-      <RowDefinition Height="1*" MinHeight="90" />
+      <RowDefinition Height="1*" MinHeight="64" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <DockPanel Grid.Row="0" Margin="0,0,0,10">
-      <Button DockPanel.Dock="Right" Content="Check again" Padding="14,4" Margin="12,0,0,0" VerticalAlignment="Top"
+    <DockPanel Grid.Row="0" Margin="0,0,0,12">
+      <Button DockPanel.Dock="Right" Content="Check again" Padding="14,4" Margin="16,0,0,0" VerticalAlignment="Top"
               Command="{Binding CheckCommand}" />
-      <TextBlock Text="{Binding Heading}" TextWrapping="Wrap" Opacity="0.9" />
+      <StackPanel>
+        <TextBlock Text="Check BBMD" Style="{DynamicResource SubtitleTextBlockStyle}" />
+        <TextBlock Text="{Binding Description}" Style="{StaticResource ToolDescriptionStyle}" />
+      </StackPanel>
     </DockPanel>
 
     <!-- What looks wrong, worst first; each with its likely cause and next step -->
@@ -28,7 +32,7 @@
       </ScrollViewer>
     </Border>
 
-    <TextBlock Grid.Row="2" Text="{Binding BroadcastHeader}" FontWeight="SemiBold" Margin="0,12,0,4" />
+    <TextBlock Grid.Row="2" Text="{Binding BroadcastHeader}" Style="{DynamicResource BodyStrongTextBlockStyle}" Margin="0,12,0,4" />
     <DataGrid Grid.Row="3" ItemsSource="{Binding BroadcastTable}" AutoGenerateColumns="False" IsReadOnly="True"
               HeadersVisibility="Column" GridLinesVisibility="Horizontal">
       <DataGrid.Columns>
@@ -39,7 +43,7 @@
       </DataGrid.Columns>
     </DataGrid>
 
-    <TextBlock Grid.Row="4" Text="{Binding ForeignHeader}" FontWeight="SemiBold" Margin="0,12,0,4" />
+    <TextBlock Grid.Row="4" Text="{Binding ForeignHeader}" Style="{DynamicResource BodyStrongTextBlockStyle}" Margin="0,12,0,4" />
     <DataGrid Grid.Row="5" ItemsSource="{Binding ForeignDevices}" AutoGenerateColumns="False" IsReadOnly="True"
               HeadersVisibility="Column" GridLinesVisibility="Horizontal">
       <DataGrid.Columns>

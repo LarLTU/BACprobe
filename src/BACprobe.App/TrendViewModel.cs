@@ -36,6 +36,9 @@ public sealed partial class TrendViewModel(TrendLogReader reader, BacnetObjectId
 
     public string Title => $"Trend - {_logName} - {deviceName}";
 
+    /// <summary>The window's heading: the log and the device it is on.</summary>
+    public string Heading => $"{_logName} on {deviceName} (device {deviceInstance})";
+
     public IReadOnlyList<RangeChoice> Ranges { get; } =
         [new("Latest 100", 100), new("Latest 500", 500), new("Latest 2000", 2000), new("All records", null)];
 
@@ -76,6 +79,7 @@ public sealed partial class TrendViewModel(TrendLogReader reader, BacnetObjectId
             Units = info.Units ?? "";
             InfoText = Describe(info);
             OnPropertyChanged(nameof(Title));
+            OnPropertyChanged(nameof(Heading));
 
             var count = info.RecordCount ?? 0;
             if (count == 0)
