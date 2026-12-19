@@ -1,17 +1,53 @@
 using System.Collections.ObjectModel;
 using System.IO;
-using System.Windows;
 using System.Windows.Threading;
 using BACprobe.Core.Discovery;
+using BACprobe.Core.Display;
 using BACprobe.Core.Mstp;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
 namespace BACprobe.App;
 
+/// <summary>What the tech agreed to: which trunk to join, and as which master (the plan already checked it is safe).</summary>
+public sealed record MstpConnectChoice(string Port, int Baud, MstpJoinPlan Plan);
+
 /// <summary>
-/// The MS/TP monitor window: listens to a trunk through a USB-RS485 adapter WITHOUT transmitting, and shows who is on it,
-/// how healthy it is and what is going by. Can also open a saved capture or a made-up demo, so it works with no adapter.
+/// The MS/TP window's way to the one MS/TP connection, which lives in the main window (so closing this window never drops a join).
+/// Joining transmits on the trunk: <see cref="JoinAsync"/> is called only after the tech typed JOIN and the listen has let the port go.
+/// </summary>
+public interface IMstpJoinHost
+{
+    /// <summary>BACprobe is a master on a trunk now.</summary>
+    bool IsJoined { get; }
+
+    /// <summary>What the joined connection is, in words (port, baud, MAC, Max_Master, echo); empty when not joined.</summary>
+    string JoinedText { get; }
+
+    /// <summary>Set while joined if the adapter went away (until the dead connection has been dropped); has cause and next step.</summary>
+    string? LostText { get; }
+
+    /// <summary>Null when a join could start now; otherwise why not, with a next step (busy with a scan, a bad scan range...).</summary>
+    string? WhyCannotJoinNow();
+
+    /// <summary>Join with this plan (the port is already free). Returns what happened, for the window's status line.</summary>
+    Task<string> JoinAsync(MstpConnectChoice choice);
+
+    /// <summary>Leave the trunk (offers to release this session's overrides first).</summary>
+    IAsyncRelayCommand LeaveCommand { get; }
+
+    /// <summary>Raised on the UI thread when joined, left, lost or the connection text changed.</summary>
+    event Action? JoinStateChanged;
+}
+
+/// <summary>What the window is showing, for its title and the coloured strip under the toolbar.</summary>
+public enum MstpWindowMode { Listen, Demo, Recording, Joining, Joined, Lost }
+
+/// <summary>
+/// The one MS/TP window. It always starts listen-only: it hears a trunk through a USB-RS485 adapter WITHOUT transmitting, and shows who
+/// is on it, how healthy it is and what is going by (or a saved capture, or the made-up demo trunk, so it works with no adapter). From a
+/// live listen it offers, as a separate step, to join the trunk as a master (see <see cref="MstpJoinOffer"/>); joining happens only after
+/// a typed JOIN, and only once this window has closed the port.
 /// </summary>
 public sealed partial class MstpViewModel : ObservableObject, IDisposable
 {
@@ -19,16 +55,29 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
     private static readonly string[] BaudNames = [AutoBaud, "9600", "19200", "38400", "57600", "76800", "115200"];
 
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private readonly DispatcherTimer _joinTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly IMstpJoinHost? _host;
     private MstpMonitor? _monitor;
     private MstpPortCapture? _capture;
     private CancellationTokenSource? _detectCts;
     private string? _recordPath;
+    private string _recordingLabel = "";
+    private MstpListenState _listen = MstpListenState.Nothing;
+    private MstpSnapshot? _lastSnapshot;
+    private MstpJoinOffer? _offer;
 
-    public MstpViewModel()
+    /// <param name="host">The main window's MS/TP connection; null where joining is not offered.</param>
+    public MstpViewModel(IMstpJoinHost? host = null)
     {
+        _host = host;
         _timer.Tick += (_, _) => Refresh();
+        _joinTimer.Tick += (_, _) => UpdateJoinOffer(); // counts the listen up to 15 s, and a stopped listen's age
+        if (host is not null) host.JoinStateChanged += OnJoinStateChanged;
         RefreshPorts();
         SelectedBaud = BaudNames[0];
+        UpdateMode();
+        UpdateJoinOffer();
+        _joinTimer.Start();
     }
 
     public ObservableCollection<string> Ports { get; } = [];
@@ -36,6 +85,9 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
     public ObservableCollection<MstpNodeRow> Nodes { get; } = [];
     public ObservableCollection<FindingRow> Findings { get; } = [];
     public ObservableCollection<MstpLogLine> LogLines { get; } = [];
+
+    /// <summary>The join check's notes (refusals, cautions, what joining will do), shown under "If you join".</summary>
+    public ObservableCollection<FindingRow> JoinNotes { get; } = [];
 
     /// <summary>Set by the window: Open dialog for a capture file; null if cancelled.</summary>
     public Func<string?> PickOpenPath { get; set; } = () => null;
@@ -48,7 +100,7 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private string? _selectedPort;
     [ObservableProperty] private string _selectedBaud = AutoBaud;
-    [ObservableProperty] private string _status = "Pick the adapter's COM port and press Start. BACprobe only listens; it never transmits.";
+    [ObservableProperty] private string _status = "Pick the adapter's COM port and press Start listening. Listening never transmits.";
     [ObservableProperty] private string _summary = "";
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasLatencyWarning))]
@@ -65,16 +117,57 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
     private bool _isListening;
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(StopCommand), nameof(OpenRecordingCommand), nameof(LoadDemoCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(StopCommand), nameof(OpenRecordingCommand), nameof(LoadDemoCommand), nameof(ExportPcapCommand))]
+    [NotifyPropertyChangedFor(nameof(IsIdle))]
     private bool _isDetecting;
 
-    public bool IsIdle => !IsListening;
+    /// <summary>Between JOIN being typed and the connection being up (or refused): the port is changing hands.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(StopCommand), nameof(OpenRecordingCommand), nameof(LoadDemoCommand))]
+    [NotifyPropertyChangedFor(nameof(IsIdle), nameof(CanEditMac))]
+    private bool _isJoining;
+
+    /// <summary>Port and baud can be changed: not listening, detecting, joining or joined.</summary>
+    public bool IsIdle => !IsListening && !IsDetecting && !IsJoining && !IsJoined;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveCaptureCommand))]
     private bool _hasCapture;
 
-    // The adapters' latency timers come from the registry: read once, off the UI thread, and again only after Refresh.
+    // ---- Mode: what the window shows, said in the title and the strip under the toolbar ----
+
+    [ObservableProperty] private MstpWindowMode _mode;
+    [ObservableProperty] private string _windowTitle = "MS/TP trunk";
+    [ObservableProperty] private string _modeTitle = "";
+    [ObservableProperty] private string _modeText = "";
+    [ObservableProperty] private Meaning _modeMeaning;
+
+    public bool IsJoined => _host?.IsJoined == true;
+
+    /// <summary>The join bar offers Join (not joined) or Leave (joined).</summary>
+    public bool IsNotJoined => !IsJoined;
+
+    // ---- Join ----
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasJoinVerdict))]
+    private string _joinVerdict = "";
+
+    public bool HasJoinVerdict => JoinVerdict.Length > 0;
+
+    [ObservableProperty] private Meaning _joinVerdictMeaning;
+    [ObservableProperty] private bool _canJoin;
+    [ObservableProperty] private string _macText = "Auto";
+
+    public bool CanEditMac => !IsJoining && !IsJoined;
+    public bool HasJoinNotes => JoinNotes.Count > 0;
+
+    /// <summary>Leave the trunk: the main window's command (release overrides first, then drop off).</summary>
+    public IAsyncRelayCommand? LeaveCommand => _host?.LeaveCommand;
+
+    partial void OnMacTextChanged(string value) => UpdateJoinOffer();
+
+    // The adapters' latency timers come from the registry: read once, off the UI thread, and again only after Refresh (and fresh at a join).
     private IReadOnlyList<FtdiLatency>? _latencies;
 
     partial void OnSelectedPortChanged(string? value) => _ = UpdateLatencyWarningAsync(value);
@@ -87,7 +180,13 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
         if (!string.Equals(SelectedPort, port, StringComparison.Ordinal)) return; // another port was picked while the registry was read
         var bad = _latencies.FirstOrDefault(l => string.Equals(l.PortName, port, StringComparison.OrdinalIgnoreCase) && l.IsTooHigh);
         if (bad is not null) LatencyWarning = bad.Verdict;
+        UpdateJoinOffer();
     }
+
+    private int? LatencyFor(string? port) =>
+        port is not null && OperatingSystem.IsWindows()
+            ? _latencies?.FirstOrDefault(l => string.Equals(l.PortName, port, StringComparison.OrdinalIgnoreCase))?.LatencyMs
+            : null;
 
     [RelayCommand]
     private void RefreshPorts()
@@ -102,7 +201,7 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
             Status = "No serial ports found. Plug in the USB-RS485 adapter and install its driver, then press Refresh. You can still open a saved capture or the demo.";
     }
 
-    private bool CanStart() => CanOpenOther() && SelectedPort is not null;
+    private bool CanStart() => CanOpenOther() && SelectedPort is not null && !IsJoined;
 
     [RelayCommand(CanExecute = nameof(CanStart))]
     private async Task StartAsync()
@@ -131,33 +230,42 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
             catch (OperationCanceledException) { Status = "Cancelled."; return; }
             catch (IOException ex) { Status = ex.Message; return; }
             finally { IsDetecting = false; }
+            if (IsJoined) return; // joined from another place while detecting (not possible today, but never open a port a join holds)
         }
         else baud = int.Parse(SelectedBaud);
 
-        int? latencyMs = OperatingSystem.IsWindows()
-            ? _latencies?.FirstOrDefault(l => string.Equals(l.PortName, port, StringComparison.OrdinalIgnoreCase))?.LatencyMs
-            : null;
-        BeginSession(new MstpMonitor(baud, listenerLatencyMs: latencyMs)); // a slow adapter makes pickup times meaningless
+        BeginSession(new MstpMonitor(baud, listenerLatencyMs: LatencyFor(port))); // a slow adapter makes pickup times meaningless
         try
         {
             var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BACprobe", "mstp");
             Directory.CreateDirectory(dir);
             _recordPath = Path.Combine(dir, $"capture-{DateTime.Now:yyyyMMdd-HHmmss}.bin");
-            _capture = new MstpPortCapture(port, _monitor!, _recordPath);
-            _capture.Failed += msg => UiThread.Invoke(() => { Status = msg; StopListening(); });
-            _capture.Start();
+            var capture = _capture = new MstpPortCapture(port, _monitor!, _recordPath);
+            capture.Failed += msg => UiThread.Invoke(() =>
+            {
+                if (!ReferenceEquals(_capture, capture)) return; // a listen already stopped
+                Status = msg + $" This listen is not used to join.";
+                StopListening(interrupted: true);
+            });
+            capture.Start();
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Status = ex.Message;
             _capture?.Dispose();
             _capture = null;
             _monitor = null;
+            _listen = MstpListenState.Nothing;
+            UpdateMode();
+            UpdateJoinOffer();
             return;
         }
+        _listen = MstpListenState.LiveFrom(port, baud, DateTimeOffset.UtcNow);
         IsListening = true;
         HasCapture = true;
         Status = $"Listening on {port} at {baud} baud. Nothing is transmitted.";
+        UpdateMode();
+        UpdateJoinOffer();
         _timer.Start();
     }
 
@@ -168,19 +276,24 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
     {
         if (IsDetecting) { _detectCts?.Cancel(); return; }
         StopListening();
-        Status = "Stopped. What was heard is still shown; save it or press Start to listen again.";
+        Status = "Stopped. What was heard is still shown; save it, join within 2 minutes, or press Start listening to listen again.";
     }
 
-    private void StopListening()
+    /// <summary>Close the port (synchronously: when this returns, the port is free) and keep what was heard on screen.</summary>
+    private void StopListening(bool interrupted = false)
     {
         _timer.Stop();
         _capture?.Dispose();
         _capture = null;
+        _listen = _listen.Stop(DateTimeOffset.UtcNow);
+        if (interrupted) _listen = _listen with { Interrupted = true };
         IsListening = false;
         Refresh(force: true);
+        UpdateMode();
+        UpdateJoinOffer();
     }
 
-    private bool CanOpenOther() => !IsListening && !IsDetecting;
+    private bool CanOpenOther() => !IsListening && !IsDetecting && !IsJoining;
 
     [RelayCommand(CanExecute = nameof(CanOpenOther))]
     private void OpenRecording()
@@ -189,7 +302,7 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
         try
         {
             var baud = SelectedBaud == AutoBaud ? 38400 : int.Parse(SelectedBaud);
-            ShowRecording(File.ReadAllBytes(path), baud, Path.GetFileName(path));
+            ShowRecording(File.ReadAllBytes(path), baud, Path.GetFileName(path), MstpListenKind.Recording);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -198,15 +311,22 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand(CanExecute = nameof(CanOpenOther))]
-    private void LoadDemo() => ShowRecording(MstpSampleCapture.Build(), 38400, "a made-up demo trunk");
+    private void LoadDemo() => ShowRecording(MstpSampleCapture.Build(), 38400, "the made-up demo trunk", MstpListenKind.Demo);
 
-    private void ShowRecording(byte[] bytes, int baud, string label)
+    private void ShowRecording(byte[] bytes, int baud, string label, MstpListenKind kind)
     {
         _recordPath = null;
+        _recordingLabel = label;
         BeginSession(MstpMonitor.FromRecording(bytes, baud));
+        var now = DateTimeOffset.UtcNow;
+        _listen = new MstpListenState(kind, null, baud, now, now);
         HasCapture = false;
         Refresh(force: true);
-        Status = $"Showing {label} ({bytes.Length} bytes at {baud} baud).";
+        UpdateMode();
+        UpdateJoinOffer();
+        Status = kind == MstpListenKind.Demo
+            ? $"Showing the made-up demo trunk ({bytes.Length} bytes at {baud} baud). None of it comes from a real trunk."
+            : $"Showing {label} ({bytes.Length} bytes at {baud} baud), recorded earlier.";
     }
 
     private bool CanSave() => HasCapture && !IsListening && _recordPath is not null && File.Exists(_recordPath);
@@ -255,6 +375,7 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
     private void BeginSession(MstpMonitor monitor)
     {
         _monitor = monitor;
+        _lastSnapshot = null;
         ExportPcapCommand.NotifyCanExecuteChanged();
         Nodes.Clear();
         Findings.Clear();
@@ -273,8 +394,8 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
     private void Refresh(bool force = false)
     {
         if (_monitor is null) return;
-        var snap = _monitor.Snapshot();
-        Summary = snap.Summary;
+        var snap = _lastSnapshot = _monitor.Snapshot();
+        Summary = SummaryPrefix + snap.Summary;
 
         SyncNodes(snap.Nodes);
 
@@ -313,6 +434,15 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
         LogChanged?.Invoke();
     }
 
+    /// <summary>Says in the summary line itself where the numbers come from, so a screenshot of the demo cannot pass for a real trunk.</summary>
+    private string SummaryPrefix => _listen.Kind switch
+    {
+        MstpListenKind.Demo => "DEMO (made-up data): ",
+        MstpListenKind.Recording => "Saved capture: ",
+        MstpListenKind.Live when IsJoined || _listen.Spent => "Last listen, before joining: ",
+        _ => "",
+    };
+
     private const int MaxShownLines = 500;
     private long _lastShown;
     private byte? _shownMac;
@@ -338,10 +468,175 @@ public sealed partial class MstpViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void ClearFilter() => FilterText = "";
 
+    // ---- Mode and join ----
+
+    private void OnJoinStateChanged()
+    {
+        // The join is up (SetMstp ran before discovery): the hand-over is over even though discovery may still be running.
+        if (IsJoined) IsJoining = false;
+        // The strip shows the adapter-lost text while the dead connection is being dropped; once it has been, the status line keeps it.
+        if (_host?.LostText is { Length: > 0 } lost) _lostText = lost;
+        else if (!IsJoined && _lostText is { } gone)
+        {
+            Status = gone;
+            _lostText = null;
+        }
+        OnPropertyChanged(nameof(IsJoined));
+        OnPropertyChanged(nameof(IsNotJoined));
+        OnPropertyChanged(nameof(IsIdle));
+        OnPropertyChanged(nameof(CanEditMac));
+        StartCommand.NotifyCanExecuteChanged();
+        if (_monitor is not null) Summary = SummaryPrefix + (_lastSnapshot?.Summary ?? "");
+        UpdateMode();
+        UpdateJoinOffer();
+    }
+
+    private void UpdateMode()
+    {
+        Mode = _host?.IsJoined == true ? (_host.LostText is { Length: > 0 } ? MstpWindowMode.Lost : MstpWindowMode.Joined)
+            : IsJoining ? MstpWindowMode.Joining
+            : _listen.Kind switch
+            {
+                MstpListenKind.Demo => MstpWindowMode.Demo,
+                MstpListenKind.Recording => MstpWindowMode.Recording,
+                _ => MstpWindowMode.Listen,
+            };
+        (WindowTitle, ModeTitle, ModeText, ModeMeaning) = Mode switch
+        {
+            MstpWindowMode.Demo => ("MS/TP trunk – DEMO (made-up data)", "DEMO – made-up data.",
+                "This is a sample trunk built into BACprobe, with a dead node and some noise. Nothing shown here comes from a real trunk. " +
+                "Press Start listening to hear yours.", Meaning.Alarm),
+            MstpWindowMode.Recording => ("MS/TP trunk – saved capture", "Saved capture, not live.",
+                $"Showing {_recordingLabel}, recorded earlier. Joining needs a live listen on the adapter.", Meaning.Info),
+            MstpWindowMode.Joining => ("MS/TP trunk – joining...", "Joining.",
+                $"The listen has stopped so the join can use {_listen.Port}. Nothing is transmitted until the connection starts.", Meaning.Alarm),
+            MstpWindowMode.Joined => ($"MS/TP trunk – joined (transmitting)", "Joined: BACprobe is transmitting.",
+                _host!.JoinedText + " Leave the trunk before unplugging the adapter.", Meaning.Alarm),
+            MstpWindowMode.Lost => ("MS/TP trunk – adapter lost", "Adapter lost.", _host!.LostText!, Meaning.Fault),
+            _ => (IsListening ? "MS/TP trunk – listening only" : "MS/TP trunk – listen only", "Listening only.",
+                "BACprobe sends nothing on the trunk while it listens. Joining is a separate step: Join the trunk, then type JOIN.", Meaning.Ok),
+        };
+    }
+
+    private void UpdateJoinOffer()
+    {
+        if (IsJoined)
+        {
+            _offer = null;
+            CanJoin = false;
+            JoinVerdict = "";
+            SyncJoinNotes([]);
+            return;
+        }
+        var offer = _offer = MstpJoinOffer.Evaluate(_listen, _lastSnapshot, MacText, LatencyFor(_listen.Port), DateTimeOffset.UtcNow);
+        JoinVerdict = _host is null ? "Joining is not available from here." : offer.Verdict;
+        JoinVerdictMeaning = offer.CanJoin ? Meaning.Ok
+            : offer.Plan is { CanJoin: false } ? Meaning.Fault
+            : offer.Plan is not null ? Meaning.Alarm // safe, but the stopped listen is too old
+            : Meaning.None;
+        CanJoin = offer.CanJoin && _host is not null && !IsJoining && !IsDetecting;
+        SyncJoinNotes(offer.Plan?.Notes ?? []);
+    }
+
+    private void SyncJoinNotes(IReadOnlyList<NetworkFinding> notes)
+    {
+        if (JoinNotes.Count == notes.Count && JoinNotes.Select(n => (n.Title, n.Severity)).SequenceEqual(notes.Select(n => (n.Title, n.Severity)))) return;
+        JoinNotes.Clear();
+        foreach (var n in notes) JoinNotes.Add(new FindingRow(n));
+        OnPropertyChanged(nameof(HasJoinNotes));
+    }
+
+    private byte? _agreedMac;
+    private string? _lostText;
+
+    /// <summary>
+    /// Before the JOIN prompt: the plan to show, or null with <see cref="Status"/> saying why not (nothing changes, the listen goes on).
+    /// </summary>
+    public MstpConnectChoice? PrepareJoin()
+    {
+        UpdateJoinOffer();
+        if (_host is null) return null;
+        if (_host.WhyCannotJoinNow() is { } why)
+        {
+            Status = why;
+            return null;
+        }
+        if (_offer is not { CanJoin: true, Plan: { } plan } || _listen.Port is not { } port)
+        {
+            Status = _offer?.Verdict ?? "Listen first.";
+            return null;
+        }
+        if (!MstpJoinOffer.TryParseMac(MacText, out _agreedMac, out var macError))
+        {
+            Status = macError!; // the offer already checked it; kept so the MAC asked for is never a guess
+            return null;
+        }
+        return new MstpConnectChoice(port, _listen.Baud, plan);
+    }
+
+    /// <summary>
+    /// After the tech typed JOIN for <paramref name="agreed"/>: let the port go, re-check the trunk from everything heard up to that
+    /// moment, and join only if that still gives the same join (<see cref="MstpJoinOffer.ConfirmHandover"/>). Never throws: every way
+    /// out leaves the port closed and says what happened, with a likely cause and next step.
+    /// </summary>
+    public async Task HandOverAsync(MstpConnectChoice agreed)
+    {
+        if (_host is null) return;
+        if (_listen.Kind != MstpListenKind.Live || _listen.Spent || _listen.Interrupted || _listen.Port != agreed.Port || _listen.Baud != agreed.Baud)
+        {
+            Status = "Not joining: the listen ended or changed while you were confirming. Nothing was sent. Next step: press Start listening, then join again.";
+            UpdateJoinOffer();
+            return;
+        }
+        IsJoining = true;
+        UpdateMode();
+        var port = agreed.Port;
+        try
+        {
+            // 1. Let the port go. StopListening returns once the read loop has ended and the port is closed.
+            if (_listen.IsListening) StopListening();
+            _listen = _listen with { Spent = true }; // from here on BACprobe may be on the trunk: this listen says nothing about it any more
+            UpdateMode();
+            Status = $"Stopped listening to free {port}. Checking the trunk once more before joining...";
+
+            // 2. The final plan, from everything heard, with the latency timer read again (the adapter may have been replugged).
+            var latency = await Task.Run(() => OperatingSystem.IsWindows()
+                ? FtdiLatency.ReadAll().FirstOrDefault(l => string.Equals(l.PortName, port, StringComparison.OrdinalIgnoreCase))?.LatencyMs
+                : null);
+            if (_monitor is null) throw new InvalidOperationException("The listen's results are gone.");
+            var now = DateTimeOffset.UtcNow;
+            var final = MstpJoinPlanner.Plan(_monitor.Snapshot(), agreed.Baud, _agreedMac, latency, _listen.SurveyedAt(now));
+            if (MstpJoinOffer.ConfirmHandover(agreed.Plan, final, port, now) is { } no)
+            {
+                Status = no;
+                return;
+            }
+
+            // 3. Join through the main window, which asks about overrides, checks the plan's age again and opens the port.
+            Status = $"Stopped listening to free {port}. Joining as master MAC {final.Mac}...";
+            Status = await _host.JoinAsync(agreed with { Plan = final });
+        }
+        catch (Exception ex)
+        {
+            Status = $"Not joined: {ex.Message} Likely cause: the adapter or its driver failed while the listen was handing it over. " +
+                     $"Next step: check {port} in Device Manager, then press Start listening and try again. The port is closed.";
+        }
+        finally
+        {
+            IsJoining = false;
+            UpdateMode();
+            UpdateJoinOffer();
+            StartCommand.NotifyCanExecuteChanged();
+        }
+    }
+
     public void Dispose()
     {
         _timer.Stop();
+        _joinTimer.Stop();
         _detectCts?.Cancel();
         _capture?.Dispose();
+        _capture = null;
+        if (_host is not null) _host.JoinStateChanged -= OnJoinStateChanged;
     }
 }

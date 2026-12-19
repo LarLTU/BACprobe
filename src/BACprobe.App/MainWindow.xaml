@@ -128,9 +128,8 @@
         <MenuItem Header="Chec_k device..." Command="{Binding CheckDeviceCommand}" InputGestureText="{app:Gesture CheckDevice}" />
         <MenuItem Header="_Compare devices..." Command="{Binding OpenCompareCommand}" />
         <MenuItem Header="Check _BBMD..." Click="OnCheckBbmd" />
-        <MenuItem Header="Connect to _MS/TP trunk..." Command="{Binding ConnectMstpCommand}" />
+        <MenuItem Header="_MS/TP trunk (listen, then join)..." Command="{Binding OpenMstpCommand}" />
         <MenuItem Header="_Leave MS/TP trunk" Command="{Binding LeaveMstpCommand}" />
-        <MenuItem Header="MS/TP _monitor (listen only)..." Command="{Binding OpenMstpCommand}" />
         <Separator />
         <MenuItem Header="_Network check" Click="OnNetworkCheck" IsEnabled="{Binding HasNetworkCheck}" />
         <MenuItem Header="_Re-check this adapter" Command="{Binding RunPreflightCommand}" />
@@ -247,9 +246,9 @@
           </Popup>
         </Grid>
 
-        <Button x:Name="MstpToolbarButton" Content="MS/TP..." Padding="10,5" Margin="6,0,0,0" Command="{Binding ConnectMstpCommand}" AutomationProperties.Name="Connect to MS/TP"
+        <Button x:Name="MstpToolbarButton" Content="MS/TP..." Padding="10,5" Margin="6,0,0,0" Command="{Binding OpenMstpCommand}" AutomationProperties.Name="MS/TP trunk"
                 app:OverflowPanel.HidePriority="4"
-                ToolTip="Work on an MS/TP trunk through a USB-RS485 adapter instead of BACnet/IP. It listens first, and only joins after you confirm." />
+                ToolTip="Work on an MS/TP trunk through a USB-RS485 adapter. It opens listen-only (nothing is sent); joining as a master is a separate step you confirm." />
 
         <Border Width="1" Margin="12,4" Background="{DynamicResource PanelBorderBrush}" app:OverflowPanel.HidePriority="1" />
         <Button x:Name="FindToolbarButton" Content="Find..." Padding="12,5" Command="{Binding OpenFindCommand}" AutomationProperties.Name="Find point"
@@ -278,7 +277,7 @@
                 <Button x:Name="MoreWatchButton" Content="{Binding WatchButtonText}" Command="{Binding OpenWatchCommand}" AutomationProperties.Name="Watch list (more)"
                         Visibility="{Binding Visibility, ElementName=WatchToolbarButton, Converter={StaticResource InMore}}"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,5" Margin="0,2" />
-                <Button Content="Connect to MS/TP trunk..." Command="{Binding ConnectMstpCommand}" AutomationProperties.Name="Connect to MS/TP (more)"
+                <Button Content="MS/TP trunk..." Command="{Binding OpenMstpCommand}" AutomationProperties.Name="MS/TP trunk (more)"
                         Visibility="{Binding Visibility, ElementName=MstpToolbarButton, Converter={StaticResource InMore}}"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,5" Margin="0,2" />
               </StackPanel>

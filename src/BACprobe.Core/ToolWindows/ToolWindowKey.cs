@@ -11,7 +11,8 @@ public enum ToolKind
     Watch,
     Compare,
     BbmdCheck,
-    MstpMonitor,
+    /// <summary>The one MS/TP window: listen, and from there join or leave.</summary>
+    Mstp,
     Shortcuts,
     Lessons,
     Trend,
@@ -49,7 +50,7 @@ public static class ToolWindowRules
 
     /// <summary>
     /// Built on the current connection and its device list: a scan, Open job or an MS/TP join/leave closes these. The BBMD check
-    /// (its own socket on the adapter), the MS/TP monitor (its own COM port), Lessons and Keyboard shortcuts do not use it.
+    /// (its own socket on the adapter), the MS/TP window (its own COM port while listening; it follows the join instead of closing), Lessons and Keyboard shortcuts do not use it.
     /// </summary>
     public static bool UsesConnection(ToolKind kind) => kind switch
     {

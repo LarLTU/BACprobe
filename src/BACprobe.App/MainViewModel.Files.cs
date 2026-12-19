@@ -229,7 +229,6 @@ public sealed partial class MainViewModel
         ExportAllCommand.NotifyCanExecuteChanged();
         ExportSelectedCommand.NotifyCanExecuteChanged();
         ExportPointsCommand.NotifyCanExecuteChanged();
-        ConnectMstpCommand.NotifyCanExecuteChanged();
         LeaveMstpCommand.NotifyCanExecuteChanged();
     }
 
