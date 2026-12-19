@@ -5,11 +5,12 @@ using CommunityToolkit.Mvvm.Input;
 namespace BACprobe.App;
 
 /// <summary>
-/// Working through an MS/TP trunk instead of a BACnet/IP adapter. BACprobe joins the trunk as a master (after listening first, see
-/// <see cref="MstpConnectViewModel"/>) and from then on everything else in the app (devices, points, live values, writes, export...)
-/// runs over that connection exactly as it does over IP.
+/// Working through an MS/TP trunk instead of a BACnet/IP adapter. The MS/TP window (<see cref="MstpViewModel"/>) listens first and,
+/// after a typed JOIN, hands its plan here (<see cref="IMstpJoinHost"/>); BACprobe joins the trunk as a master and from then on
+/// everything else in the app (devices, points, live values, writes, export...) runs over that connection exactly as it does over IP.
+/// The connection lives here, not in the window, so closing the window never drops a join.
 /// </summary>
-public sealed partial class MainViewModel
+public sealed partial class MainViewModel : IMstpJoinHost
 {
     // How long to keep asking for devices: a master only passes the token to a newcomer when it next polls for one.
     private static readonly TimeSpan MstpDiscoveryWait = TimeSpan.FromSeconds(30);
@@ -25,8 +26,53 @@ public sealed partial class MainViewModel
 
     private bool _mstpEcho; // the adapter echoes what BACprobe sends (handled by MstpSerialGuard); shown so the bench test can see it
 
-    /// <summary>Set by the window: shows the connect dialog; returns what the tech agreed to join, or null.</summary>
-    public Func<MstpConnectViewModel, MstpConnectChoice?> ShowMstpConnect { get; set; } = _ => null;
+    /// <summary>Raised when joined, left, lost, or the connection text changed (the MS/TP window follows it).</summary>
+    public event Action? MstpStateChanged;
+
+    event Action? IMstpJoinHost.JoinStateChanged
+    {
+        add => MstpStateChanged += value;
+        remove => MstpStateChanged -= value;
+    }
+
+    bool IMstpJoinHost.IsJoined => IsMstpConnected;
+
+    string IMstpJoinHost.JoinedText => _mstp is { } m
+        ? $"BACprobe is master MAC {m.Plan.Mac} (Max_Master {m.Plan.MaxMaster}) on {m.Port} at {m.Baud} baud: it answers polls, takes and passes the token, " +
+          $"and sends your requests.{(_mstpEcho ? " The adapter echoes what it sends; BACprobe removes the echo." : "")} The devices are in the main window."
+        : "";
+
+    string? IMstpJoinHost.LostText => _mstpLostText;
+
+    IAsyncRelayCommand IMstpJoinHost.LeaveCommand => LeaveMstpCommand;
+
+    Task<string> IMstpJoinHost.JoinAsync(MstpConnectChoice choice) => JoinMstpAsync(choice);
+
+    string? IMstpJoinHost.WhyCannotJoinNow()
+    {
+        if (_mstpLostText is not null)
+            return "The adapter was lost and BACprobe is still closing that connection (anything that was using it has to give up first). Nothing was sent. " +
+                   "Next step: wait a few seconds, until the MS/TP window says Listening only, then listen again and join.";
+        if (IsMstpConnected)
+            return "BACprobe is already on an MS/TP trunk. Next step: press Leave the trunk first if you want to join another one.";
+        if (!CanConnectMstp())
+            return "BACprobe is busy with a scan, an export, a write or opening a job, so it cannot join now. Nothing was sent. " +
+                   "Next step: wait for it to finish, then press Join the trunk again.";
+        return ScanRangeProblem();
+    }
+
+    /// <summary>Null when the Scan options' instance range is empty or valid; otherwise what is wrong, with a next step.</summary>
+    private string? ScanRangeProblem() => TryScanRange(out _, out _)
+        ? null
+        : "The instance range in Scan options needs two whole numbers, low then high, or both boxes empty. Nothing was sent. " +
+          "Next step: fix the range (it limits which devices the join looks for), then press Join the trunk again.";
+
+    private bool TryScanRange(out int low, out int high)
+    {
+        low = high = -1;
+        if (LowText.Length == 0 && HighText.Length == 0) return true;
+        return int.TryParse(LowText, out low) && int.TryParse(HighText, out high) && low >= 0 && high >= low;
+    }
 
     private void SetMstp(MstpConnectChoice? choice)
     {
@@ -42,34 +88,35 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(MstpConnectionText));
         ScanCommand.NotifyCanExecuteChanged();
         LeaveMstpCommand.NotifyCanExecuteChanged();
+        MstpStateChanged?.Invoke();
     }
 
     private bool CanConnectMstp() => !IsScanning && !IsExporting && !IsWriting && !_openingJob;
 
     private bool CanLeaveMstp() => IsMstpConnected && _mstpLostText is null && !IsScanning && !IsExporting && !IsWriting && !_openingJob;
 
-    /// <summary>Listen to a trunk, then (if it is safe and the tech agrees) join it as a master and find the devices on it.</summary>
-    [RelayCommand(CanExecute = nameof(CanConnectMstp))]
-    private async Task ConnectMstpAsync()
+    /// <summary>
+    /// Join the trunk with a plan the tech agreed to by typing JOIN in the MS/TP window, which has already closed its port. Asks about
+    /// this session's overrides (joining replaces the current connection), checks the plan's age once more, joins, and finds the devices.
+    /// Returns what happened, for the MS/TP window; the status bar says the same.
+    /// </summary>
+    private async Task<string> JoinMstpAsync(MstpConnectChoice choice)
     {
-        if (ShowMstpConnect(new MstpConnectViewModel()) is not { } choice) return;
-
-        // Check the range before asking about overrides: a "leave them" answer must not be spent on a join that then does not happen.
-        int low = -1, high = -1;
-        if (LowText.Length > 0 || HighText.Length > 0)
-        {
-            if (!int.TryParse(LowText, out low) || !int.TryParse(HighText, out high) || low < 0 || high < low)
-            {
-                Status = "Instance range (Scan options) needs two whole numbers, low then high, or leave both empty.";
-                return;
-            }
-        }
+        // Checked before the override questions: a "leave them" answer must not be spent on a join that then does not happen.
+        if (IsMstpConnected || !CanConnectMstp() || ScanRangeProblem() is not null)
+            return Status = ((IMstpJoinHost)this).WhyCannotJoinNow() ?? "Not joining right now. Nothing was sent. Next step: try again.";
+        TryScanRange(out var low, out var high);
         if (choice.Plan.IsExpired(DateTimeOffset.UtcNow))
-        {
-            Status = choice.Plan.ExpiredText(DateTimeOffset.UtcNow) + " (Tools > Connect to MS/TP trunk.)";
-            return;
-        }
-        if (!await ResolveOverridesAsync()) return; // joining replaces the current connection
+            return Status = choice.Plan.ExpiredText(DateTimeOffset.UtcNow);
+        if (!await ResolveOverridesAsync()) // joining replaces the current connection
+            return Status = "Not joined: you chose to go back when asked about this session's overrides. Nothing was sent on the trunk. " +
+                            "Next step: listen again in the MS/TP window, then join when ready.";
+        // The override questions and releases take time, and the main window stays usable meanwhile: a scan, export or job open
+        // started then must not have its connection replaced under it.
+        if (IsMstpConnected || !CanConnectMstp())
+            return Status = ((IMstpJoinHost)this).WhyCannotJoinNow() ?? "Not joining right now. Nothing was sent. Next step: try again.";
+        if (choice.Plan.IsExpired(DateTimeOffset.UtcNow))
+            return Status = choice.Plan.ExpiredText(DateTimeOffset.UtcNow);
 
         IsScanning = true;
         BeginNewConnection();
@@ -85,6 +132,7 @@ public sealed partial class MainViewModel
                     if (!ReferenceEquals(_mstpLink, link)) return;
                     _mstpEcho = true;
                     OnPropertyChanged(nameof(MstpConnectionText));
+                    MstpStateChanged?.Invoke();
                 })));
             _svc = svc;
             OnPropertyChanged(nameof(CanCheckDevice));
@@ -93,22 +141,30 @@ public sealed partial class MainViewModel
             BbmdStatus = "";
             _connectionBbmd = null;
             SetMstp(choice);
-            await DiscoverMstpAsync(svc, low, high);
+            try { await DiscoverMstpAsync(svc, low, high); }
+            catch (Exception ex) when (ex is not MstpJoinRefusedException)
+            {
+                // Joined: BACprobe IS on the trunk, so this must not say "nothing was sent".
+                Status = _mstpLostText ?? $"Joined the trunk on {choice.Port} as master MAC {choice.Plan.Mac}, but finding the devices failed: {ex.Message} " +
+                         "Likely cause: the devices did not answer in time, or the adapter is struggling. BACprobe is still on the trunk. " +
+                         "Next step: press Scan (F5) to ask again, or Leave the trunk (MS/TP window or Tools > Leave MS/TP trunk) before unplugging the adapter.";
+            }
         }
         catch (MstpJoinRefusedException ex)
         {
-            Status = ex.Message + " (Tools > Connect to MS/TP trunk.)"; // e.g. the override questions took longer than the listen's life
+            Status = ex.Message; // e.g. the override questions took longer than the listen's life
         }
         catch (Exception ex)
         {
             Status = _mstpLostText ?? $"Could not join the trunk: {ex.Message} Likely cause: another program has {choice.Port} open, or the adapter was unplugged. " +
-                     "Next step: close the other program and try again.";
+                     "Nothing was sent, and the port has been let go. Next step: close the other program, then listen again in the MS/TP window and join.";
         }
         finally
         {
             IsScanning = false;
             ExportAllCommand.NotifyCanExecuteChanged();
         }
+        return Status;
     }
 
     /// <summary>Scan while joined: ask the same trunk again (no new connection, so nothing about the ring changes).</summary>
@@ -120,7 +176,8 @@ public sealed partial class MainViewModel
         try { await DiscoverMstpAsync(svc, low, high); }
         catch (Exception ex)
         {
-            Status = _mstpLostText ?? $"Scan failed: {ex.Message} Likely cause: the adapter was unplugged or another program took the port. Next step: Tools > Leave MS/TP trunk, then connect again.";
+            Status = _mstpLostText ?? $"Scan failed: {ex.Message} Likely cause: the adapter was unplugged or another program took the port. " +
+                     "Next step: leave the trunk (MS/TP... or Tools > Leave MS/TP trunk), then listen and join again.";
         }
         finally
         {
@@ -162,6 +219,7 @@ public sealed partial class MainViewModel
         StopLive();
         Status = _mstpLostText;
         LeaveMstpCommand.NotifyCanExecuteChanged();
+        MstpStateChanged?.Invoke();
         _ = DropLostMstpAsync();
     }
 
@@ -191,7 +249,8 @@ public sealed partial class MainViewModel
         if (found.Count == 0)
         {
             Status = "No devices answered on the trunk. Likely cause: BACprobe has not been given the token yet (masters only poll for new nodes now and then), " +
-                     "the devices are slaves that need a longer wait, or the instance range excludes them. Next step: press Scan again, and check the trunk with Tools > MS/TP monitor.";
+                     "the devices are slaves that need a longer wait, or the instance range excludes them. Next step: press Scan again; " +
+                     "to look at the trunk itself, leave it and listen in the MS/TP window.";
             return;
         }
         await ShowFoundDevicesAsync(svc, found, scanWasFiltered: low >= 0);

@@ -127,7 +127,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(IsWriting));
         ScanCommand.NotifyCanExecuteChanged();
-        ConnectMstpCommand.NotifyCanExecuteChanged();
         LeaveMstpCommand.NotifyCanExecuteChanged();
         OpenJobCommand.NotifyCanExecuteChanged();
         OpenRecentJobCommand.NotifyCanExecuteChanged();
@@ -194,12 +193,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _preflightPassed;
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(ConnectMstpCommand), nameof(LeaveMstpCommand), nameof(OpenJobCommand),
+    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(LeaveMstpCommand), nameof(OpenJobCommand),
         nameof(OpenRecentJobCommand), nameof(SaveJobCommand), nameof(MakeReportCommand))]
     private bool _isScanning;
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(ConnectMstpCommand), nameof(ExportSelectedCommand), nameof(ExportAllCommand),
+    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(ExportSelectedCommand), nameof(ExportAllCommand),
         nameof(LeaveMstpCommand), nameof(OpenJobCommand), nameof(OpenRecentJobCommand), nameof(SaveJobCommand), nameof(MakeReportCommand),
         nameof(ExportPointsCommand))]
     private bool _isExporting;

@@ -370,13 +370,6 @@ public partial class MainWindow : Window
             vm.ShowDeviceCheck = (key, check) => ToolWindows.Show(key, new DeviceCheckWindow(check) { Owner = this });
             vm.ShowAlarms = (key, alarms) => ToolWindows.Show(key, new AlarmsWindow(alarms) { Owner = this });
             vm.ShowMstp = (key, mstp) => ToolWindows.Show(key, new MstpWindow(mstp) { Owner = this });
-            // Modal: the main window is disabled while it is open, so there is only ever one.
-            vm.ShowMstpConnect = connect =>
-            {
-                var window = new MstpConnectWindow(connect) { Owner = this };
-                window.ShowDialog();
-                return window.Result;
-            };
             vm.PickTrendFile = suggested =>
                 TrendWindow.PickFile(FileDialogs.ActiveOwner(this), suggested);
             // These windows read through the connection and the device list that opened them: close them when it is replaced

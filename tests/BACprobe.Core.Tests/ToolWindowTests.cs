@@ -69,7 +69,7 @@ public sealed class ToolWindowTests
         Assert.True(ToolWindowRules.UsesConnection(ToolKind.DeviceCheck));
         Assert.True(ToolWindowRules.UsesConnection(ToolKind.Chart));
         Assert.False(ToolWindowRules.UsesConnection(ToolKind.BbmdCheck));   // its own socket on the adapter
-        Assert.False(ToolWindowRules.UsesConnection(ToolKind.MstpMonitor)); // its own COM port, receive-only
+        Assert.False(ToolWindowRules.UsesConnection(ToolKind.Mstp));        // its own COM port while listening; follows the join
         Assert.False(ToolWindowRules.UsesConnection(ToolKind.Lessons));
         Assert.False(ToolWindowRules.UsesConnection(ToolKind.Shortcuts));
     }
@@ -156,7 +156,7 @@ public sealed class ToolWindowTests
         reg.Add(ToolWindowKey.ForApp(ToolKind.Find), find);
         reg.Add(ToolWindowKey.ForPoint(ToolKind.LiveTrend, DevA, Ai1), trend);
         reg.Add(ToolWindowKey.ForApp(ToolKind.BbmdCheck), bbmd);
-        reg.Add(ToolWindowKey.ForApp(ToolKind.MstpMonitor), mstp);
+        reg.Add(ToolWindowKey.ForApp(ToolKind.Mstp), mstp);
         reg.Add(ToolWindowKey.ForOpener(ToolKind.Chart, ToolWindowKey.PointListOpener), chart);
 
         var toClose = reg.TakeConnectionBound();
@@ -166,7 +166,7 @@ public sealed class ToolWindowTests
         Assert.Null(reg.Find(ToolWindowKey.ForPoint(ToolKind.LiveTrend, DevA, Ai1)));
         Assert.False(reg.Forget(find)); // its late Closed event
         Assert.Same(bbmd, reg.Find(ToolWindowKey.ForApp(ToolKind.BbmdCheck)));
-        Assert.Same(mstp, reg.Find(ToolWindowKey.ForApp(ToolKind.MstpMonitor)));
+        Assert.Same(mstp, reg.Find(ToolWindowKey.ForApp(ToolKind.Mstp)));
         Assert.Empty(reg.TakeConnectionBound());
     }
 

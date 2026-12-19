@@ -244,6 +244,37 @@ public class MstpJoinPlannerTests
         Assert.Contains("listen again", ex.Message);
     }
 
+    /// <summary>A port that cannot be opened (another program took it between the listen and the join), recording what was asked of it.</summary>
+    private sealed class BusyPort : System.IO.BACnet.IBacnetSerialTransport
+    {
+        public bool Opened, Closed, Disposed;
+        public int BytesToRead => 0;
+        public void Open() { Opened = true; throw new UnauthorizedAccessException("Access to the port 'COM3' is denied."); }
+        public void Close() => Closed = true;
+        public void Dispose() => Disposed = true;
+        public int Read(byte[] buffer, int offset, int length, int timeoutMs) => throw new InvalidOperationException("not open");
+        public void Write(byte[] buffer, int offset, int length) => throw new InvalidOperationException("not open");
+    }
+
+    [Fact]
+    public void A_join_whose_port_will_not_open_throws_and_lets_the_port_go()
+    {
+        var port = new BusyPort();
+        var plan = MstpJoinPlanner.Plan(Survey(), 38400, null, 1);
+        Assert.ThrowsAny<Exception>(() => MstpActive.JoinOver(port, "COM3", plan));
+        Assert.True(port.Opened);
+        Assert.True(port.Closed && port.Disposed); // nothing keeps a handle the next listen or join would trip over
+    }
+
+    [Fact]
+    public void JoinOver_refuses_an_old_plan_before_touching_the_port()
+    {
+        var port = new BusyPort();
+        var old = MstpJoinPlanner.Plan(Survey(), 38400, null, 1, surveyedAt: DateTimeOffset.UtcNow.AddHours(-1));
+        Assert.Throws<MstpJoinRefusedException>(() => MstpActive.JoinOver(port, "COM3", old));
+        Assert.False(port.Opened);
+    }
+
     [Fact]
     public void Join_refuses_a_plan_that_says_no()
     {

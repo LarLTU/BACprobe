@@ -98,12 +98,12 @@ public static class MstpJoinPlanner
             No("Not enough MS/TP traffic heard to join safely",
                 $"Only {survey.Frames} good frames were heard (at least {MinFramesHeard} are needed).",
                 "Wrong COM port or baud rate, A/B not connected, or the trunk is idle with no master running.",
-                "Run the passive monitor first (bacprobe mstp-monitor) and get a clean picture of the trunk. Do not transmit onto a trunk you cannot hear.");
+                "Listen with the passive monitor (MS/TP... in the app, or bacprobe mstp-monitor), trying the port and baud rate, until it shows the token going round. Do not transmit onto a trunk you cannot hear.");
         else if (masters.Count == 0)
             No("No master heard on the trunk",
                 "Frames were heard but none came from a master passing the token.",
                 "Only slaves answering something outside this capture, or a very quiet trunk.",
-                "Listen longer with the passive monitor until the token is seen going round.");
+                "Keep listening with the passive monitor (MS/TP... in the app, or bacprobe mstp-monitor) until the token is seen going round.");
 
         if (errorRate >= RefuseErrorRate)
             No($"The trunk is too noisy to join ({errorRate:P0} of frames damaged)",

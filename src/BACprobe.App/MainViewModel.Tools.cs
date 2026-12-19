@@ -360,17 +360,20 @@ public sealed partial class MainViewModel
         return await _writer.AcknowledgeAsync(request);
     }
 
-    /// <summary>Set by the window: opens the MS/TP monitor.</summary>
+    /// <summary>Set by the window: opens the MS/TP window.</summary>
     public Action<ToolWindowKey, MstpViewModel> ShowMstp { get; set; } = (_, _) => { };
 
-    /// <summary>Listen to an MS/TP trunk through a USB-RS485 adapter (receive-only). Needs no scan and no IP network.</summary>
+    /// <summary>
+    /// The one way into MS/TP: listen to a trunk through a USB-RS485 adapter (receive-only, needs no scan and no IP network); from a
+    /// clean live listen the window offers to join as a master, and while joined it shows that and Leave.
+    /// </summary>
     [RelayCommand]
     private void OpenMstp()
     {
-        // One monitor: a second one could not open the COM port the first is listening on.
-        var key = ToolWindowKey.ForApp(ToolKind.MstpMonitor);
+        // One MS/TP window: a second one could not open the COM port the first is listening on.
+        var key = ToolWindowKey.ForApp(ToolKind.Mstp);
         if (BringForward(key)) return;
-        ShowMstp(key, new MstpViewModel());
+        ShowMstp(key, new MstpViewModel(this));
     }
 
     private bool CanCheckBbmd() => SelectedAdapter is not null && BbmdText.Trim().Length > 0;

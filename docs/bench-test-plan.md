@@ -131,11 +131,11 @@ only way to see what BACprobe actually put on the wire. Note the bench masters' 
 | ☐ | 4b.3 Latency high | Device Manager: set the adapter's Latency Timer to 16 ms, replug, listen | The join is refused ("latency timer is too high") | If it is not refused, note `mstp-monitor --list` output and the registry key under `HKLM\SYSTEM\CurrentControlSet\Enum\FTDIBUS` (the path was written from memory) |
 | ☐ | 4b.4 Latency good | Set it back to 1 ms, replug, listen | No latency note in the plan; the join is allowed | As above |
 | ☐ | 4b.5 Latency unknown | If you have a non-FTDI adapter (CH340, Prolific...), listen on it | A Warning "latency timer could not be checked", the join still allowed. **An FTDI adapter must never show this**: if it does, the registry lookup is wrong | Note the adapter make and what Device Manager shows |
-| ☐ | 4b.6 Old listen (app) | MS/TP... > Listen, wait 3 minutes, press Join | Refused: "only trusted for 2 minutes ... listen again"; Join greys out; nothing transmitted (second adapter) | Note what was sent |
+| ☐ | 4b.6 Old listen (app) | MS/TP trunk... > Start listening for 20 s, Stop, wait 3 minutes | "only trusted for 2 minutes ... listen again" under the lists; Join the trunk... greys out; nothing transmitted (second adapter) | Note what was sent |
 | ☐ | 4b.7 Old listen (CLI) | At the JOIN prompt wait 3 minutes, then type JOIN | Refused the same way, nothing transmitted | As above |
 | ☐ | 4b.8 Unplug while listening | Pull the USB adapter during the 15 s listen | "stopped answering during the listen ... Nothing was transmitted"; no plan, no join | Note the message |
 | ☐ | 4b.9 Unplug while joined (app) | Join, read a point, then pull the USB adapter | Within a couple of seconds the status says "Lost the MS/TP adapter on COMn" with cause and next step; the device list clears; the app stays responsive; CPU normal in Task Manager. If you had an override, the message says it is still on the device | Note any hang, crash file (`crash-*.txt` next to the write log) or CPU spin |
-| ☐ | 4b.10 Replug and rejoin | Plug it back in, MS/TP... > Listen > Join | Joins again; an override left by 4b.9 is offered for release when you leave | Note the error |
+| ☐ | 4b.10 Replug and rejoin | Plug it back in, MS/TP trunk... > Refresh > Start listening, wait 15 s, Join the trunk... | Joins again; an override left by 4b.9 is offered for release when you leave | Note the error |
 | ☐ | 4b.11 Unplug while joined (CLI) | `bacprobe watch --device <n> --mstp COMn --baud 38400`, then pull the adapter | The "Lost the MS/TP adapter" text, and the command ends; `echo %ERRORLEVEL%` prints 6 | Note what happened instead |
 | ☐ | 4b.12 Ring after unplug | Second adapter listening during 4b.9 | The other masters carry on within a second or so | Note how long the trunk took to settle |
 | ☐ | 4b.13 Echo | Join with the CLI | Either nothing, or "Note: This adapter echoes what it sends". Both are fine; with an echo, discovery and reads must still work (the app's status bar says "adapter echo removed") | Note the adapter model and whether it echoes; if discovery fails only with this adapter, it may echo in a way the filter misses |
@@ -145,6 +145,21 @@ only way to see what BACprobe actually put on the wire. Note the bench masters' 
 | ☐ | 4b.17 57600 | If a bench device can run at 57600: set the trunk to it, `--baud auto` | Detects 57600 | Note what it picked |
 | ☐ | 4b.18 Extended frames | If a device sends extended frames (Wireshark shows MS/TP frame type 32/33, usually newer firmware with big messages) | They are not counted as damaged and the frames after them are still decoded | Note the device and firmware; save the capture: BACprobe skips these frames without decoding them |
 | ☐ | 4b.19 Only slaves | Power off every master except a slave device (if the bench has one), listen 30 s | "No token passing heard, only slaves" (or "Heard nothing" if the slave stays silent) | Note the findings |
+
+### Part 4c – The app's one MS/TP window (listen, then join)
+The toolbar's MS/TP... button (Tools > MS/TP trunk (listen, then join)...) opens one window that only listens. Joining is a separate
+step in the same window, using the listen you just made. Checked so far with made-up data only (Demo, a saved capture, and a faked listen
+fed into the window); the real port hand-over has never run. Keep a second adapter listening with `mstp-monitor` on it for every row.
+
+| ✓ | Step | What to do | What you should see | If not |
+|---|---|---|---|---|
+| ☐ | 4c.1 Listen only | Open MS/TP trunk..., pick the port, Start listening, wait 30 s, then Stop | Green "Listening only" strip; nodes, findings and frames fill in; the second adapter shows NOTHING from BACprobe the whole time | Anything BACprobe sent while only listening is a serious bug: save both captures |
+| ☐ | 4c.2 Join offer | Start listening again and watch the line at the bottom | "Join is offered after 15 s (n s so far)", then "Safe to join as master MAC x (Max_Master y)" and Join the trunk... enabled; "If you join" notes under the findings | Note the verdict text |
+| ☐ | 4c.3 Go back | Join the trunk..., then Go back (or Esc) | "Not joined. Nothing was sent; the listen carries on."; still listening; second adapter: nothing from BACprobe | Note what was sent |
+| ☐ | 4c.4 Hand-over | Join the trunk..., type JOIN | The listen stops, then BACprobe joins as the MAC the prompt named; red "Joined: BACprobe is transmitting" strip; devices in the main window; Start listening greyed out | If it says the trunk changed while you were confirming, note the reason (that refusal is by design) |
+| ☐ | 4c.5 Port taken | Open the adapter's COM port in another program (PuTTY), then Start listening in BACprobe | A message naming the port with a likely cause and next step; no crash; Join stays greyed out | Note the message |
+| ☐ | 4c.6 Leave from the window | Leave the trunk (in the MS/TP window) | Overrides offered for release first; then back to "Listening only"; Join needs a new 15 s listen | Note what happened |
+| ☐ | 4c.7 Demo never joins | Demo (made-up trunk) | Orange "DEMO – made-up data" strip, title says DEMO, Join greyed out with the reason | Note it |
 
 ## Part 5 – The app end to end
 | ✓ | Step | What to do | What you should see |
